@@ -29,6 +29,7 @@ export type OnLoadEditor = (
 export interface PageDetailEditorProps {
   onLoad?: OnLoadEditor;
   readonly?: boolean;
+  spreadsheetReadonly?: boolean;
 }
 
 type DocMetaWithHeaderImage = {
@@ -38,6 +39,7 @@ type DocMetaWithHeaderImage = {
 export const PageDetailEditor = ({
   onLoad,
   readonly,
+  spreadsheetReadonly = readonly,
 }: PageDetailEditorProps) => {
   const editor = useService(EditorService).editor;
   const mode = useLiveData(editor.mode$);
@@ -50,7 +52,7 @@ export const PageDetailEditor = ({
   const isSharedMode = editor.isSharedMode;
   const spreadsheetOpen = useSpreadsheetMode(editor);
   const trash = useLiveData(doc.trash$);
-  const spreadsheetEnabled = BUILD_CONFIG.isElectron && !isSharedMode && !trash;
+  const spreadsheetEnabled = !isSharedMode && !trash;
   const showSpreadsheet = spreadsheetEnabled && spreadsheetOpen;
   const editorSetting = useService(EditorSettingService).editorSetting;
   const settings = useLiveData(
@@ -73,7 +75,7 @@ export const PageDetailEditor = ({
       {showSpreadsheet && (
         <SpreadsheetPanel
           map={sheetMap(editor)}
-          readonly={readonly ?? false}
+          readonly={spreadsheetReadonly ?? false}
           initialCell={sheetLocation(editor)}
         />
       )}
@@ -95,7 +97,9 @@ export const PageDetailEditor = ({
         <SpreadsheetIntegrations
           editor={editor}
           mode={mode}
-          readonly={readonly ?? false}
+          readonly={
+            (mode === 'edgeless' ? spreadsheetReadonly : readonly) ?? false
+          }
         />
       )}
       <BlockSuiteEditor

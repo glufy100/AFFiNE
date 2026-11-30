@@ -2,9 +2,9 @@ import {
   address,
   coordinates,
   defaultViewKey,
-  type SheetMap,
   sheetCalculator,
   sheetColumns,
+  type SheetMap,
   sheetRows,
 } from './model';
 
@@ -60,6 +60,7 @@ export function mountSpreadsheet(
   formulaInput.placeholder = 'Valeur ou formule';
   formulaInput.setAttribute('aria-label', 'Valeur ou formule');
   formulaInput.autocomplete = 'off';
+  formulaInput.enterKeyHint = 'done';
   formulaInput.spellcheck = false;
   formulaInput.readOnly = readonly;
   formula.append(selectedAddress, formulaLabel, formulaInput);
@@ -69,7 +70,8 @@ export function mountSpreadsheet(
   grid.setAttribute('role', 'grid');
   grid.setAttribute('aria-label', 'Cellules du tableur');
   const header = grid.createTHead().insertRow();
-  header.append(element('th', 'spreadsheet-corner'));
+  const corner = element('th', 'spreadsheet-corner');
+  header.append(corner);
   for (let column = 0; column < sheetColumns; column++) {
     const heading = element('th', undefined, address(0, column).slice(0, 1));
     heading.scope = 'col';
@@ -85,7 +87,9 @@ export function mountSpreadsheet(
     tr.append(heading);
     for (let column = 0; column < sheetColumns; column++) {
       const cell = tr.insertCell();
-      cell.dataset.address = address(row, column);
+      const id = address(row, column);
+      cell.dataset.address = id;
+      cell.setAttribute('aria-label', id);
       cell.tabIndex = -1;
       cells.push(cell);
     }
@@ -107,16 +111,19 @@ export function mountSpreadsheet(
   let editingAddress: string | null = null;
   let calculate = sheetCalculator(key => map.get(key));
   const currentCell = () => cells[selection];
-  const currentAddress = () => currentCell().dataset.address!;
+  const currentAddress = () =>
+    address(Math.floor(selection / sheetColumns), selection % sheetColumns);
   const raw = (key: string) => map.get(key) ?? '';
 
   function refresh() {
     calculate = sheetCalculator(key => map.get(key));
     for (const cell of cells) {
-      const id = cell.dataset.address!;
+      const id = cell.dataset.address;
+      if (!id) continue;
       if (id === editingAddress) continue;
       const value = calculate(id);
-      if (cell.textContent !== value) cell.textContent = value;
+      if (cell.textContent === value && cell.title === value) continue;
+      cell.textContent = value;
       cell.title = value;
       cell.setAttribute('aria-label', value ? `${id}, ${value}` : id);
     }
@@ -177,6 +184,7 @@ export function mountSpreadsheet(
     input.value = initial ?? raw(editingAddress);
     input.setAttribute('aria-label', `Modifier ${editingAddress}`);
     input.autocomplete = 'off';
+    input.enterKeyHint = 'done';
     input.spellcheck = false;
     editing = input;
     currentCell().replaceChildren(input);
@@ -282,7 +290,8 @@ export function mountSpreadsheet(
   grid.onpaste = event => {
     if (event.target === editing || readonly || !event.clipboardData) return;
     const text = event.clipboardData.getData('text/plain');
-    const startAt = coordinates(currentAddress())!;
+    const startAt = coordinates(currentAddress());
+    if (!startAt) return;
     const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
     const paste = () =>
       rows.slice(0, sheetRows - startAt.row).forEach((line, i) => {
@@ -300,8 +309,9 @@ export function mountSpreadsheet(
 
   exportCsv.onclick = () => {
     const used = cells
-      .filter(cell => raw(cell.dataset.address!) !== '')
-      .map(cell => coordinates(cell.dataset.address!)!);
+      .map(cell => cell.dataset.address ?? '')
+      .filter(id => raw(id) !== '')
+      .flatMap(id => coordinates(id) ?? []);
     const lastRow = Math.max(0, ...used.map(cell => cell.row));
     const lastColumn = Math.max(0, ...used.map(cell => cell.column));
     const lines = Array.from({ length: lastRow + 1 }, (_, row) =>
@@ -342,8 +352,7 @@ export function mountSpreadsheet(
     );
     viewport.scrollLeft = Math.max(
       0,
-      currentCell().offsetLeft -
-        header.firstElementChild!.getBoundingClientRect().width
+      currentCell().offsetLeft - corner.getBoundingClientRect().width
     );
   }
   return () => {

@@ -57,8 +57,7 @@ export const EditorModeSwitch = () => {
   const editor = useService(EditorService).editor;
   const trash = useLiveData(editor.doc.trash$);
   const spreadsheetOpen = useSpreadsheetMode(editor);
-  const showSpreadsheet =
-    BUILD_CONFIG.isElectron && !editor.isSharedMode && !trash;
+  const showSpreadsheet = !editor.isSharedMode && !trash;
   const currentMode = useLiveData(editor.mode$);
   const view = useServiceOptional(ViewService)?.view;
   const workbench = useServiceOptional(WorkbenchService)?.workbench;

@@ -3,8 +3,8 @@ import {
   coordinates,
   setSheetOpen,
   sheetCalculator,
-  sheetMap,
   type SheetMap,
+  sheetMap,
 } from './model';
 
 const canvasPlacementKey = 'canvasPlacement';
@@ -36,13 +36,38 @@ type NativeTableCell = HTMLElement & {
 type Editor = Parameters<typeof sheetMap>[0];
 
 let draggingEditor: Editor | undefined;
+const canvasDropTargets = new WeakMap<
+  Editor,
+  { background: HTMLElement; place(x: number, y: number): void }
+>();
+
+type HandlePointer = Pick<
+  PointerEvent,
+  'pointerId' | 'pointerType' | 'clientX' | 'clientY' | 'isPrimary'
+> & { currentTarget: HTMLButtonElement };
 
 export function spreadsheetDragAttributes(editor: Editor) {
+  let touch: { id: number; x: number; y: number; moved: boolean } | undefined;
+  let suppressClick = false;
+
+  function finishTouch({ pointerId, currentTarget }: HandlePointer) {
+    if (touch?.id !== pointerId) return false;
+    suppressClick = touch.moved;
+    touch = undefined;
+    delete currentTarget.dataset.spreadsheetTouchDragging;
+    return suppressClick;
+  }
+
   return {
     draggable: true,
     title: 'Tableur · Glisser sur le canevas',
     'data-spreadsheet-drag-handle': 'true',
-    onDragStart({ dataTransfer }: Pick<DragEvent, 'dataTransfer'>) {
+    onDragStart(event: Pick<DragEvent, 'dataTransfer' | 'preventDefault'>) {
+      if (touch) {
+        event.preventDefault();
+        return;
+      }
+      const { dataTransfer } = event;
       if (!dataTransfer) return;
       dataTransfer.setData(spreadsheetDragType, 'spreadsheet');
       dataTransfer.effectAllowed = 'copy';
@@ -50,6 +75,47 @@ export function spreadsheetDragAttributes(editor: Editor) {
     },
     onDragEnd() {
       if (draggingEditor === editor) draggingEditor = undefined;
+    },
+    onPointerDown(event: HandlePointer) {
+      if (!event.isPrimary) return;
+      suppressClick = false;
+      const { pointerId, pointerType, currentTarget, clientX, clientY } = event;
+      if (pointerType === 'mouse') return;
+      touch = { id: pointerId, x: clientX, y: clientY, moved: false };
+      currentTarget.setPointerCapture(pointerId);
+    },
+    onPointerMove({
+      pointerId,
+      currentTarget,
+      clientX,
+      clientY,
+    }: HandlePointer) {
+      if (touch?.id !== pointerId) return;
+      if (!touch.moved && Math.hypot(clientX - touch.x, clientY - touch.y) < 8)
+        return;
+      touch.moved = true;
+      currentTarget.dataset.spreadsheetTouchDragging = 'true';
+      currentTarget.style.setProperty('--spreadsheet-drag-x', `${clientX}px`);
+      currentTarget.style.setProperty('--spreadsheet-drag-y', `${clientY}px`);
+    },
+    onPointerUp(event: HandlePointer) {
+      if (!finishTouch(event)) return;
+      const { clientX, clientY } = event;
+      const target = canvasDropTargets.get(editor);
+      if (
+        target?.background.contains(document.elementFromPoint(clientX, clientY))
+      )
+        target.place(clientX, clientY);
+    },
+    onPointerCancel: finishTouch,
+    onLostPointerCapture: finishTouch,
+    onClickCapture(
+      event: Pick<MouseEvent, 'detail' | 'preventDefault' | 'stopPropagation'>
+    ) {
+      if (!suppressClick || !event.detail) return;
+      suppressClick = false;
+      event.preventDefault();
+      event.stopPropagation();
     },
   };
 }
@@ -176,13 +242,8 @@ function mountCanvasSpreadsheet(
     return true;
   }
 
-  function dropSpreadsheet(event: DragEvent) {
-    if (!acceptDrag(event)) return;
-    draggingEditor = undefined;
-    const [x, y] = viewport.toModelCoordFromClientCoord([
-      event.clientX,
-      event.clientY,
-    ]);
+  function placeSpreadsheet(clientX: number, clientY: number) {
+    const [x, y] = viewport.toModelCoordFromClientCoord([clientX, clientY]);
     const bounds = layer.getBoundingClientRect();
     const zoom = Math.max(0.65, viewport.zoom * (viewport.viewScale ?? 1));
     storePlacement({
@@ -195,6 +256,12 @@ function mountCanvasSpreadsheet(
         placement?.height ??
         Math.max(180, Math.min(350, (bounds.height * 0.66) / zoom)),
     });
+  }
+
+  function dropSpreadsheet(event: DragEvent) {
+    if (!acceptDrag(event)) return;
+    draggingEditor = undefined;
+    placeSpreadsheet(event.clientX, event.clientY);
   }
 
   function captureDrag(handle: HTMLElement, resizing: boolean) {
@@ -251,7 +318,9 @@ function mountCanvasSpreadsheet(
       layout();
     };
   }
+  const dropTarget = { background, place: placeSpreadsheet };
   if (!readonly) {
+    canvasDropTargets.set(editor, dropTarget);
     background.addEventListener('dragover', acceptDrag, true);
     background.addEventListener('drop', dropSpreadsheet, true);
     captureDrag(header, false);
@@ -267,6 +336,8 @@ function mountCanvasSpreadsheet(
   layout();
 
   return () => {
+    if (canvasDropTargets.get(editor) === dropTarget)
+      canvasDropTargets.delete(editor);
     background.removeEventListener('dragover', acceptDrag, true);
     background.removeEventListener('drop', dropSpreadsheet, true);
     subscription.unsubscribe();
@@ -439,6 +510,7 @@ function mountSpreadsheetReferences(
 
   if (!readonly) {
     root.addEventListener('pointerover', setActive);
+    root.addEventListener('pointerdown', setActive);
     root.addEventListener('focusin', setActive);
   }
   const onCellChange = (event: { keysChanged: Set<string> }) => {
@@ -452,6 +524,7 @@ function mountSpreadsheetReferences(
     if (pending !== undefined) cancelAnimationFrame(pending);
     map.unobserve(onCellChange);
     root.removeEventListener('pointerover', setActive);
+    root.removeEventListener('pointerdown', setActive);
     root.removeEventListener('focusin', setActive);
     action.remove();
     picker.remove();

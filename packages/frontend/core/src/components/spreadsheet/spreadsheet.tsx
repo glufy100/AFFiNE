@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { mountSpreadsheet } from './grid';
 import { mountSpreadsheetIntegrations } from './integration';
-import { type SheetMap, sheetIsOpen, subscribeToSheet } from './model';
+import { sheetIsOpen, type SheetMap, subscribeToSheet } from './model';
 
 export function useSpreadsheetMode(editor: Parameters<typeof sheetIsOpen>[0]) {
   const subscribe = useCallback(
@@ -31,7 +31,7 @@ export function SpreadsheetPanel({
     return mountSpreadsheet(container.current, map, readonly, { initialCell });
   }, [map, readonly, initialCell]);
 
-  return <div ref={container} style={{ height: '100%' }} />;
+  return <div ref={container} className="spreadsheet-panel" />;
 }
 
 export function SpreadsheetIntegrations({

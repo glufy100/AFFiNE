@@ -165,12 +165,40 @@
   z-index: 4;
 }
 
-[role='radio'][data-spreadsheet-drag-handle='true'] {
+[data-spreadsheet-drag-handle='true'] {
   cursor: grab;
+  touch-action: none;
 }
 
-[role='radio'][data-spreadsheet-drag-handle='true']:active {
+[data-spreadsheet-drag-handle='true']:active {
   cursor: grabbing;
+}
+
+[data-spreadsheet-touch-dragging='true']::after {
+  position: fixed;
+  z-index: 20;
+  left: calc(var(--spreadsheet-drag-x) + 10px);
+  top: calc(var(--spreadsheet-drag-y) - 30px);
+  padding: 4px 8px;
+  border: 1px solid var(--affine-border-color, #d9dadd);
+  border-radius: 6px;
+  color: var(--affine-text-primary-color, #202124);
+  background: var(--affine-background-primary-color, #fff);
+  content: 'Tableur';
+  pointer-events: none;
+}
+
+.spreadsheet-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.spreadsheet-panel > .affine-prototype-spreadsheet {
+  flex: 1;
 }
 
 .spreadsheet-canvas-card {
@@ -224,6 +252,7 @@
 
 .spreadsheet-canvas-grid .spreadsheet-viewport {
   overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
 }
 
 .spreadsheet-canvas-grid input {
@@ -237,6 +266,7 @@
   width: 14px;
   height: 14px;
   cursor: nwse-resize;
+  touch-action: none;
   background: linear-gradient(
     135deg,
     transparent 50%,
@@ -323,4 +353,46 @@ affine-table-cell:hover .spreadsheet-reference-edit,
   display: flex;
   justify-content: flex-end;
   gap: 6px;
+}
+
+@media (max-width: 600px) {
+  .spreadsheet-panel > .affine-prototype-spreadsheet {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .spreadsheet-controls {
+    flex-wrap: wrap;
+  }
+
+  .spreadsheet-title {
+    font-size: 17px;
+  }
+}
+
+@media (pointer: coarse) {
+  .spreadsheet-formula input,
+  .spreadsheet-cell-entry,
+  .spreadsheet-reference-picker input {
+    font-size: 16px;
+  }
+
+  .spreadsheet-grid :is(th, td) {
+    height: 36px;
+  }
+
+  .spreadsheet-canvas-card > header {
+    touch-action: none;
+  }
+
+  .spreadsheet-canvas-resize {
+    width: 24px;
+    height: 24px;
+  }
+
+  .spreadsheet-reference-edit {
+    opacity: 1;
+    min-width: 24px;
+    min-height: 24px;
+  }
 }

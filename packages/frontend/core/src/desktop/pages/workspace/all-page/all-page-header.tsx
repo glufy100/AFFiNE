@@ -95,11 +95,7 @@ export const AllDocsHeader = ({
         <PageListNewPageButton
           size="small"
           onCreateEdgeless={e => createEdgeless({ at: inferOpenMode(e) })}
-          onCreateSpreadsheet={
-            BUILD_CONFIG.isElectron
-              ? e => createSpreadsheet({ at: inferOpenMode(e) })
-              : undefined
-          }
+          onCreateSpreadsheet={e => createSpreadsheet({ at: inferOpenMode(e) })}
           onCreatePage={e => createPage('page', { at: inferOpenMode(e) })}
           onCreateDoc={e => createPage(undefined, { at: inferOpenMode(e) })}
           onImportFile={onImportFile}

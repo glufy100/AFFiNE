@@ -173,6 +173,35 @@ describe('spreadsheet integrations', () => {
       .click();
     expect(gridCell()).toBeNull();
     expect(map.get('A1')).toBe('8');
+
+    const hitTest = vi
+      .spyOn(document, 'elementFromPoint')
+      .mockReturnValue(canvas);
+    const point = (clientX: number, clientY: number) => ({
+      currentTarget: icon,
+      isPrimary: true,
+      pointerId: 7,
+      pointerType: 'touch',
+      clientX,
+      clientY,
+    });
+    const click = new MouseEvent('click', { detail: 1, cancelable: true });
+    dragHandle.onPointerDown(point(5, 5));
+    dragHandle.onPointerUp(point(6, 6));
+    dragHandle.onClickCapture(click);
+    expect(gridCell()).toBeNull();
+    expect(click.defaultPrevented).toBe(false);
+
+    dragHandle.onPointerDown(point(5, 5));
+    dragHandle.onPointerMove(point(160, 190));
+    expect(icon.dataset.spreadsheetTouchDragging).toBe('true');
+    dragHandle.onPointerUp(point(160, 190));
+    dragHandle.onClickCapture(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(icon.dataset.spreadsheetTouchDragging).toBeUndefined();
+    expect(transform()).toContain('translate(175px, 190px)');
+    expect(gridCell()?.textContent).toBe('8');
+    hitTest.mockRestore();
     restored();
   });
 });

@@ -8,6 +8,7 @@ import {
 import { useFavorite } from '@affine/core/blocksuite/block-suite-header/favorite';
 import { Guard, useGuard } from '@affine/core/components/guard';
 import { IsFavoriteIcon } from '@affine/core/components/pure/icons';
+import { setSheetOpen } from '@affine/core/components/spreadsheet/model';
 import { DocInfoSheet } from '@affine/core/mobile/components';
 import { MobileTocMenu } from '@affine/core/mobile/components/toc-menu';
 import { DocService } from '@affine/core/modules/doc';
@@ -59,6 +60,7 @@ export const PageHeaderMenuButton = () => {
 
   const handleSwitchMode = useCallback(() => {
     const mode = primaryMode === 'page' ? 'edgeless' : 'page';
+    setSheetOpen(editorService.editor, false);
     // TODO(@JimmFly): remove setMode when there has view mode switch
     editorService.editor.setMode(mode);
     editorService.editor.doc.setPrimaryMode(mode);
