@@ -10,8 +10,9 @@ import { DocService } from '../modules/doc';
 import { EditorService } from '../modules/editor';
 import { EditorSettingService } from '../modules/editor-setting';
 import * as styles from './page-detail-editor.css';
-import { sheetMap } from './spreadsheet/model';
+import { sheetLocation, sheetMap } from './spreadsheet/model';
 import {
+  SpreadsheetIntegrations,
   SpreadsheetPanel,
   useSpreadsheetMode,
 } from './spreadsheet/spreadsheet';
@@ -49,8 +50,8 @@ export const PageDetailEditor = ({
   const isSharedMode = editor.isSharedMode;
   const spreadsheetOpen = useSpreadsheetMode(editor);
   const trash = useLiveData(doc.trash$);
-  const showSpreadsheet =
-    BUILD_CONFIG.isElectron && !isSharedMode && !trash && spreadsheetOpen;
+  const spreadsheetEnabled = BUILD_CONFIG.isElectron && !isSharedMode && !trash;
+  const showSpreadsheet = spreadsheetEnabled && spreadsheetOpen;
   const editorSetting = useService(EditorSettingService).editorSetting;
   const settings = useLiveData(
     editorSetting.settings$.selector(s => ({
@@ -70,7 +71,11 @@ export const PageDetailEditor = ({
   return (
     <>
       {showSpreadsheet && (
-        <SpreadsheetPanel map={sheetMap(editor)} readonly={readonly ?? false} />
+        <SpreadsheetPanel
+          map={sheetMap(editor)}
+          readonly={readonly ?? false}
+          initialCell={sheetLocation(editor)}
+        />
       )}
       {!showSpreadsheet && docMeta?.headerImage && (
         <img
@@ -86,6 +91,13 @@ export const PageDetailEditor = ({
         />
       )}
 
+      {spreadsheetEnabled && !showSpreadsheet && (
+        <SpreadsheetIntegrations
+          editor={editor}
+          mode={mode}
+          readonly={readonly ?? false}
+        />
+      )}
       <BlockSuiteEditor
         className={clsx(styles.editor, {
           'full-screen': !isSharedMode && fullWidthLayout,

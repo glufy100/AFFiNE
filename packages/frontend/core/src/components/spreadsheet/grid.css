@@ -156,3 +156,172 @@
   color: var(--affine-text-secondary-color, #65676b);
   font-size: 12px;
 }
+
+.spreadsheet-canvas-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.spreadsheet-canvas-insert {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 1;
+  pointer-events: auto;
+  font: 500 13px var(--affine-font-family, system-ui);
+}
+
+.spreadsheet-canvas-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: hidden;
+  pointer-events: auto;
+  transform-origin: top left;
+  border: 1px solid var(--affine-border-color, #d9dadd);
+  border-radius: 12px;
+  background: var(--affine-background-primary-color, #fff);
+  box-shadow: 0 4px 20px #0002;
+}
+
+.spreadsheet-canvas-layer [hidden] {
+  display: none;
+}
+
+.spreadsheet-canvas-card > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--affine-divider-color, #e4e5e7);
+  cursor: grab;
+  font: 500 13px var(--affine-font-family, system-ui);
+}
+
+.spreadsheet-canvas-card > header:active {
+  cursor: grabbing;
+}
+
+.spreadsheet-canvas-card > header strong {
+  margin-right: auto;
+}
+
+.spreadsheet-canvas-grid {
+  flex: 1;
+  min-height: 0;
+  cursor: default;
+}
+
+.spreadsheet-canvas-grid .affine-prototype-spreadsheet {
+  padding: 8px;
+  gap: 6px;
+}
+
+.spreadsheet-canvas-grid .spreadsheet-viewport {
+  overscroll-behavior: contain;
+}
+
+.spreadsheet-canvas-grid input {
+  user-select: text;
+}
+
+.spreadsheet-canvas-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  background: linear-gradient(
+    135deg,
+    transparent 50%,
+    var(--affine-text-secondary-color, #65676b) 100%
+  );
+}
+
+affine-table-cell:has(.spreadsheet-reference-edit, .spreadsheet-reference-value)
+  > td {
+  position: relative;
+}
+
+.spreadsheet-reference-cell > td > rich-text {
+  opacity: 0;
+}
+
+.spreadsheet-reference-edit,
+.spreadsheet-reference-value {
+  position: absolute;
+  border: 0;
+  border-radius: 4px;
+  color: var(--affine-primary-color, #1e6ce8);
+  font: inherit;
+  cursor: pointer;
+}
+
+.spreadsheet-reference-edit {
+  top: 3px;
+  right: 3px;
+  z-index: 2;
+  padding: 0 5px;
+  background: var(--affine-background-secondary-color, #f5f6f7);
+  opacity: 0;
+}
+
+affine-table-cell:hover .spreadsheet-reference-edit,
+.spreadsheet-reference-edit:focus-visible {
+  opacity: 1;
+}
+
+.spreadsheet-reference-value {
+  inset: 3px 25px 3px 3px;
+  padding: 0 9px;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: transparent;
+}
+
+.spreadsheet-reference-value:hover {
+  text-decoration: underline;
+}
+
+.spreadsheet-reference-picker {
+  border: 1px solid var(--affine-border-color, #d9dadd);
+  border-radius: 12px;
+  padding: 18px;
+  color: var(--affine-text-primary-color, #202124);
+  background: var(--affine-background-primary-color, #fff);
+  font: 14px var(--affine-font-family, system-ui);
+}
+
+.spreadsheet-reference-picker::backdrop {
+  background: #0004;
+}
+
+.spreadsheet-reference-picker form,
+.spreadsheet-reference-picker label {
+  display: grid;
+  gap: 10px;
+}
+
+.spreadsheet-reference-picker input {
+  border: 1px solid var(--affine-border-color, #d9dadd);
+  border-radius: 6px;
+  padding: 6px 8px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+
+.spreadsheet-reference-picker form > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}

@@ -9,6 +9,7 @@ export type SheetMap = YMap<string>;
 type SpreadsheetEditor = { doc: { yDoc: YDoc } };
 
 const openModes = new WeakMap<SpreadsheetEditor, boolean>();
+const sheetLocations = new WeakMap<SpreadsheetEditor, string>();
 const subscriptions = new WeakMap<SpreadsheetEditor, Set<() => void>>();
 
 export function sheetMap(editor: SpreadsheetEditor) {
@@ -21,7 +22,16 @@ export function sheetIsOpen(editor: SpreadsheetEditor) {
   );
 }
 
-export function setSheetOpen(editor: SpreadsheetEditor, open: boolean) {
+export function sheetLocation(editor: SpreadsheetEditor) {
+  return sheetLocations.get(editor);
+}
+
+export function setSheetOpen(
+  editor: SpreadsheetEditor,
+  open: boolean,
+  cell?: string
+) {
+  if (cell && coordinates(cell)) sheetLocations.set(editor, cell);
   openModes.set(editor, open);
   subscriptions.get(editor)?.forEach(listener => listener());
 }

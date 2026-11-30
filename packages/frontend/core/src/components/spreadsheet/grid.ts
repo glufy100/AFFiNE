@@ -33,7 +33,8 @@ function element<K extends GridTag>(tag: K, className?: string, text?: string) {
 export function mountSpreadsheet(
   host: HTMLElement,
   map: SheetMap,
-  readonly: boolean
+  readonly: boolean,
+  options: { compact?: boolean; initialCell?: string } = {}
 ) {
   const surface = element('section', 'affine-prototype-spreadsheet');
   surface.setAttribute('aria-label', 'Tableur du document');
@@ -95,7 +96,9 @@ export function mountSpreadsheet(
     'spreadsheet-footer',
     '80 lignes · 26 colonnes · Flèches pour naviguer · Entrée pour modifier'
   );
-  surface.append(controls, formula, viewport, footer);
+  if (!options.compact) surface.append(controls);
+  surface.append(formula, viewport);
+  if (!options.compact) surface.append(footer);
   host.replaceChildren(surface);
 
   let selection = 0;
@@ -320,13 +323,33 @@ export function mountSpreadsheet(
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  map.observe(refresh);
+  const onSheetChange = (event: { keysChanged: Set<string> }) => {
+    if (
+      [...event.keysChanged].some(
+        key => key === defaultViewKey || coordinates(key)
+      )
+    )
+      refresh();
+  };
+  map.observe(onSheetChange);
   refresh();
-  select(0, false);
+  const startAt = options.initialCell && coordinates(options.initialCell);
+  select(startAt ? startAt.row * sheetColumns + startAt.column : 0, false);
+  if (startAt) {
+    viewport.scrollTop = Math.max(
+      0,
+      currentCell().offsetTop - header.offsetHeight
+    );
+    viewport.scrollLeft = Math.max(
+      0,
+      currentCell().offsetLeft -
+        header.firstElementChild!.getBoundingClientRect().width
+    );
+  }
   return () => {
     if (editing) finish(true);
     if (formulaEdited) write(currentAddress(), formulaInput.value);
-    map.unobserve(refresh);
+    map.unobserve(onSheetChange);
     host.replaceChildren();
   };
 }

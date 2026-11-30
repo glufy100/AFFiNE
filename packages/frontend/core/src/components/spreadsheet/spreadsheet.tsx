@@ -3,6 +3,7 @@ import './grid.css';
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { mountSpreadsheet } from './grid';
+import { mountSpreadsheetIntegrations } from './integration';
 import { type SheetMap, sheetIsOpen, subscribeToSheet } from './model';
 
 export function useSpreadsheetMode(editor: Parameters<typeof sheetIsOpen>[0]) {
@@ -17,16 +18,37 @@ export function useSpreadsheetMode(editor: Parameters<typeof sheetIsOpen>[0]) {
 export function SpreadsheetPanel({
   map,
   readonly,
+  initialCell,
 }: {
   map: SheetMap;
   readonly: boolean;
+  initialCell?: string;
 }) {
   const container = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!container.current) return;
-    return mountSpreadsheet(container.current, map, readonly);
-  }, [map, readonly]);
+    return mountSpreadsheet(container.current, map, readonly, { initialCell });
+  }, [map, readonly, initialCell]);
 
   return <div ref={container} style={{ height: '100%' }} />;
+}
+
+export function SpreadsheetIntegrations({
+  editor,
+  mode,
+  readonly,
+}: {
+  editor: Parameters<typeof mountSpreadsheetIntegrations>[1];
+  mode: string;
+  readonly: boolean;
+}) {
+  const anchor = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!anchor.current) return;
+    return mountSpreadsheetIntegrations(anchor.current, editor, mode, readonly);
+  }, [editor, mode, readonly]);
+
+  return <div hidden ref={anchor} />;
 }
