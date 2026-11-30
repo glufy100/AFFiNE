@@ -3,7 +3,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Doc } from 'yjs';
 
-import { mountSpreadsheetIntegrations } from './integration';
+import {
+  mountSpreadsheetIntegrations,
+  spreadsheetDragAttributes,
+} from './integration';
 import { sheetIsOpen, sheetLocation, sheetMap } from './model';
 
 function editorFixture(markup: string) {
@@ -74,7 +77,7 @@ describe('spreadsheet integrations', () => {
     expect(raw).toBe('=TABLEUR(C4)');
   });
 
-  it('keeps canvas placement and live values when switching views', () => {
+  it('drops the mode icon at the canvas pointer and retains placement and values', () => {
     const { view, anchor, editor, map } = editorFixture(
       '<affine-edgeless-root><div class="edgeless-background"></div></affine-edgeless-root>'
     );
@@ -84,7 +87,6 @@ describe('spreadsheet integrations', () => {
       top: 0,
       zoom: 1,
       offset: 0,
-      setCenter: vi.fn(),
       toModelCoordFromClientCoord: (point: number[]) => point,
       toViewCoord(x: number, y: number) {
         return [x + this.offset, y];
@@ -106,19 +108,48 @@ describe('spreadsheet integrations', () => {
       'edgeless',
       false
     )!;
-    const insert = () =>
-      view.querySelector<HTMLButtonElement>('.spreadsheet-canvas-insert')!;
+    const canvas = view.querySelector('.edgeless-background')!;
+    const icon = document.createElement('button');
+    const dragHandle = spreadsheetDragAttributes(editor);
+    icon.draggable = dragHandle.draggable;
+    icon.addEventListener('dragstart', dragHandle.onDragStart);
+    icon.addEventListener('dragend', dragHandle.onDragEnd);
+    view.prepend(icon);
+
+    const transfer = new DataTransfer();
+    const event = (type: string, clientX = 0, clientY = 0) =>
+      Object.assign(
+        new MouseEvent(type, {
+          clientX,
+          clientY,
+          bubbles: true,
+          cancelable: true,
+        }),
+        { dataTransfer: transfer }
+      );
     const gridCell = () => view.querySelector('[data-address="A1"]');
+    const transform = () =>
+      view.querySelector<HTMLElement>('.spreadsheet-canvas-card')?.style
+        .transform;
     expect(gridCell()).toBeNull();
-    insert().click();
+    icon.click();
+    expect(gridCell()).toBeNull();
+    expect(canvas.dispatchEvent(event('drop', 140, 100))).toBe(true);
+
+    icon.dispatchEvent(event('dragstart'));
+    expect(canvas.dispatchEvent(event('dragover', 140, 100))).toBe(false);
+    icon.dispatchEvent(event('dragend'));
+    expect(canvas.dispatchEvent(event('drop', 140, 100))).toBe(true);
+
+    icon.dispatchEvent(event('dragstart'));
+    expect(canvas.dispatchEvent(event('drop', 140, 100))).toBe(false);
+    icon.dispatchEvent(event('dragend'));
     expect(gridCell()?.textContent).toBe('4');
+    expect(transform()).toContain('translate(140px, 100px)');
 
     viewport.offset = 15;
     listeners.forEach(callback => callback());
-    expect(
-      view.querySelector<HTMLElement>('.spreadsheet-canvas-card')?.style
-        .transform
-    ).toContain('translate(15px,');
+    expect(transform()).toContain('translate(155px, 100px)');
     dispose();
     expect(listeners.size).toBe(0);
     map.set('A1', '8');
@@ -129,8 +160,12 @@ describe('spreadsheet integrations', () => {
       false
     )!;
     expect(gridCell()?.textContent).toBe('8');
-    insert().click();
-    expect(viewport.setCenter).toHaveBeenCalledOnce();
+    expect(transform()).toContain('translate(155px, 100px)');
+    icon.dispatchEvent(event('dragstart'));
+    canvas.dispatchEvent(event('drop', 220, 180));
+    icon.dispatchEvent(event('dragend'));
+    expect(view.querySelectorAll('.spreadsheet-canvas-card')).toHaveLength(1);
+    expect(transform()).toContain('translate(235px, 180px)');
     view
       .querySelector<HTMLButtonElement>(
         '[aria-label="Retirer le tableur du canevas"]'

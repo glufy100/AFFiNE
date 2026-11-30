@@ -8,6 +8,7 @@ import {
 } from './model';
 
 const canvasPlacementKey = 'canvasPlacement';
+const spreadsheetDragType = 'application/x-affine-spreadsheet';
 const tableCellTag = 'affine-table-cell';
 
 type Position = [number, number];
@@ -17,7 +18,6 @@ type CanvasViewport = {
   top: number;
   zoom: number;
   viewScale?: number;
-  setCenter(x: number, y: number): void;
   toModelCoordFromClientCoord(point: Position): Position;
   toViewCoord(x: number, y: number): Position;
   viewportUpdated: {
@@ -34,6 +34,25 @@ type NativeTableCell = HTMLElement & {
   };
 };
 type Editor = Parameters<typeof sheetMap>[0];
+
+let draggingEditor: Editor | undefined;
+
+export function spreadsheetDragAttributes(editor: Editor) {
+  return {
+    draggable: true,
+    title: 'Tableur · Glisser sur le canevas',
+    'data-spreadsheet-drag-handle': 'true',
+    onDragStart({ dataTransfer }: Pick<DragEvent, 'dataTransfer'>) {
+      if (!dataTransfer) return;
+      dataTransfer.setData(spreadsheetDragType, 'spreadsheet');
+      dataTransfer.effectAllowed = 'copy';
+      draggingEditor = editor;
+    },
+    onDragEnd() {
+      if (draggingEditor === editor) draggingEditor = undefined;
+    },
+  };
+}
 
 function spreadsheetButton(label: string, className = 'spreadsheet-action') {
   const button = document.createElement('button');
@@ -70,15 +89,14 @@ function readPlacement(map: SheetMap): Placement | undefined {
 function mountCanvasSpreadsheet(
   background: HTMLElement,
   viewport: CanvasViewport,
-  map: SheetMap,
+  editor: Editor,
   readonly: boolean,
   openSheet: (cell?: string) => void
 ) {
+  const map = sheetMap(editor);
   const layer = document.createElement('div');
   layer.className = 'spreadsheet-canvas-layer';
 
-  const insert = spreadsheetButton('Insérer le tableur');
-  insert.classList.add('spreadsheet-canvas-insert');
   const card = document.createElement('section');
   card.className = 'spreadsheet-canvas-card';
   card.setAttribute('aria-label', 'Tableur sur le canevas');
@@ -100,7 +118,7 @@ function mountCanvasSpreadsheet(
   if (!readonly) header.append(remove);
   card.append(header, grid);
   if (!readonly) card.append(resize);
-  layer.append(insert, card);
+  layer.append(card);
   background.append(layer);
 
   stopEditorEvents(layer, [
@@ -128,10 +146,6 @@ function mountCanvasSpreadsheet(
 
   function layout() {
     card.hidden = !placement;
-    insert.hidden = readonly && !placement;
-    insert.textContent = placement
-      ? 'Retrouver le tableur'
-      : 'Insérer le tableur';
     if (!placement) {
       unmountGrid?.();
       unmountGrid = undefined;
@@ -150,27 +164,38 @@ function mountCanvasSpreadsheet(
     map.set(canvasPlacementKey, JSON.stringify(next));
   }
 
-  insert.onclick = () => {
-    if (placement) {
-      viewport.setCenter(
-        placement.x + placement.width / 2,
-        placement.y + placement.height / 2
-      );
-    } else if (!readonly) {
-      const bounds = layer.getBoundingClientRect();
-      const [x, y] = viewport.toModelCoordFromClientCoord([
-        bounds.left + Math.min(120, bounds.width / 6),
-        bounds.top + Math.min(90, bounds.height / 6),
-      ]);
-      const zoom = Math.max(0.65, viewport.zoom);
-      storePlacement({
-        x,
-        y,
-        width: Math.max(300, Math.min(610, (bounds.width * 0.72) / zoom)),
-        height: Math.max(180, Math.min(350, (bounds.height * 0.66) / zoom)),
-      });
-    }
-  };
+  function acceptDrag(event: DragEvent) {
+    if (
+      draggingEditor !== editor ||
+      !event.dataTransfer?.types.includes(spreadsheetDragType)
+    )
+      return false;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'copy';
+    return true;
+  }
+
+  function dropSpreadsheet(event: DragEvent) {
+    if (!acceptDrag(event)) return;
+    draggingEditor = undefined;
+    const [x, y] = viewport.toModelCoordFromClientCoord([
+      event.clientX,
+      event.clientY,
+    ]);
+    const bounds = layer.getBoundingClientRect();
+    const zoom = Math.max(0.65, viewport.zoom * (viewport.viewScale ?? 1));
+    storePlacement({
+      x,
+      y,
+      width:
+        placement?.width ??
+        Math.max(300, Math.min(610, (bounds.width * 0.72) / zoom)),
+      height:
+        placement?.height ??
+        Math.max(180, Math.min(350, (bounds.height * 0.66) / zoom)),
+    });
+  }
 
   function captureDrag(handle: HTMLElement, resizing: boolean) {
     let drag:
@@ -227,6 +252,8 @@ function mountCanvasSpreadsheet(
     };
   }
   if (!readonly) {
+    background.addEventListener('dragover', acceptDrag, true);
+    background.addEventListener('drop', dropSpreadsheet, true);
     captureDrag(header, false);
     captureDrag(resize, true);
   }
@@ -240,6 +267,8 @@ function mountCanvasSpreadsheet(
   layout();
 
   return () => {
+    background.removeEventListener('dragover', acceptDrag, true);
+    background.removeEventListener('drop', dropSpreadsheet, true);
     subscription.unsubscribe();
     map.unobserve(onPlacementChange);
     unmountGrid?.();
@@ -461,7 +490,7 @@ export function mountSpreadsheetIntegrations(
           ? mountCanvasSpreadsheet(
               background,
               viewport,
-              map,
+              editor,
               readonly,
               openSheet
             )

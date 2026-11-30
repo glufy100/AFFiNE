@@ -1,5 +1,6 @@
 import { RadioGroup, type RadioItem } from '@affine/component';
 import { registerAffineCommand } from '@affine/core/commands';
+import { spreadsheetDragAttributes } from '@affine/core/components/spreadsheet/integration';
 import { setSheetOpen } from '@affine/core/components/spreadsheet/model';
 import { useSpreadsheetMode } from '@affine/core/components/spreadsheet/spreadsheet';
 import { EditorService } from '@affine/core/modules/editor';
@@ -116,6 +117,11 @@ export const EditorModeSwitch = () => {
       showSpreadsheet={showSpreadsheet}
       setMode={onModeChange}
       openSpreadsheet={() => onModeChange('spreadsheet')}
+      spreadsheetDragEditor={
+        showSpreadsheet && !spreadsheetOpen && currentMode === 'edgeless'
+          ? editor
+          : undefined
+      }
       hidePage={shouldHide('page')}
       hideEdgeless={shouldHide('edgeless')}
     />
@@ -127,6 +133,7 @@ export interface PureEditorModeSwitchProps {
   setMode?: (mode: DocMode) => void;
   showSpreadsheet?: boolean;
   openSpreadsheet?: () => void;
+  spreadsheetDragEditor?: Parameters<typeof spreadsheetDragAttributes>[0];
   hidePage?: boolean;
   hideEdgeless?: boolean;
 }
@@ -138,15 +145,24 @@ export const PureEditorModeSwitch = ({
   hideEdgeless,
   showSpreadsheet,
   openSpreadsheet,
+  spreadsheetDragEditor,
 }: PureEditorModeSwitchProps) => {
-  const items = useMemo(
-    () => [
+  const items = useMemo(() => {
+    const sheetItem = spreadsheetDragEditor
+      ? {
+          ...SpreadsheetRadioItem,
+          attrs: {
+            ...SpreadsheetRadioItem.attrs,
+            ...spreadsheetDragAttributes(spreadsheetDragEditor),
+          },
+        }
+      : SpreadsheetRadioItem;
+    return [
       ...(hidePage ? [] : [PageRadioItem]),
       ...(hideEdgeless ? [] : [EdgelessRadioItem]),
-      ...(showSpreadsheet ? [SpreadsheetRadioItem] : []),
-    ],
-    [hideEdgeless, hidePage, showSpreadsheet]
-  );
+      ...(showSpreadsheet ? [sheetItem] : []),
+    ];
+  }, [hideEdgeless, hidePage, showSpreadsheet, spreadsheetDragEditor]);
   return (
     <RadioGroup
       iconMode
