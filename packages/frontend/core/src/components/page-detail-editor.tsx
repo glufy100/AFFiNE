@@ -10,6 +10,11 @@ import { DocService } from '../modules/doc';
 import { EditorService } from '../modules/editor';
 import { EditorSettingService } from '../modules/editor-setting';
 import * as styles from './page-detail-editor.css';
+import { sheetMap } from './spreadsheet/model';
+import {
+  SpreadsheetPanel,
+  useSpreadsheetMode,
+} from './spreadsheet/spreadsheet';
 
 declare global {
   // oxlint-disable-next-line no-var
@@ -42,6 +47,10 @@ export const PageDetailEditor = ({
   const pageWidth = useLiveData(doc.properties$.selector(p => p.pageWidth));
 
   const isSharedMode = editor.isSharedMode;
+  const spreadsheetOpen = useSpreadsheetMode(editor);
+  const trash = useLiveData(doc.trash$);
+  const showSpreadsheet =
+    BUILD_CONFIG.isElectron && !isSharedMode && !trash && spreadsheetOpen;
   const editorSetting = useService(EditorSettingService).editorSetting;
   const settings = useLiveData(
     editorSetting.settings$.selector(s => ({
@@ -60,7 +69,10 @@ export const PageDetailEditor = ({
 
   return (
     <>
-      {docMeta?.headerImage && (
+      {showSpreadsheet && (
+        <SpreadsheetPanel map={sheetMap(editor)} readonly={readonly ?? false} />
+      )}
+      {!showSpreadsheet && docMeta?.headerImage && (
         <img
           src={docMeta.headerImage}
           alt="Document header"
@@ -78,6 +90,7 @@ export const PageDetailEditor = ({
         className={clsx(styles.editor, {
           'full-screen': !isSharedMode && fullWidthLayout,
           'is-public': isSharedMode,
+          'affine-prototype-hide-editor': showSpreadsheet,
         })}
         mode={mode}
         defaultOpenProperty={defaultOpenProperty}
