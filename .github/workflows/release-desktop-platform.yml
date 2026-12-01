@@ -14,6 +14,12 @@ name: Build Desktop Candidate
       matrix:
         type: string
         required: true
+      linux-installers:
+        type: boolean
+        default: false
+      retention-days:
+        type: number
+        default: 0
 permissions:
   contents: read
 jobs:
@@ -100,6 +106,28 @@ jobs:
           name: candidate-desktop-${{ matrix.platform }}-${{ matrix.arch }}
           path: candidate-${{ matrix.platform }}-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
+          retention-days: ${{ inputs.retention-days }}
+      - name: Make Linux installers
+        if: inputs.linux-installers && matrix.platform == 'linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends elfutils fakeroot squashfs-tools
+          yarn affine @affine/electron make --skip-package --platform=linux --arch=${{ matrix.arch }} --targets=@electron-forge/maker-deb,@reforged/maker-appimage
+        env:
+          SKIP_WEB_BUILD: '1'
+          HOIST_NODE_MODULES: '1'
+          AFFINE_SKIP_DEB_METAINFO_SCRIPTS: '1'
+      - uses: actions/upload-artifact@v4
+        if: inputs.linux-installers && matrix.platform == 'linux'
+        with:
+          overwrite: true
+          name: linux-installers-${{ matrix.arch }}
+          path: |
+            packages/frontend/apps/electron/out/${{ inputs.build_type }}/make/**/*.deb
+            packages/frontend/apps/electron/out/${{ inputs.build_type }}/make/**/*.AppImage
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(inputs.matrix) }}

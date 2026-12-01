@@ -1,0 +1,177 @@
+name: AFFiNE builds
+
+'on':
+  push:
+    branches:
+      - '**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: affine-builds-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set build version
+        id: version
+        run: |
+          base="$(node -p "require('./package.json').version.split('-')[0]")"
+          printf 'version=%s-ci.%s\nsha=%s\n' "$base" "$GITHUB_RUN_NUMBER" "${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    needs: version
+    uses: ./.github/workflows/release-desktop.yml
+    with:
+      app-version: ${{ needs.version.outputs.version }}
+      git-short-hash: ${{ needs.version.outputs.sha }}
+      build-type: internal
+      linux-installers: true
+      retention-days: 7
+      matrix: >-
+        {"include":[
+          {"runner":"ubuntu-24.04","platform":"linux","arch":"x64","rustTarget":"x86_64-unknown-linux-gnu","required":true},
+          {"runner":"ubuntu-24.04-arm","platform":"linux","arch":"arm64","rustTarget":"aarch64-unknown-linux-gnu","required":true},
+          {"runner":"macos-26","platform":"darwin","arch":"arm64","rustTarget":"aarch64-apple-darwin","required":true},
+          {"runner":"macos-26-intel","platform":"darwin","arch":"x64","rustTarget":"x86_64-apple-darwin","required":true},
+          {"runner":"windows-latest","platform":"win32","arch":"x64","rustTarget":"x86_64-pc-windows-msvc","required":true},
+          {"runner":"windows-11-arm","platform":"win32","arch":"arm64","rustTarget":"aarch64-pc-windows-msvc","required":true}
+        ]}
+
+  server:
+    needs: version
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build-images.yml
+    with:
+      app-version: ${{ needs.version.outputs.version }}
+      git-short-hash: ${{ needs.version.outputs.sha }}
+      build-type: stable
+      export-artifact: true
+
+  android:
+    name: Android (${{ matrix.arch }})
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, rust-target: aarch64-linux-android }
+          - { arch: x86_64, rust-target: x86_64-linux-android }
+    env:
+      AFFINE_ANDROID_CARGO_PROFILE: debug
+      AFFINE_ANDROID_NATIVE_TARGET: ${{ matrix.arch }}
+      VERSION_NAME: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node
+        with:
+          extra-flags: workspaces focus @affine/monorepo @affine-tools/cli @affine/android
+          electron-install: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            packages/frontend/apps/android/App/**/*.gradle*
+            packages/frontend/apps/android/App/gradle/**/*.toml
+            packages/frontend/apps/android/App/gradle/wrapper/gradle-wrapper.properties
+      - uses: ./.github/actions/build-rust
+        with:
+          target: ${{ matrix.rust-target }}
+          package: affine_mobile_native
+          no-build: 'true'
+      - name: Build Android web assets
+        run: yarn affine @affine/android build
+        env:
+          BUILD_TYPE: canary
+          PUBLIC_PATH: /
+      - name: Configure Firebase for the debug build
+        run: |
+          cat > packages/frontend/apps/android/App/app/google-services.json <<'JSON'
+          {
+            "project_info": {
+              "project_number": "1",
+              "project_id": "affine-ci",
+              "storage_bucket": "affine-ci.appspot.com"
+            },
+            "client": [{
+              "client_info": {
+                "mobilesdk_app_id": "1:1:android:0000000000000000",
+                "android_client_info": { "package_name": "app.affine.pro" }
+              },
+              "oauth_client": [],
+              "api_key": [{ "current_key": "ci-placeholder" }],
+              "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+            }],
+            "configuration_version": "1"
+          }
+          JSON
+      - name: Build Android debug APK
+        run: |
+          yarn workspace @affine/android cap sync
+          cd packages/frontend/apps/android/App
+          ./gradlew :app:assembleCanaryDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ matrix.arch }}-debug
+          path: packages/frontend/apps/android/App/app/build/outputs/apk/canary/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  ios:
+    name: iOS and iPadOS simulator
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node
+        with:
+          extra-flags: workspaces focus @affine/monorepo @affine-tools/cli @affine/ios
+          electron-install: false
+          hard-link-nm: false
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.2'
+      - uses: ./.github/actions/build-rust
+        with:
+          target: aarch64-apple-ios-sim
+          package: affine_mobile_native
+          no-build: 'true'
+      - name: Build iOS web assets
+        run: yarn affine @affine/ios build
+        env:
+          BUILD_TYPE: canary
+          PUBLIC_PATH: /
+      - name: Build simulator app
+        run: |
+          yarn workspace @affine/ios sync
+          xcodebuild \
+            -workspace packages/frontend/apps/ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/ios-build" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
+          ditto -c -k --keepParent \
+            "$RUNNER_TEMP/ios-build/Build/Products/Debug-iphonesimulator/AFFiNE.app" \
+            "$RUNNER_TEMP/affine-ios-simulator-arm64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipados-simulator-arm64
+          path: ${{ runner.temp }}/affine-ios-simulator-arm64.zip
+          if-no-files-found: error
+          retention-days: 7

@@ -252,12 +252,13 @@ const makers = [
         productName,
         icon: iconX512PngPath,
         mimeType: linuxMimeTypes,
-        scripts: {
-          // maker-deb does not have a way to include arbitrary files in package root
-          // instead, put files in extraResource, and then install with a script
-          postinst: './resources/deb/postinst',
-          prerm: './resources/deb/prerm',
-        },
+        scripts: process.env.AFFINE_SKIP_DEB_METAINFO_SCRIPTS
+          ? undefined
+          : {
+              // Install AppStream metadata from the packaged resources.
+              postinst: './resources/deb/postinst',
+              prerm: './resources/deb/prerm',
+            },
       },
     },
   },

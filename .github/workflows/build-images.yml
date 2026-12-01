@@ -11,6 +11,10 @@ name: Build Server Candidates
       git-short-hash:
         type: string
         required: true
+      export-artifact:
+        description: Export the amd64 image to a workflow artifact
+        type: boolean
+        default: false
     outputs:
       image:
         description: Immutable candidate image
@@ -48,6 +52,7 @@ jobs:
           name: web
           path: ./packages/frontend/apps/web/dist
           if-no-files-found: error
+          retention-days: ${{ inputs.export-artifact && 7 || 0 }}
   build-admin:
     name: Build @affine/admin
     runs-on: ubuntu-latest
@@ -76,6 +81,7 @@ jobs:
           name: admin
           path: ./packages/frontend/admin/dist
           if-no-files-found: error
+          retention-days: ${{ inputs.export-artifact && 7 || 0 }}
   build-mobile:
     name: Build @affine/mobile
     runs-on: ubuntu-latest
@@ -104,6 +110,7 @@ jobs:
           name: mobile
           path: ./packages/frontend/apps/mobile/dist
           if-no-files-found: error
+          retention-days: ${{ inputs.export-artifact && 7 || 0 }}
   build-server-native:
     name: Build Server native - ${{ matrix.targets.name }}
     runs-on: ubuntu-22.04
@@ -207,6 +214,7 @@ jobs:
           name: server-dist
           path: ./packages/backend/server/dist
       - name: Login to GitHub Container Registry
+        if: ${{ !inputs.export-artifact }}
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -214,6 +222,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Set up QEMU
+        if: ${{ !inputs.export-artifact }}
         uses: docker/setup-qemu-action@v3
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -252,6 +261,7 @@ jobs:
         with:
           app-version: ${{ inputs.app-version }}
       - name: Build backend Dockerfile
+        if: ${{ !inputs.export-artifact }}
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -262,5 +272,23 @@ jobs:
           file: .github/deployment/node/Dockerfile
           tags: ghcr.io/toeverything/affine:candidate-${{ github.run_id }}-${{ github.run_attempt }}
         id: image
+      - name: Export Linux amd64 Docker image
+        if: inputs.export-artifact
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          pull: true
+          platforms: linux/amd64
+          file: .github/deployment/node/Dockerfile
+          tags: affine-tableur-server:${{ inputs.git-short-hash }}
+          outputs: type=docker,dest=${{ runner.temp }}/affine-tableur-server-amd64.tar
+      - uses: actions/upload-artifact@v4
+        if: inputs.export-artifact
+        with:
+          overwrite: true
+          name: server-docker-amd64
+          path: ${{ runner.temp }}/affine-tableur-server-amd64.tar
+          if-no-files-found: error
+          retention-days: 7
     outputs:
       image: ghcr.io/toeverything/affine@${{ steps.image.outputs.digest }}
