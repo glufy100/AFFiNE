@@ -1,6 +1,8 @@
 import { address, coordinates, type SheetMap } from './model';
 
 export const chartPrefix = 'chart:';
+export const chartPointLimit = 100;
+export const chartRangeLength = 24;
 export const chartTypes = {
   bar: 'Colonnes',
   line: 'Courbe',
@@ -51,7 +53,7 @@ function readSnapshot(data: unknown): ChartSnapshot | undefined {
     data.title.length > 120 ||
     !isChartType(data.type) ||
     !Array.isArray(data.points) ||
-    data.points.length > 100
+    data.points.length > chartPointLimit
   )
     return undefined;
   const points: ChartSnapshot['points'] = [];
@@ -84,24 +86,29 @@ export function chartFile(snapshot: ChartSnapshot) {
 }
 
 export function chartRange(source: string): string[] {
-  const match = /^([a-z][1-9]\d?)(?:\s*:\s*([a-z][1-9]\d?))?$/i.exec(
-    source.trim()
-  );
+  const match =
+    /^([a-z]{1,3}[1-9]\d{0,6})(?:\s*:\s*([a-z]{1,3}[1-9]\d{0,6}))?$/i.exec(
+      source.trim()
+    );
   if (!match) return [];
   const first = coordinates(match[1].toUpperCase());
   const last = coordinates((match[2] ?? match[1]).toUpperCase());
   if (!first || !last) return [];
   if (first.column !== last.column && first.row !== last.row) return [];
+  const count =
+    Math.max(
+      Math.abs(first.row - last.row),
+      Math.abs(first.column - last.column)
+    ) + 1;
+  if (count > chartPointLimit) return [];
   const row = Math.min(first.row, last.row);
   const column = Math.min(first.column, last.column);
   if (first.column === last.column)
-    return Array.from(
-      { length: Math.abs(first.row - last.row) + 1 },
-      (_, index) => address(row + index, column)
+    return Array.from({ length: count }, (_, index) =>
+      address(row + index, column)
     );
-  return Array.from(
-    { length: Math.abs(first.column - last.column) + 1 },
-    (_, index) => address(row, column + index)
+  return Array.from({ length: count }, (_, index) =>
+    address(row, column + index)
   );
 }
 
@@ -121,9 +128,9 @@ export function chartsIn(map: SheetMap) {
         title.length <= 120 &&
         isChartType(type) &&
         typeof labels === 'string' &&
-        labels.length <= 16 &&
+        labels.length <= chartRangeLength &&
         typeof values === 'string' &&
-        values.length <= 16
+        values.length <= chartRangeLength
       ) {
         charts.push({
           key,

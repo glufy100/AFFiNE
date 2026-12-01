@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Doc } from 'yjs';
 
+import { placeCanvasChart } from './canvas-charts';
 import {
   mountSpreadsheetIntegrations,
   spreadsheetDragAttributes,
@@ -203,5 +204,88 @@ describe('spreadsheet integrations', () => {
     expect(gridCell()?.textContent).toBe('8');
     hitTest.mockRestore();
     restored();
+  });
+  it('moves a live chart on the canvas and keeps its placement across remounts', () => {
+    const { view, anchor, editor, map } = editorFixture(
+      '<affine-edgeless-root><div class="edgeless-background"></div></affine-edgeless-root>'
+    );
+    Object.assign(view.querySelector('affine-edgeless-root')!, {
+      gfx: {
+        viewport: {
+          left: 0,
+          top: 0,
+          zoom: 2,
+          toModelCoordFromClientCoord: ([x, y]: [number, number]) => [
+            x / 2,
+            y / 2,
+          ],
+          toViewCoord: (x: number, y: number) => [x * 2, y * 2],
+          viewportUpdated: { subscribe: () => ({ unsubscribe() {} }) },
+        },
+      },
+    });
+    map.set('XFD1048576', '6');
+    map.set(
+      'chart:test',
+      JSON.stringify({
+        kind: 'range',
+        options: {
+          title: 'Budget',
+          type: 'bar',
+          labels: '',
+          values: 'XFD1048576',
+        },
+      })
+    );
+    placeCanvasChart(map, 'chart:test', [220, 140]);
+    const dispose = mountSpreadsheetIntegrations(
+      anchor,
+      editor,
+      'edgeless',
+      false
+    )!;
+    const card = () =>
+      view.querySelector<HTMLElement>('.spreadsheet-canvas-chart');
+    expect(card()?.style.transform).toBe('translate(0px, 0px) scale(2)');
+    expect(card()?.querySelector('svg')?.textContent).toContain(
+      'XFD1048576 · 6'
+    );
+    const handle = card()!.querySelector<HTMLButtonElement>(
+      '.spreadsheet-chart-move'
+    )!;
+    const event = (type: string, clientX: number, clientY: number) =>
+      new PointerEvent(type, {
+        pointerId: 7,
+        button: 0,
+        clientX,
+        clientY,
+        bubbles: true,
+        cancelable: true,
+      });
+    handle.dispatchEvent(event('pointerdown', 10, 10));
+    handle.dispatchEvent(event('pointermove', 60, 80));
+    handle.dispatchEvent(event('pointerup', 60, 80));
+    expect(card()?.style.transform).toBe('translate(50px, 70px) scale(2)');
+    map.set('XFD1048576', '12');
+    expect(card()?.querySelector('svg')?.textContent).toContain(
+      'XFD1048576 · 12'
+    );
+    dispose();
+    const restore = mountSpreadsheetIntegrations(
+      anchor,
+      editor,
+      'edgeless',
+      false
+    )!;
+    expect(card()?.style.transform).toBe('translate(50px, 70px) scale(2)');
+    card()
+      ?.querySelector<HTMLButtonElement>(
+        '[aria-label="Retirer le graphique du canevas"]'
+      )
+      ?.click();
+    expect(card()).toBeNull();
+    expect(map.has('chart:test')).toBe(true);
+    restore();
+    editor.doc.yDoc.destroy();
   });
 });

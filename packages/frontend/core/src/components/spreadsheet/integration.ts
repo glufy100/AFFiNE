@@ -1,8 +1,15 @@
+import { mountCanvasCharts } from './canvas-charts';
+import {
+  type CanvasViewport,
+  type Placement,
+  type Position,
+  positionCanvasCard,
+} from './canvas-layout';
 import { mountSpreadsheet } from './grid';
 import {
+  calculateSheet,
   coordinates,
   setSheetOpen,
-  sheetCalculator,
   type SheetMap,
   sheetMap,
 } from './model';
@@ -11,19 +18,6 @@ const canvasPlacementKey = 'canvasPlacement';
 const spreadsheetDragType = 'application/x-affine-spreadsheet';
 const tableCellTag = 'affine-table-cell';
 
-type Position = [number, number];
-type Placement = { x: number; y: number; width: number; height: number };
-type CanvasViewport = {
-  left: number;
-  top: number;
-  zoom: number;
-  viewScale?: number;
-  toModelCoordFromClientCoord(point: Position): Position;
-  toViewCoord(x: number, y: number): Position;
-  viewportUpdated: {
-    subscribe(callback: () => void): { unsubscribe(): void };
-  };
-};
 type CanvasRoot = HTMLElement & { gfx?: { viewport: CanvasViewport } };
 type NativeTableCell = HTMLElement & {
   readonly?: boolean;
@@ -217,12 +211,7 @@ function mountCanvasSpreadsheet(
       unmountGrid = undefined;
       return;
     }
-    const bounds = layer.getBoundingClientRect();
-    const [x, y] = viewport.toViewCoord(placement.x, placement.y);
-    const scale = viewport.zoom * (viewport.viewScale ?? 1);
-    card.style.width = `${placement.width}px`;
-    card.style.height = `${placement.height}px`;
-    card.style.transform = `translate(${x + viewport.left - bounds.left}px, ${y + viewport.top - bounds.top}px) scale(${scale})`;
+    positionCanvasCard(layer, card, viewport, placement);
     unmountGrid ??= mountSpreadsheet(grid, map, readonly, { compact: true });
   }
 
@@ -348,7 +337,7 @@ function mountCanvasSpreadsheet(
 }
 
 function referencedCell(text: string) {
-  const cell = /^=TABLEUR\(\s*([A-Z][0-9]+)\s*\)$/i
+  const cell = /^=TABLEUR\(\s*([A-Z]{1,3}[0-9]+)\s*\)$/i
     .exec(text.trim())?.[1]
     .toUpperCase();
   return cell && coordinates(cell) ? cell : undefined;
@@ -404,7 +393,7 @@ function mountSpreadsheetReferences(
     event.preventDefault();
     const cell = input.value.trim().toUpperCase();
     if (!coordinates(cell)) {
-      input.setCustomValidity('Entre une cellule entre A1 et Z80.');
+      input.setCustomValidity('Entre une cellule entre A1 et XFD1048576.');
       input.reportValidity();
       return;
     }
@@ -441,7 +430,7 @@ function mountSpreadsheetReferences(
   }
 
   function refreshReferences() {
-    const calculate = sheetCalculator(key => map.get(key));
+    const calculate = calculateSheet(map);
     for (const cell of previews.keys()) {
       if (!root.contains(cell)) removePreview(cell);
     }
@@ -558,16 +547,27 @@ export function mountSpreadsheetIntegrations(
       unmount?.();
       const viewport = canvas?.gfx?.viewport;
       attached = background && viewport ? background : null;
-      unmount =
-        background && viewport
-          ? mountCanvasSpreadsheet(
-              background,
-              viewport,
-              editor,
-              readonly,
-              openSheet
-            )
-          : undefined;
+      if (background && viewport) {
+        const disposeSheet = mountCanvasSpreadsheet(
+          background,
+          viewport,
+          editor,
+          readonly,
+          openSheet
+        );
+        const disposeCharts = mountCanvasCharts(
+          background,
+          viewport,
+          map,
+          readonly
+        );
+        unmount = () => {
+          disposeSheet();
+          disposeCharts();
+        };
+      } else {
+        unmount = undefined;
+      }
     } else {
       const page =
         editorRoot?.querySelector<HTMLElement>('affine-page-root') ?? null;

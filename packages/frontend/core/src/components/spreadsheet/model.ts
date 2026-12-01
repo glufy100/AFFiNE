@@ -1,7 +1,7 @@
 import type { Doc as YDoc, Map as YMap } from 'yjs';
 
-export const sheetRows = 80;
-export const sheetColumns = 26;
+export const sheetRows = 1_048_576;
+export const sheetColumns = 16_384;
 export const defaultViewKey = 'defaultView';
 
 export type SheetMap = YMap<string>;
@@ -57,16 +57,31 @@ export function subscribeToSheet(
   };
 }
 
+export function columnName(column: number) {
+  let name = '';
+  for (
+    let value = column + 1;
+    value > 0;
+    value = Math.floor((value - 1) / 26)
+  ) {
+    name = String.fromCharCode(65 + ((value - 1) % 26)) + name;
+  }
+  return name;
+}
+
 export function address(row: number, column: number) {
-  return String.fromCharCode(65 + column) + (row + 1);
+  return columnName(column) + (row + 1);
 }
 
 export function coordinates(cell: string) {
-  const match = /^([A-Z])([1-9][0-9]?)$/.exec(cell);
+  const match = /^([A-Z]{1,3})([1-9][0-9]{0,6})$/.exec(cell);
   if (!match) return undefined;
   const row = Number(match[2]) - 1;
-  const column = match[1].charCodeAt(0) - 65;
-  return row < sheetRows ? { row, column } : undefined;
+  let column = 0;
+  for (const letter of match[1])
+    column = column * 26 + letter.charCodeAt(0) - 64;
+  column -= 1;
+  return row < sheetRows && column < sheetColumns ? { row, column } : undefined;
 }
 
 export const formulaFunctions = {
@@ -112,7 +127,36 @@ type Value = string | number;
 
 class FormulaError extends Error {}
 
-export function sheetCalculator(read: (cell: string) => string | undefined) {
+type CellPosition = NonNullable<ReturnType<typeof coordinates>>;
+type PopulatedCell = CellPosition & { cell: string };
+
+export function calculateSheet(map: SheetMap) {
+  return sheetCalculator(
+    cell => map.get(cell),
+    () => map.keys()
+  );
+}
+
+export function sheetCalculator(
+  read: (cell: string) => string | undefined,
+  populatedKeys?: () => Iterable<string>
+) {
+  let populated: PopulatedCell[] | undefined;
+  const getPopulated =
+    populatedKeys &&
+    (() => {
+      if (!populated) {
+        populated = [];
+        for (const cell of populatedKeys()) {
+          const position = coordinates(cell);
+          if (position) populated.push({ ...position, cell });
+        }
+        populated.sort(
+          (left, right) => left.row - right.row || left.column - right.column
+        );
+      }
+      return populated;
+    });
   const cache = new Map<string, Value>();
   const path = new Set<string>();
 
@@ -127,7 +171,7 @@ export function sheetCalculator(read: (cell: string) => string | undefined) {
 
     path.add(cell);
     try {
-      const result = evaluate(raw.slice(1), lookup);
+      const result = evaluate(raw.slice(1), lookup, getPopulated);
       cache.set(cell, result);
       return result;
     } finally {
@@ -153,7 +197,11 @@ function numeric(value: Value) {
   return number;
 }
 
-function evaluate(formula: string, lookup: (cell: string) => Value): number {
+function evaluate(
+  formula: string,
+  lookup: (cell: string) => Value,
+  getPopulated?: () => PopulatedCell[]
+): number {
   if (formula.length > 1024) throw new FormulaError('#FORMULE!');
   const tokens =
     formula.toUpperCase().match(/[A-Z][A-Z0-9]*|\d+(?:[.,]\d+)?|[^\s]/g) ?? [];
@@ -172,50 +220,73 @@ function evaluate(formula: string, lookup: (cell: string) => Value): number {
 
   function aggregate(name: string) {
     required('(');
-    const values: number[] = [];
+    let total = 0;
+    let count = 0;
+    let min = Infinity;
+    let max = -Infinity;
+
+    function add(number: number) {
+      total += number;
+      count++;
+      min = Math.min(min, number);
+      max = Math.max(max, number);
+    }
+
+    function countRead() {
+      if (++rangeReads > 4_000_000) throw new FormulaError('#FORMULE!');
+    }
+
+    function addCell(cell: string) {
+      const value = lookup(cell);
+      if (value === '') return;
+      const number =
+        typeof value === 'number' ? value : Number(value.replace(',', '.'));
+      if (Number.isFinite(number)) add(number);
+    }
+
     do {
-      const from = coordinates(tokens[index] ?? '');
-      if (from && tokens[index + 1] === ':') {
-        index += 2;
-        const to = coordinates(tokens[index++] ?? '');
-        if (!to) throw new FormulaError('#RÉF!');
-        for (
-          let row = Math.min(from.row, to.row);
-          row <= Math.max(from.row, to.row);
-          row++
-        ) {
-          for (
-            let col = Math.min(from.column, to.column);
-            col <= Math.max(from.column, to.column);
-            col++
-          ) {
-            if (++rangeReads > sheetRows * sheetColumns * 20)
-              throw new FormulaError('#FORMULE!');
-            const value = lookup(address(row, col));
+      if (tokens[index + 1] === ':') {
+        const from = coordinates(tokens[index] ?? '');
+        const to = coordinates(tokens[index + 2] ?? '');
+        index += 3;
+        if (!from || !to) throw new FormulaError('#RÉF!');
+        const top = Math.min(from.row, to.row);
+        const bottom = Math.max(from.row, to.row);
+        const left = Math.min(from.column, to.column);
+        const right = Math.max(from.column, to.column);
+        const area = (bottom - top + 1) * (right - left + 1);
+        if (area > 4096 && getPopulated) {
+          for (const entry of getPopulated()) {
+            countRead();
+            if (entry.row > bottom) break;
             if (
-              value !== '' &&
-              Number.isFinite(
-                typeof value === 'number'
-                  ? value
-                  : Number(value.replace(',', '.'))
-              )
-            ) {
-              values.push(numeric(value));
+              entry.row >= top &&
+              entry.column >= left &&
+              entry.column <= right
+            )
+              addCell(entry.cell);
+          }
+        } else {
+          if (!getPopulated && area > 250_000)
+            throw new FormulaError('#FORMULE!');
+          for (let row = top; row <= bottom; row++) {
+            for (let column = left; column <= right; column++) {
+              countRead();
+              addCell(address(row, column));
             }
           }
         }
       } else {
-        values.push(sum());
+        add(sum());
       }
     } while (take(';') || take(','));
     required(')');
-    const total = values.reduce((result, value) => result + value, 0);
     if (name === 'SUM' || name === 'SOMME') return total;
-    if (name === 'NB' || name === 'COUNT') return values.length;
-    if (name === 'MIN') return values.length ? Math.min(...values) : 0;
-    if (name === 'MAX') return values.length ? Math.max(...values) : 0;
-    if (!values.length) throw new FormulaError('#DIV/0!');
-    return total / values.length;
+    if (name === 'NB' || name === 'COUNT') return count;
+    if (name === 'MIN') return count ? min : 0;
+    if (name === 'MAX') return count ? max : 0;
+    if (!count) throw new FormulaError('#DIV/0!');
+    return total / count;
   }
 
   function primary(): number {

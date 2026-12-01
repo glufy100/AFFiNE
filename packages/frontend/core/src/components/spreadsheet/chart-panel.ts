@@ -1,12 +1,15 @@
 import { downloadBlob } from '@affine/core/utils/resource';
 import { nanoid } from 'nanoid';
 
+import { removeCanvasChart } from './canvas-charts';
 import { chartPng, renderChart, svgFile } from './chart-image';
 import {
   chartFile,
   type ChartOptions,
+  chartPointLimit,
   chartPrefix,
   chartRange,
+  chartRangeLength,
   chartsIn,
   chartSnapshot,
   type ChartType,
@@ -16,17 +19,14 @@ import {
 } from './chart-model';
 import type { SheetMap } from './model';
 
-export type InsertChartImage = (
-  image: Blob,
-  caption: string,
-  mode: 'page' | 'edgeless'
-) => Promise<void>;
+export type InsertChartImage = (image: Blob, caption: string) => Promise<void>;
 
 export function mountChartPanel(
   map: SheetMap,
   readonly: boolean,
   calculate: (address: string) => string,
-  insertImage?: InsertChartImage
+  insertImage?: InsertChartImage,
+  placeChart?: (key: string) => void
 ) {
   function button(label: string, action: () => void) {
     const node = document.createElement('button');
@@ -85,11 +85,11 @@ export function mountChartPanel(
   }
   field('Type', type);
   const labels = document.createElement('input');
-  labels.maxLength = 16;
+  labels.maxLength = chartRangeLength;
   labels.placeholder = 'A2:A6';
   field('Libellés', labels);
   const values = document.createElement('input');
-  values.maxLength = 16;
+  values.maxLength = chartRangeLength;
   values.required = true;
   values.placeholder = 'B2:B6';
   field('Valeurs', values);
@@ -120,8 +120,7 @@ export function mountChartPanel(
       !chartRange(values.value).length ||
       (labels.value.trim() && !chartRange(labels.value).length)
     ) {
-      status.textContent =
-        'Saisis une plage sur une seule ligne ou colonne, par exemple B2:B6.';
+      status.textContent = `Choisis jusqu’à ${chartPointLimit} cellules sur une ligne ou une colonne, par exemple B2:B6.`;
       return;
     }
     store(
@@ -205,18 +204,18 @@ export function mountChartPanel(
             .replace(/[^\p{L}\p{N}_ -]/gu, '')
             .trim()
             .slice(0, 60) || 'Graphique';
-        const exportImage = async (target?: 'page' | 'edgeless') => {
-          status.textContent = target
+        const exportImage = async (insert = false) => {
+          status.textContent = insert
             ? 'Insertion du graphique…'
             : 'Création du PNG…';
           try {
             const image = await chartPng(svg);
-            if (target && insertImage)
-              await insertImage(image, snapshot.title || 'Graphique', target);
+            if (insert && insertImage)
+              await insertImage(image, snapshot.title || 'Graphique');
             else await downloadBlob(image, filename + '.png');
             status.textContent = '';
           } catch {
-            status.textContent = target
+            status.textContent = insert
               ? 'Insertion du graphique impossible.'
               : 'Export PNG impossible.';
           }
@@ -238,8 +237,12 @@ export function mountChartPanel(
         );
         if (!readonly && insertImage) {
           actions.append(
-            button('Insérer dans les notes', () => void exportImage('page')),
-            button('Insérer sur le canevas', () => void exportImage('edgeless'))
+            button('Insérer dans les notes', () => void exportImage(true))
+          );
+        }
+        if (!readonly && placeChart) {
+          actions.append(
+            button('Placer sur le canevas', () => placeChart(key))
           );
         }
         if (!readonly) {
@@ -251,7 +254,12 @@ export function mountChartPanel(
           actions.append(
             button('Supprimer', () => {
               if (editing === key) form.hidden = true;
-              map.delete(key);
+              const remove = () => {
+                removeCanvasChart(map, key);
+                map.delete(key);
+              };
+              if (map.doc) map.doc.transact(remove);
+              else remove();
             })
           );
         }

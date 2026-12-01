@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Doc } from 'yjs';
 
 import { mountSpreadsheet } from './grid';
@@ -37,7 +37,11 @@ describe('spreadsheet grid', () => {
 
     const cleanup = mountSpreadsheet(host, map, true);
     expect(cell('A3').textContent).toBe('10');
-    expect(host.querySelector<HTMLInputElement>('input')?.readOnly).toBe(true);
+    expect(
+      host.querySelector<HTMLInputElement>(
+        'input[aria-label="Valeur ou formule"]'
+      )?.readOnly
+    ).toBe(true);
     cleanup();
     host.remove();
   });
@@ -111,6 +115,66 @@ describe('spreadsheet grid', () => {
       expect(map.get('B2')).toBe('=SOMME(B1;B1)');
     } finally {
       dispose();
+      doc.destroy();
+      host.remove();
+    }
+  });
+  it('jumps to the last address and edits it without rendering the whole sheet', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const doc = new Doc();
+    const map = sheetMap({ doc: { yDoc: doc } });
+    const dispose = mountSpreadsheet(host, map, false);
+    try {
+      const field = host.querySelector<HTMLInputElement>(
+        'input[aria-label="Aller à une cellule"]'
+      )!;
+      field.focus();
+      field.value = 'xfd1048576';
+      field.form!.dispatchEvent(new Event('submit', { cancelable: true }));
+      const last = host.querySelector<HTMLElement>(
+        '[data-address="XFD1048576"]'
+      );
+      expect(last?.getAttribute('aria-selected')).toBe('true');
+      expect(host.querySelector('[data-address="A1"]')).toBeNull();
+      expect(host.querySelectorAll('td').length).toBeLessThan(400);
+      expect(host.querySelector('table')?.getAttribute('aria-rowcount')).toBe(
+        '1048577'
+      );
+      const formula = host.querySelector<HTMLInputElement>(
+        'input[aria-label="Valeur ou formule"]'
+      )!;
+      formula.focus();
+      formula.value = '75';
+      formula.dispatchEvent(new Event('input'));
+      formula.form!.dispatchEvent(new Event('submit', { cancelable: true }));
+      expect(map.get('XFD1048576')).toBe('75');
+      expect(last?.textContent).toBe('75');
+    } finally {
+      dispose();
+      doc.destroy();
+      host.remove();
+    }
+  });
+  it('limits the number of cells when the parent temporarily expands to the scroll track', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const doc = new Doc();
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+      .mockReturnValue(8_000_000);
+    const width = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockReturnValue(1_800_000);
+    let dispose: (() => void) | undefined;
+    try {
+      dispose = mountSpreadsheet(host, sheetMap({ doc: { yDoc: doc } }), false);
+      expect(host.querySelectorAll('td').length).toBeLessThan(1600);
+      expect(host.querySelector('[data-address="A1"]')).toBeTruthy();
+    } finally {
+      dispose?.();
+      height.mockRestore();
+      width.mockRestore();
       doc.destroy();
       host.remove();
     }

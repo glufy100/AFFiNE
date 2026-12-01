@@ -16,7 +16,12 @@ describe('spreadsheet charts and formats', () => {
     expect(chartRange(' c4 : A4 ')).toEqual(['A4', 'B4', 'C4']);
     expect(chartRange('Z80:Z79')).toEqual(['Z79', 'Z80']);
     expect(chartRange('A1:B2')).toEqual([]);
-    expect(chartRange('Z81')).toEqual([]);
+    expect(chartRange('XFE81')).toEqual([]);
+    expect(chartRange('XFC1048576:XFD1048576')).toEqual([
+      'XFC1048576',
+      'XFD1048576',
+    ]);
+    expect(chartRange('A1:A1048576')).toEqual([]);
   });
 
   it('syncs chart definitions and formatting and imports a portable snapshot', () => {

@@ -12,6 +12,7 @@ import { DocService } from '../modules/doc';
 import { EditorService } from '../modules/editor';
 import { EditorSettingService } from '../modules/editor-setting';
 import * as styles from './page-detail-editor.css';
+import { placeCanvasChart } from './spreadsheet/canvas-charts';
 import { chartHeight, chartWidth } from './spreadsheet/chart-image';
 import type { InsertChartImage } from './spreadsheet/chart-panel';
 import { setSheetOpen, sheetLocation, sheetMap } from './spreadsheet/model';
@@ -71,7 +72,7 @@ export const PageDetailEditor = ({
     : settings.fullWidthLayout;
 
   const insertChartImage = useCallback<InsertChartImage>(
-    async (image, caption, target) => {
+    async (image, caption) => {
       const store = doc.blockSuiteDoc;
       if (spreadsheetReadonly || store.readonly)
         throw new Error('Document en lecture seule');
@@ -89,28 +90,30 @@ export const PageDetailEditor = ({
         width: chartWidth,
         height: chartHeight,
       };
-      if (target === 'page') {
-        const note = root.children.find(
-          (child): child is NoteBlockModel =>
-            child.flavour === 'affine:note' &&
-            (child as NoteBlockModel).props.displayMode !==
-              NoteDisplayMode.EdgelessOnly
+      const note = root.children.find(
+        (child): child is NoteBlockModel =>
+          child.flavour === 'affine:note' &&
+          (child as NoteBlockModel).props.displayMode !==
+            NoteDisplayMode.EdgelessOnly
+      );
+      const parent =
+        note?.id ??
+        store.addBlock(
+          'affine:note',
+          { displayMode: NoteDisplayMode.DocOnly },
+          root.id
         );
-        const parent =
-          note?.id ??
-          store.addBlock(
-            'affine:note',
-            { displayMode: NoteDisplayMode.DocOnly },
-            root.id
-          );
-        const block = store.addBlock('affine:image', props, parent);
-        editor.setMode(target);
-        setSheetOpen(editor, false);
-        editor.setSelector({ blockIds: [block] });
-        return;
-      }
-      const surface = store.getBlocksByFlavour('affine:surface')[0];
-      if (!surface) throw new Error('Canevas indisponible');
+      const block = store.addBlock('affine:image', props, parent);
+      editor.setMode('page');
+      setSheetOpen(editor, false);
+      editor.setSelector({ blockIds: [block] });
+    },
+    [doc, editor, spreadsheetReadonly]
+  );
+
+  const placeChart = useCallback(
+    (key: string) => {
+      if (spreadsheetReadonly || doc.trash$.value) return;
       const gfx =
         editor.mode$.value === 'edgeless'
           ? editor.editorContainer$.value?.host?.std.get(
@@ -118,25 +121,12 @@ export const PageDetailEditor = ({
             )
           : undefined;
       const center = editor.scrollPosition.edgeless;
-      const x = gfx?.viewport.centerX ?? center?.centerX ?? 320;
-      const y = gfx?.viewport.centerY ?? center?.centerY ?? 240;
-      const block = store.addBlock(
-        'affine:image',
-        {
-          ...props,
-          ...(gfx ? { index: gfx.layer.generateIndex() } : {}),
-          xywh: JSON.stringify([
-            x - chartWidth / 2,
-            y - chartHeight / 2,
-            chartWidth,
-            chartHeight,
-          ]),
-        },
-        surface.model.id
-      );
-      editor.setMode(target);
+      placeCanvasChart(sheetMap(editor), key, [
+        gfx?.viewport.centerX ?? center?.centerX ?? 320,
+        gfx?.viewport.centerY ?? center?.centerY ?? 240,
+      ]);
+      editor.setMode('edgeless');
       setSheetOpen(editor, false);
-      editor.setSelector({ elementIds: [block] });
     },
     [doc, editor, spreadsheetReadonly]
   );
@@ -153,6 +143,7 @@ export const PageDetailEditor = ({
           readonly={spreadsheetReadonly ?? false}
           initialCell={sheetLocation(editor)}
           insertChartImage={insertChartImage}
+          placeChart={placeChart}
         />
       )}
       {!showSpreadsheet && docMeta?.headerImage && (

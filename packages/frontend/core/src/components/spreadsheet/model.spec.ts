@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { applyUpdate, Doc, encodeStateAsUpdate } from 'yjs';
 
 import {
+  address,
+  calculateSheet,
+  coordinates,
   defaultViewKey,
   setSheetOpen,
   sheetCalculator,
@@ -32,7 +35,7 @@ describe('spreadsheet', () => {
       ['A1', '=B1'],
       ['B1', '=A1'],
       ['A2', '=1/0'],
-      ['A3', '=Z81'],
+      ['A3', '=XFE1048576'],
       ['A4', '=2*'],
     ]);
     const result = sheetCalculator(cell => cells.get(cell));
@@ -40,6 +43,30 @@ describe('spreadsheet', () => {
     expect(result('A2')).toBe('#DIV/0!');
     expect(result('A3')).toBe('#RÉF!');
     expect(result('A4')).toBe('#FORMULE!');
+  });
+
+  it('supports Excel addresses and evaluates a sparse full-height range', () => {
+    expect(address(1_048_575, 16_383)).toBe('XFD1048576');
+    expect(address(99, 26)).toBe('AA100');
+    expect(coordinates('XFD1048576')).toEqual({
+      row: 1_048_575,
+      column: 16_383,
+    });
+    expect(coordinates('XFE1')).toBeUndefined();
+    expect(coordinates('A1048577')).toBeUndefined();
+    const doc = new Doc();
+    const map = sheetMap({ doc: { yDoc: doc } });
+    map.set('XFD1', '3');
+    map.set('XFD1048576', '5');
+    map.set('A1', '=SUM(XFD1:XFD1048576)');
+    map.set('B1', '=COUNT(XFD1:XFD1048576)');
+    map.set('C1', '=MAX(XFD1:XFD1048576)');
+    map.set('canvas:chart:test', 'metadata');
+    const calculate = calculateSheet(map);
+    expect(calculate('A1')).toBe('8');
+    expect(calculate('B1')).toBe('2');
+    expect(calculate('C1')).toBe('5');
+    doc.destroy();
   });
 
   it('persists data and the default mode for one document only', () => {

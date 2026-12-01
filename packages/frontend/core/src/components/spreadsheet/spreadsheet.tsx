@@ -21,11 +21,13 @@ export function SpreadsheetPanel({
   readonly,
   initialCell,
   insertChartImage,
+  placeChart,
 }: {
   map: SheetMap;
   readonly: boolean;
   initialCell?: string;
   insertChartImage?: InsertChartImage;
+  placeChart?: (key: string) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
 
@@ -34,8 +36,9 @@ export function SpreadsheetPanel({
     return mountSpreadsheet(container.current, map, readonly, {
       initialCell,
       insertChartImage,
+      placeChart,
     });
-  }, [map, readonly, initialCell, insertChartImage]);
+  }, [map, readonly, initialCell, insertChartImage, placeChart]);
 
   return <div ref={container} className="spreadsheet-panel" />;
 }

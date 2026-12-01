@@ -5,11 +5,12 @@ import { type InsertChartImage, mountChartPanel } from './chart-panel';
 import { applyCellStyle, isCellStyleKey } from './format';
 import { mountFormatToolbar } from './format-toolbar';
 import { mountFormulaCompletion } from './formula-completion';
+import { createGridWindow } from './grid-window';
 import {
   address,
+  calculateSheet,
   coordinates,
   defaultViewKey,
-  sheetCalculator,
   sheetColumns,
   type SheetMap,
   sheetRows,
@@ -21,12 +22,9 @@ type GridTag =
   | 'h2'
   | 'button'
   | 'form'
-  | 'output'
   | 'span'
   | 'input'
   | 'div'
-  | 'table'
-  | 'th'
   | 'footer';
 
 function element<K extends GridTag>(tag: K, className?: string, text?: string) {
@@ -44,6 +42,7 @@ export function mountSpreadsheet(
     compact?: boolean;
     initialCell?: string;
     insertChartImage?: InsertChartImage;
+    placeChart?: (key: string) => void;
   } = {}
 ) {
   const surface = element('section', 'affine-prototype-spreadsheet');
@@ -64,7 +63,14 @@ export function mountSpreadsheet(
   controls.append(title, openDefault, exportCsv);
 
   const formula = element('form', 'spreadsheet-formula');
-  const selectedAddress = element('output', 'spreadsheet-address', 'A1');
+  const selectedAddress = element('input', 'spreadsheet-address');
+  selectedAddress.value = 'A1';
+  selectedAddress.title = 'Aller à une cellule';
+  selectedAddress.setAttribute('aria-label', 'Aller à une cellule');
+  selectedAddress.maxLength = 10;
+  selectedAddress.autocomplete = 'off';
+  selectedAddress.spellcheck = false;
+  selectedAddress.enterKeyHint = 'go';
   const formulaLabel = element('span', 'spreadsheet-fx', 'ƒx');
   const formulaInput = element('input');
   formulaInput.placeholder = 'Valeur ou formule';
@@ -75,50 +81,21 @@ export function mountSpreadsheet(
   formulaInput.readOnly = readonly;
   formula.append(selectedAddress, formulaLabel, formulaInput);
 
-  const viewport = element('div', 'spreadsheet-viewport');
-  const grid = element('table', 'spreadsheet-grid');
-  grid.setAttribute('role', 'grid');
-  grid.setAttribute('aria-label', 'Cellules du tableur');
-  const header = grid.createTHead().insertRow();
-  const corner = element('th', 'spreadsheet-corner');
-  header.append(corner);
-  for (let column = 0; column < sheetColumns; column++) {
-    const heading = element('th', undefined, address(0, column).slice(0, 1));
-    heading.scope = 'col';
-    header.append(heading);
-  }
-
-  const cells: HTMLTableCellElement[] = [];
-  const body = grid.createTBody();
-  for (let row = 0; row < sheetRows; row++) {
-    const tr = body.insertRow();
-    const heading = element('th', 'spreadsheet-row-heading', String(row + 1));
-    heading.scope = 'row';
-    tr.append(heading);
-    for (let column = 0; column < sheetColumns; column++) {
-      const cell = tr.insertCell();
-      const id = address(row, column);
-      cell.dataset.address = id;
-      cell.setAttribute('aria-label', id);
-      cell.tabIndex = -1;
-      cells.push(cell);
-    }
-  }
-  viewport.append(grid);
+  const gridWindow = createGridWindow(renderWindow);
+  const { viewport, grid, cells } = gridWindow;
   const footer = element(
     'footer',
     'spreadsheet-footer',
-    '80 lignes · 26 colonnes · Flèches pour naviguer · Entrée pour modifier'
+    '1 048 576 lignes · 16 384 colonnes · A1 à XFD1048576'
   );
-  let selection = 0;
+  let selection = { row: 0, column: 0 };
   let formulaEdited = false;
   let editing: HTMLInputElement | null = null;
   let editingAddress: string | null = null;
   let disposeCompletion: (() => void) | undefined;
-  let calculate = sheetCalculator(key => map.get(key));
-  const currentCell = () => cells[selection];
-  const currentAddress = () =>
-    address(Math.floor(selection / sheetColumns), selection % sheetColumns);
+  let calculate = calculateSheet(map);
+  const currentAddress = () => address(selection.row, selection.column);
+  const currentCell = () => cells.get(currentAddress());
   const raw = (key: string) => map.get(key) ?? '';
 
   const formatting =
@@ -131,7 +108,8 @@ export function mountSpreadsheet(
         map,
         readonly,
         key => calculate(key),
-        options.insertChartImage
+        options.insertChartImage,
+        options.placeChart
       );
   if (!options.compact) surface.append(controls);
   if (formatting) surface.append(formatting.toolbar);
@@ -144,10 +122,7 @@ export function mountSpreadsheet(
   host.replaceChildren(surface);
 
   function refresh() {
-    calculate = sheetCalculator(key => map.get(key));
-    for (const cell of cells) {
-      const id = cell.dataset.address;
-      if (!id) continue;
+    for (const [id, cell] of cells) {
       if (id === editingAddress) continue;
       const value = calculate(id);
       if (cell.textContent === value && cell.title === value) continue;
@@ -165,10 +140,7 @@ export function mountSpreadsheet(
   }
 
   function refreshFormats() {
-    for (const cell of cells) {
-      const id = cell.dataset.address;
-      if (id) applyCellStyle(cell, map, id);
-    }
+    for (const [id, cell] of cells) applyCellStyle(cell, map, id);
     formatting?.refresh();
   }
 
@@ -178,28 +150,48 @@ export function mountSpreadsheet(
     else map.set(key, value);
   }
 
-  function select(index: number, focus = true) {
-    currentCell().tabIndex = -1;
-    currentCell().removeAttribute('aria-selected');
-    selection = index;
-    currentCell().tabIndex = 0;
-    currentCell().setAttribute('aria-selected', 'true');
-    selectedAddress.textContent = currentAddress();
+  function paintSelection() {
+    const cell = currentCell();
+    viewport.tabIndex = cell ? -1 : 0;
+    if (cell) {
+      cell.tabIndex = 0;
+      cell.setAttribute('aria-selected', 'true');
+    }
+  }
+
+  function renderWindow() {
+    const focused = grid.contains(document.activeElement);
+    if (!gridWindow.render(() => finish(true))) return;
+    refresh();
+    refreshFormats();
+    paintSelection();
+    if (focused) (currentCell() ?? viewport).focus({ preventScroll: true });
+  }
+
+  function select(position: typeof selection, focus = true, align = false) {
+    const previous = currentCell();
+    if (previous) {
+      previous.tabIndex = -1;
+      previous.removeAttribute('aria-selected');
+    }
+    selection = position;
+    selectedAddress.value = currentAddress();
     formulaInput.value = raw(currentAddress());
+    gridWindow.reveal(position.row, position.column, align);
+    renderWindow();
+    paintSelection();
     formatting?.refresh();
-    if (focus) currentCell().focus();
+    if (focus) (currentCell() ?? viewport).focus({ preventScroll: true });
   }
 
   function move(columns: number, rows: number) {
-    const row = Math.min(
-      sheetRows - 1,
-      Math.max(0, Math.floor(selection / sheetColumns) + rows)
-    );
-    const col = Math.min(
-      sheetColumns - 1,
-      Math.max(0, (selection % sheetColumns) + columns)
-    );
-    select(row * sheetColumns + col);
+    select({
+      row: Math.min(sheetRows - 1, Math.max(0, selection.row + rows)),
+      column: Math.min(
+        sheetColumns - 1,
+        Math.max(0, selection.column + columns)
+      ),
+    });
   }
 
   function finish(save: boolean) {
@@ -218,6 +210,9 @@ export function mountSpreadsheet(
 
   function start(initial?: string) {
     if (readonly || editing) return;
+    if (!currentCell()) select(selection, false);
+    const cell = currentCell();
+    if (!cell) return;
     editingAddress = currentAddress();
     const input = element('input', 'spreadsheet-cell-entry');
     input.value = initial ?? raw(editingAddress);
@@ -227,7 +222,7 @@ export function mountSpreadsheet(
     input.spellcheck = false;
     editing = input;
     applyCellStyle(input, map, editingAddress);
-    currentCell().replaceChildren(input);
+    cell.replaceChildren(input);
     disposeCompletion = mountFormulaCompletion(surface, input);
     input.onblur = () => finish(true);
     input.onkeydown = event => {
@@ -243,7 +238,7 @@ export function mountSpreadsheet(
         move(event.key === 'Tab' ? step : 0, event.key === 'Enter' ? step : 0);
       }
     };
-    input.focus();
+    input.focus({ preventScroll: true });
     const end = input.value.length;
     input.setSelectionRange(end, end);
     if (initial?.startsWith('=')) input.dispatchEvent(new Event('input'));
@@ -251,13 +246,42 @@ export function mountSpreadsheet(
 
   formula.onsubmit = event => {
     event.preventDefault();
+    if (document.activeElement === selectedAddress) {
+      const position = coordinates(selectedAddress.value.trim().toUpperCase());
+      if (!position) {
+        selectedAddress.setCustomValidity(
+          'Saisis une adresse comprise entre A1 et XFD1048576.'
+        );
+        selectedAddress.reportValidity();
+        return;
+      }
+      select(position, true, true);
+      return;
+    }
     if (formulaEdited) write(currentAddress(), formulaInput.value);
     formulaEdited = false;
     move(0, 1);
   };
+  selectedAddress.onkeydown = event => {
+    event.stopPropagation();
+    if (event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      formula.requestSubmit();
+    }
+  };
+  selectedAddress.oninput = () => selectedAddress.setCustomValidity('');
+  selectedAddress.onfocus = () => selectedAddress.select();
+  selectedAddress.onblur = () => {
+    selectedAddress.setCustomValidity('');
+    selectedAddress.value = currentAddress();
+  };
+
   formulaInput.onkeydown = event => {
     event.stopPropagation();
-    if (event.key === 'Escape') {
+    if (event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      formula.requestSubmit();
+    } else if (event.key === 'Escape') {
       event.preventDefault();
       formulaEdited = false;
       formulaInput.value = raw(currentAddress());
@@ -286,13 +310,13 @@ export function mountSpreadsheet(
     const pos = cellFrom(event.target);
     if (pos) {
       finish(true);
-      select(pos.row * sheetColumns + pos.column);
+      select(pos);
     }
   };
   grid.ondblclick = event => {
     if (cellFrom(event.target)) start();
   };
-  grid.onkeydown = event => {
+  viewport.onkeydown = event => {
     if (
       event.target === editing ||
       event.isComposing ||
@@ -310,10 +334,22 @@ export function mountSpreadsheet(
     const direction = directions[event.key];
     if (
       event.key === 'Tab' &&
-      (event.shiftKey ? selection === 0 : selection === cells.length - 1)
+      (event.shiftKey
+        ? selection.row === 0 && selection.column === 0
+        : selection.row === sheetRows - 1 &&
+          selection.column === sheetColumns - 1)
     )
       return;
-    if (direction) move(...direction);
+    if (event.key === 'Tab') {
+      const next =
+        selection.row * sheetColumns +
+        selection.column +
+        (event.shiftKey ? -1 : 1);
+      select({
+        row: Math.floor(next / sheetColumns),
+        column: next % sheetColumns,
+      });
+    } else if (direction) move(...direction);
     else if (event.key === 'Enter' || event.key === 'F2') start();
     else if (event.key === 'Backspace' || event.key === 'Delete')
       write(currentAddress(), '');
@@ -323,13 +359,13 @@ export function mountSpreadsheet(
     event.stopPropagation();
   };
 
-  grid.oncopy = event => {
+  viewport.oncopy = event => {
     if (event.target === editing || !event.clipboardData) return;
     event.preventDefault();
     event.clipboardData.setData('text/plain', raw(currentAddress()));
   };
 
-  grid.onpaste = event => {
+  viewport.onpaste = event => {
     if (event.target === editing || readonly || !event.clipboardData) return;
     const text = event.clipboardData.getData('text/plain');
     const startAt = coordinates(currentAddress());
@@ -350,24 +386,35 @@ export function mountSpreadsheet(
   };
 
   exportCsv.onclick = () => {
-    const used = cells
-      .map(cell => cell.dataset.address ?? '')
-      .filter(id => raw(id) !== '')
-      .flatMap(id => coordinates(id) ?? []);
-    const lastRow = Math.max(0, ...used.map(cell => cell.row));
-    const lastColumn = Math.max(0, ...used.map(cell => cell.column));
-    const lines = Array.from({ length: lastRow + 1 }, (_, row) =>
-      Array.from(
-        { length: lastColumn + 1 },
-        (_, column) =>
-          '"' + calculate(address(row, column)).replaceAll('"', '""') + '"'
-      ).join(';')
-    );
+    const used: { id: string; row: number; column: number }[] = [];
+    let lastRow = 0;
+    let lastColumn = 0;
+    for (const id of map.keys()) {
+      const position = coordinates(id);
+      if (!position) continue;
+      used.push({ id, ...position });
+      lastRow = Math.max(lastRow, position.row);
+      lastColumn = Math.max(lastColumn, position.column);
+    }
+    const quote = (text: string) => '"' + text.replaceAll('"', '""') + '"';
+    const sparse = (lastRow + 1) * (lastColumn + 1) > 250_000;
+    const lines = sparse
+      ? [
+          'Cellule;Valeur',
+          ...used
+            .sort((a, b) => a.row - b.row || a.column - b.column)
+            .map(({ id }) => id + ';' + quote(calculate(id))),
+        ]
+      : Array.from({ length: lastRow + 1 }, (_, row) =>
+          Array.from({ length: lastColumn + 1 }, (_, column) =>
+            quote(calculate(address(row, column)))
+          ).join(';')
+        );
     downloadBlob(
       new Blob(['\ufeff', lines.join('\r\n')], {
         type: 'text/csv;charset=utf-8',
       }),
-      'Tableur.csv'
+      sparse ? 'Tableur-cellules.csv' : 'Tableur.csv'
     ).catch(() => {
       footer.textContent = 'Export CSV impossible.';
     });
@@ -376,31 +423,21 @@ export function mountSpreadsheet(
   const onSheetChange = (event: { keysChanged: Set<string> }) => {
     const keys = [...event.keysChanged];
     const changedCells = keys.some(key => coordinates(key));
+    if (changedCells) calculate = calculateSheet(map);
     if (changedCells || keys.includes(defaultViewKey)) refresh();
     if (keys.some(isCellStyleKey)) refreshFormats();
     if (changedCells || keys.some(key => key.startsWith(chartPrefix)))
       charts?.refresh();
   };
   map.observe(onSheetChange);
-  refresh();
-  refreshFormats();
   charts?.refresh();
   const startAt = options.initialCell && coordinates(options.initialCell);
-  select(startAt ? startAt.row * sheetColumns + startAt.column : 0, false);
-  if (startAt) {
-    viewport.scrollTop = Math.max(
-      0,
-      currentCell().offsetTop - header.offsetHeight
-    );
-    viewport.scrollLeft = Math.max(
-      0,
-      currentCell().offsetLeft - corner.getBoundingClientRect().width
-    );
-  }
+  select(startAt || selection, false, !!startAt);
   return () => {
     if (editing) finish(true);
     if (formulaEdited) write(currentAddress(), formulaInput.value);
     map.unobserve(onSheetChange);
+    gridWindow.dispose();
     disposeFormula?.();
     host.replaceChildren();
   };
