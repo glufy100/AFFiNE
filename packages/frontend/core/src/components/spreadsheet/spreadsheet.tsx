@@ -2,6 +2,7 @@ import './grid.css';
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 
+import type { InsertChartImage } from './chart-panel';
 import { mountSpreadsheet } from './grid';
 import { mountSpreadsheetIntegrations } from './integration';
 import { sheetIsOpen, type SheetMap, subscribeToSheet } from './model';
@@ -19,17 +20,22 @@ export function SpreadsheetPanel({
   map,
   readonly,
   initialCell,
+  insertChartImage,
 }: {
   map: SheetMap;
   readonly: boolean;
   initialCell?: string;
+  insertChartImage?: InsertChartImage;
 }) {
   const container = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!container.current) return;
-    return mountSpreadsheet(container.current, map, readonly, { initialCell });
-  }, [map, readonly, initialCell]);
+    return mountSpreadsheet(container.current, map, readonly, {
+      initialCell,
+      insertChartImage,
+    });
+  }, [map, readonly, initialCell, insertChartImage]);
 
   return <div ref={container} className="spreadsheet-panel" />;
 }

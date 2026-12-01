@@ -1,3 +1,10 @@
+import { downloadBlob } from '@affine/core/utils/resource';
+
+import { chartPrefix } from './chart-model';
+import { type InsertChartImage, mountChartPanel } from './chart-panel';
+import { applyCellStyle, isCellStyleKey } from './format';
+import { mountFormatToolbar } from './format-toolbar';
+import { mountFormulaCompletion } from './formula-completion';
 import {
   address,
   coordinates,
@@ -20,8 +27,7 @@ type GridTag =
   | 'div'
   | 'table'
   | 'th'
-  | 'footer'
-  | 'a';
+  | 'footer';
 
 function element<K extends GridTag>(tag: K, className?: string, text?: string) {
   const node = document.createElement(tag);
@@ -34,7 +40,11 @@ export function mountSpreadsheet(
   host: HTMLElement,
   map: SheetMap,
   readonly: boolean,
-  options: { compact?: boolean; initialCell?: string } = {}
+  options: {
+    compact?: boolean;
+    initialCell?: string;
+    insertChartImage?: InsertChartImage;
+  } = {}
 ) {
   const surface = element('section', 'affine-prototype-spreadsheet');
   surface.setAttribute('aria-label', 'Tableur du document');
@@ -100,20 +110,38 @@ export function mountSpreadsheet(
     'spreadsheet-footer',
     '80 lignes · 26 colonnes · Flèches pour naviguer · Entrée pour modifier'
   );
-  if (!options.compact) surface.append(controls);
-  surface.append(formula, viewport);
-  if (!options.compact) surface.append(footer);
-  host.replaceChildren(surface);
-
   let selection = 0;
   let formulaEdited = false;
   let editing: HTMLInputElement | null = null;
   let editingAddress: string | null = null;
+  let disposeCompletion: (() => void) | undefined;
   let calculate = sheetCalculator(key => map.get(key));
   const currentCell = () => cells[selection];
   const currentAddress = () =>
     address(Math.floor(selection / sheetColumns), selection % sheetColumns);
   const raw = (key: string) => map.get(key) ?? '';
+
+  const formatting =
+    readonly || options.compact
+      ? null
+      : mountFormatToolbar(map, currentAddress);
+  const charts = options.compact
+    ? null
+    : mountChartPanel(
+        map,
+        readonly,
+        key => calculate(key),
+        options.insertChartImage
+      );
+  if (!options.compact) surface.append(controls);
+  if (formatting) surface.append(formatting.toolbar);
+  surface.append(formula, viewport);
+  if (charts) surface.append(charts.panel);
+  if (!options.compact) surface.append(footer);
+  const disposeFormula = readonly
+    ? undefined
+    : mountFormulaCompletion(surface, formulaInput);
+  host.replaceChildren(surface);
 
   function refresh() {
     calculate = sheetCalculator(key => map.get(key));
@@ -136,6 +164,14 @@ export function mountSpreadsheet(
     openDefault.setAttribute('aria-pressed', String(isDefault));
   }
 
+  function refreshFormats() {
+    for (const cell of cells) {
+      const id = cell.dataset.address;
+      if (id) applyCellStyle(cell, map, id);
+    }
+    formatting?.refresh();
+  }
+
   function write(key: string, value: string) {
     if (readonly || value === raw(key)) return;
     if (value === '') map.delete(key);
@@ -150,6 +186,7 @@ export function mountSpreadsheet(
     currentCell().setAttribute('aria-selected', 'true');
     selectedAddress.textContent = currentAddress();
     formulaInput.value = raw(currentAddress());
+    formatting?.refresh();
     if (focus) currentCell().focus();
   }
 
@@ -172,6 +209,8 @@ export function mountSpreadsheet(
     const input = editing;
     editing = null;
     editingAddress = null;
+    disposeCompletion?.();
+    disposeCompletion = undefined;
     input.remove();
     if (save) write(key, value);
     refresh();
@@ -187,7 +226,9 @@ export function mountSpreadsheet(
     input.enterKeyHint = 'done';
     input.spellcheck = false;
     editing = input;
+    applyCellStyle(input, map, editingAddress);
     currentCell().replaceChildren(input);
+    disposeCompletion = mountFormulaCompletion(surface, input);
     input.onblur = () => finish(true);
     input.onkeydown = event => {
       event.stopPropagation();
@@ -205,6 +246,7 @@ export function mountSpreadsheet(
     input.focus();
     const end = input.value.length;
     input.setSelectionRange(end, end);
+    if (initial?.startsWith('=')) input.dispatchEvent(new Event('input'));
   }
 
   formula.onsubmit = event => {
@@ -321,28 +363,28 @@ export function mountSpreadsheet(
           '"' + calculate(address(row, column)).replaceAll('"', '""') + '"'
       ).join(';')
     );
-    const url = URL.createObjectURL(
+    downloadBlob(
       new Blob(['\ufeff', lines.join('\r\n')], {
         type: 'text/csv;charset=utf-8',
-      })
-    );
-    const download = element('a');
-    download.href = url;
-    download.download = 'Tableur.csv';
-    download.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }),
+      'Tableur.csv'
+    ).catch(() => {
+      footer.textContent = 'Export CSV impossible.';
+    });
   };
 
   const onSheetChange = (event: { keysChanged: Set<string> }) => {
-    if (
-      [...event.keysChanged].some(
-        key => key === defaultViewKey || coordinates(key)
-      )
-    )
-      refresh();
+    const keys = [...event.keysChanged];
+    const changedCells = keys.some(key => coordinates(key));
+    if (changedCells || keys.includes(defaultViewKey)) refresh();
+    if (keys.some(isCellStyleKey)) refreshFormats();
+    if (changedCells || keys.some(key => key.startsWith(chartPrefix)))
+      charts?.refresh();
   };
   map.observe(onSheetChange);
   refresh();
+  refreshFormats();
+  charts?.refresh();
   const startAt = options.initialCell && coordinates(options.initialCell);
   select(startAt ? startAt.row * sheetColumns + startAt.column : 0, false);
   if (startAt) {
@@ -359,6 +401,7 @@ export function mountSpreadsheet(
     if (editing) finish(true);
     if (formulaEdited) write(currentAddress(), formulaInput.value);
     map.unobserve(onSheetChange);
+    disposeFormula?.();
     host.replaceChildren();
   };
 }

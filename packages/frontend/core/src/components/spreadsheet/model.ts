@@ -69,6 +69,45 @@ export function coordinates(cell: string) {
   return row < sheetRows ? { row, column } : undefined;
 }
 
+export const formulaFunctions = {
+  SOMME: 'Additionner les valeurs',
+  SUM: 'Additionner les valeurs',
+  MOYENNE: 'Calculer la moyenne',
+  AVERAGE: 'Calculer la moyenne',
+  MIN: 'Trouver le minimum',
+  MAX: 'Trouver le maximum',
+  NB: 'Compter les nombres',
+  COUNT: 'Compter les nombres',
+};
+
+export function formulaCompletions(value: string, cursor: number) {
+  if (!value.startsWith('=')) return [];
+  const left = value.slice(0, cursor);
+  const token = /[a-z]+$/i.exec(left)?.[0] ?? '';
+  const ahead = value.slice(cursor).replace(/^[a-z]+/i, '');
+  if (
+    !/[=(;,+*:/-]$/.test(left.slice(0, left.length - token.length).trimEnd()) ||
+    /^\d/.test(ahead)
+  )
+    return [];
+  const prefix = token.toUpperCase();
+  return Object.entries(formulaFunctions)
+    .filter(
+      ([name]) =>
+        name.startsWith(prefix) && (name !== prefix || !ahead.startsWith('('))
+    )
+    .map(([name, label]) => ({ name, label }));
+}
+
+export function completeFormula(value: string, cursor: number, name: string) {
+  const before = value.slice(0, cursor).replace(/[a-z]+$/i, '') + name;
+  const after = value.slice(cursor).replace(/^[a-z]+/i, '');
+  return {
+    value: before + (after.startsWith('(') ? after : '()' + after),
+    cursor: before.length + 1,
+  };
+}
+
 type Value = string | number;
 
 class FormulaError extends Error {}
@@ -119,6 +158,7 @@ function evaluate(formula: string, lookup: (cell: string) => Value): number {
   const tokens =
     formula.toUpperCase().match(/[A-Z][A-Z0-9]*|\d+(?:[.,]\d+)?|[^\s]/g) ?? [];
   let index = 0;
+  let rangeReads = 0;
 
   function take(token: string) {
     if (tokens[index] !== token) return false;
@@ -149,6 +189,8 @@ function evaluate(formula: string, lookup: (cell: string) => Value): number {
             col <= Math.max(from.column, to.column);
             col++
           ) {
+            if (++rangeReads > sheetRows * sheetColumns * 20)
+              throw new FormulaError('#FORMULE!');
             const value = lookup(address(row, col));
             if (
               value !== '' &&
@@ -169,6 +211,9 @@ function evaluate(formula: string, lookup: (cell: string) => Value): number {
     required(')');
     const total = values.reduce((result, value) => result + value, 0);
     if (name === 'SUM' || name === 'SOMME') return total;
+    if (name === 'NB' || name === 'COUNT') return values.length;
+    if (name === 'MIN') return values.length ? Math.min(...values) : 0;
+    if (name === 'MAX') return values.length ? Math.max(...values) : 0;
     if (!values.length) throw new FormulaError('#DIV/0!');
     return total / values.length;
   }
@@ -183,8 +228,7 @@ function evaluate(formula: string, lookup: (cell: string) => Value): number {
     }
     const token = tokens[index++] ?? '';
     if (/^\d+(?:[.,]\d+)?$/.test(token)) return numeric(token);
-    if (['SUM', 'SOMME', 'AVERAGE', 'MOYENNE'].includes(token))
-      return aggregate(token);
+    if (Object.hasOwn(formulaFunctions, token)) return aggregate(token);
     if (/^[A-Z]+[0-9]+$/.test(token)) return numeric(lookup(token));
     throw new FormulaError('#FORMULE!');
   }
