@@ -1,8 +1,8 @@
 # From workshop registrations to a live report in AFFiNE
 
-Build a two-series chart, use a checkbox to close a month and show the result in a note. The examples use fictional data. The instructions use English commands and the screenshots show the French interface.
+Build a two-series chart, use a checkbox to close a month and show the result in a note. The examples use fictional data.
 
-[Starting CSV](workshops.csv) · [Expected results](workshops-results.csv) · [Guide en français](Guide-FR.md)
+[Starting CSV](workshops.csv) · [Expected results](workshops-results.csv)
 
 **For a quick test**, open **First Folder → Explore charts** in a new local demo workspace. Switch to **Spreadsheet**, set B3 to 24 and press Enter. In Page, February should now show **24**. The workshops below use a separate document.
 
@@ -41,9 +41,9 @@ Jun,81,57,,0
 3. For each cell from E2 through E7, select the cell and choose **Checkbox**. The four ones become checked boxes. May and June remain unchecked.
 4. Click a cell to show the floating toolbar. Try a bold total, a fill color or right alignment. Press Escape to close the toolbar.
 
-The formula editor supports 15 functions with English and French names. Type `=SO`, use the arrow keys to select `SOMME.SI` and press Tab to complete it. The English equivalent is `SUMIF`.
+The formula editor supports 15 functions. Type `=SU`, use the arrow keys to select `SUMIF` and press Tab to complete it.
 
-![Editing H5 in place with SUM and SUMIF suggestions in French](screenshots/sheet-suggestions.png)
+![Editing H5 in place with SUM and SUMIF suggestions](screenshots/sheet-suggestions.png)
 
 ## 3. Link two series to a page
 
@@ -64,7 +64,7 @@ Choose **Style → Column** and enable value labels to match the screenshots. Sa
 | --- | --- |
 | ![February starts at 48 online registrations](screenshots/spreadsheet-before.png) | ![The same two series embedded in a note](screenshots/page-before.png) |
 
-**Try a live edit.** Return to Spreadsheet and replace B3 with `=SUM(48;28)`. In French, `=SOMME(48;28)` gives the same result. Press Enter. B3 now shows **76**, D3 shows **108** and D9 shows **628**.
+**Try a live edit.** Return to Spreadsheet and replace B3 with `=SUM(48;28)`. Press Enter. B3 now shows **76**, D3 shows **108** and D9 shows **628**.
 
 ![Cell B3 contains a sum that evaluates to 76. The February total is 108.](screenshots/spreadsheet.png)
 
@@ -117,7 +117,7 @@ Check **May** in E6. Its 113 registrations move into the closed subtotal. The si
 
 ## 6. Link a single cell or use the whole canvas
 
-In a Page table, choose **Link a spreadsheet cell**, enter `H5` and click **Link**. You can also type `=TABLEUR(H5)`. Click the linked number to open the source cell. Reopening the report after unchecking May showed **377**. Checking it again restored **490**.
+In a Page table, choose **Link a spreadsheet cell**, enter `H5` and click **Link**. Click the linked number to open the source cell. Reopening the report after unchecking May showed **377**. Checking it again restored **490**.
 
 | Select the source | Read the live value |
 | --- | --- |
@@ -133,13 +133,13 @@ Select the chart and use its own handles to resize it. The chart and sheet can b
 
 ## 7. Export values or keep an editable copy
 
-**… → Export → Export as CSV** writes the displayed values. In a fresh document, the exported sheet opens with `490` in H5 and `VRAI` or `FAUX` in column E. Use a document snapshot to preserve formulas, formatting, interactive checkboxes and chart links. [Compare the expected results](workshops-results.csv).
+**… → Export → Export as CSV** writes the displayed values. After reimport, H5 contains `490` as a value and column E contains plain boolean values. Select each cell in E2 through E7 and click **Checkbox** to restore the controls shown below. Use a document snapshot to preserve formulas, formatting, interactive checkboxes and chart links. [Compare the expected results](workshops-results.csv). The example file uses `TRUE` and `FALSE` for readability. Your export may use different boolean labels.
 
 | Export the sheet | Reimport the file |
 | --- | --- |
-| ![CSV export alongside the other export formats](screenshots/sheet-export.png) | ![The imported sheet contains the value 490 and the plain boolean values](screenshots/sheet-reimport.png) |
+| ![CSV export alongside the other export formats](screenshots/sheet-export.png) | ![The reimported sheet shows 490 after the checkboxes are restored](screenshots/sheet-reimport.png) |
 
-- **Spreadsheet CSV** contains values. If an export uses one address per line, keep the filename `Spreadsheet-cells.csv` or `Tableur-cellules.csv` so AFFiNE can restore the addresses.
+- **Spreadsheet CSV** contains values. If an export uses one address per line, keep the original filename so AFFiNE can restore the addresses.
 - **Document snapshot** preserves formulas, interactive checkboxes, formatting and live charts. On desktop choose **… → Export → Export to Snapshot**. Import the `.bs.zip` archive through **… → Import → Snapshot**.
 - **Chart image** exports the current plot as PNG or SVG. Use **Insert into page** when the report should follow future edits.
 - **Chart JSON** keeps a snapshot of the values and style. In another document use **Spreadsheet → Library** to import it.
