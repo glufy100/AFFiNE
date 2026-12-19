@@ -6494,6 +6494,34 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.spreadsheet.remove"](): string;
     /**
+      * `#CYCLE!`
+      */
+    ["com.affine.spreadsheet.result.cycle"](): string;
+    /**
+      * `#DIV/0!`
+      */
+    ["com.affine.spreadsheet.result.division"](): string;
+    /**
+      * `FALSE`
+      */
+    ["com.affine.spreadsheet.result.false"](): string;
+    /**
+      * `#FORMULA!`
+      */
+    ["com.affine.spreadsheet.result.formula"](): string;
+    /**
+      * `#REF!`
+      */
+    ["com.affine.spreadsheet.result.reference"](): string;
+    /**
+      * `TRUE`
+      */
+    ["com.affine.spreadsheet.result.true"](): string;
+    /**
+      * `#VALUE!`
+      */
+    ["com.affine.spreadsheet.result.value"](): string;
+    /**
       * `Row`
       */
     ["com.affine.spreadsheet.row"](): string;

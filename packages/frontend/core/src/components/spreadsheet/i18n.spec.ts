@@ -28,6 +28,29 @@ describe('spreadsheet language', () => {
       I18n['com.affine.spreadsheet.chart.series-x-index']({ index: '2' })
     ).toBe('Series 2 X range');
   });
+  it('localizes formula results without changing literals or exported values', async () => {
+    const cells = new Map([
+      ['A1', '=1=1'],
+      ['A2', '=1=2'],
+      ['A3', '=SUM("text") + "text"'],
+      ['A4', 'VRAI'],
+      ['A5', '#VALEUR!'],
+    ]);
+    const read = (key: string) => cells.get(key);
+    const display = sheetCalculator(read, undefined, 'display');
+    const raw = sheetCalculator(read);
+    await i18n.changeLanguage('en');
+    expect([...cells.keys()].map(display)).toEqual([
+      'TRUE',
+      'FALSE',
+      '#VALUE!',
+      'VRAI',
+      '#VALEUR!',
+    ]);
+    await i18n.changeLanguage('fr');
+    expect([...cells.keys()].map(display)).toEqual([...cells.keys()].map(raw));
+    expect(raw('A1')).toBe('VRAI');
+  });
   it('preserves existing formulas and falls back to English for untranslated labels', async () => {
     const cells = new Map([
       ['A1', 'VRAI'],

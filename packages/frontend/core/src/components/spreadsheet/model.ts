@@ -1,4 +1,6 @@
+import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import type { Editor } from '@affine/core/modules/editor';
+import { I18n } from '@affine/i18n';
 import type { Doc as YDoc, Map as YMap } from 'yjs';
 
 import {
@@ -24,7 +26,7 @@ const subscriptions = new WeakMap<SpreadsheetEditor, Set<() => void>>();
 // Cell addresses, formatting and chart definitions share this document map.
 // Only keys accepted by coordinates() represent cells.
 export function sheetMap(editor: SpreadsheetEditor) {
-  return editor.doc.yDoc.getMap<string>('affine:spreadsheet');
+  return spreadsheetMap(editor.doc.yDoc);
 }
 
 export function sheetIsOpen(editor: SpreadsheetEditor) {
@@ -148,7 +150,21 @@ export function needsTextEscape(value: string) {
 
 type Value = string | number | boolean;
 
-class FormulaError extends Error {}
+// These codes also appear in existing CSV exports and formula results.
+// Translate only typed results, never a user's text that happens to match.
+const formulaErrors = {
+  '#CYCLE!': () => I18n['com.affine.spreadsheet.result.cycle'](),
+  '#DIV/0!': () => I18n['com.affine.spreadsheet.result.division'](),
+  '#FORMULE!': () => I18n['com.affine.spreadsheet.result.formula'](),
+  '#RÉF!': () => I18n['com.affine.spreadsheet.result.reference'](),
+  '#VALEUR!': () => I18n['com.affine.spreadsheet.result.value'](),
+};
+
+class FormulaError extends Error {
+  constructor(readonly code: keyof typeof formulaErrors) {
+    super(code);
+  }
+}
 
 // Cycles and exhausted budgets depend on the current evaluation path.
 // IFERROR must not turn them into a cached, order-dependent value.
@@ -157,10 +173,14 @@ class EvaluationStopped extends FormulaError {}
 type CellPosition = NonNullable<ReturnType<typeof coordinates>>;
 type PopulatedCell = CellPosition & { cell: string };
 
-export function calculateSheet(map: SheetMap) {
+export function calculateSheet(
+  map: SheetMap,
+  format: 'display' | 'raw' = 'raw'
+) {
   return sheetCalculator(
     cell => map.get(cell),
-    () => map.keys()
+    () => map.keys(),
+    format
   );
 }
 
@@ -177,7 +197,8 @@ function indexPopulatedCells(keys: Iterable<string>): PopulatedCell[] {
 /** Reuse results within one refresh. Create a new calculator after a sheet edit. */
 export function sheetCalculator(
   read: (cell: string) => string | undefined,
-  populatedKeys?: () => Iterable<string>
+  populatedKeys?: () => Iterable<string>,
+  format: 'display' | 'raw' = 'raw'
 ) {
   let populated: PopulatedCell[] | undefined;
   const getPopulated = populatedKeys
@@ -228,9 +249,16 @@ export function sheetCalculator(
     try {
       // All references and range scans in this read share a single budget.
       remainingReads = 4_000_000;
-      return valueText(lookup(cell));
+      const value = lookup(cell);
+      if (format === 'display' && typeof value === 'boolean') {
+        return value
+          ? I18n['com.affine.spreadsheet.result.true']()
+          : I18n['com.affine.spreadsheet.result.false']();
+      }
+      return valueText(value);
     } catch (error) {
-      return error instanceof FormulaError ? error.message : '#FORMULE!';
+      const code = error instanceof FormulaError ? error.code : '#FORMULE!';
+      return format === 'display' ? formulaErrors[code]() : code;
     }
   };
 }

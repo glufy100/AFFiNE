@@ -208,7 +208,7 @@ export function mountSpreadsheet(
   let editing: HTMLInputElement | null = null;
   let editingAddress: string | null = null;
   let disposeCompletion: (() => void) | undefined;
-  let calculate = calculateSheet(map);
+  let calculate = calculateSheet(map, 'display');
   const currentAddress = () => address(selection.row, selection.column);
   const currentCell = () => cells.get(currentAddress());
   const raw = (key: string) => map.get(key) ?? '';
@@ -610,7 +610,7 @@ export function mountSpreadsheet(
   const onSheetChange = (event: { keysChanged: Set<string> }) => {
     const keys = [...event.keysChanged];
     const changedCells = keys.some(key => coordinates(key));
-    if (changedCells) calculate = calculateSheet(map);
+    if (changedCells) calculate = calculateSheet(map, 'display');
     if (
       changedCells ||
       keys.some(isSheetCheckboxKey) ||
