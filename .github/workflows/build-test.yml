@@ -1,6 +1,8 @@
 name: Build & Test
 
 on:
+  # A manual run checks the whole platform matrix, even on a single-branch fork.
+  workflow_dispatch:
   push:
     branches:
       - canary
@@ -199,6 +201,12 @@ jobs:
           else
             matrix="[$linux]"
           fi
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            matrix="$(jq -c '. + [
+              {"os":"ubuntu-24.04-arm","platform":"linux","arch":"arm64","target":"aarch64-unknown-linux-gnu","test":false},
+              {"os":"windows-latest","platform":"windows","arch":"arm64","target":"aarch64-pc-windows-msvc","test":false}
+            ]' <<< "$matrix")"
+          fi
           {
             echo "desktop=$desktop"
             echo "server=$server"
@@ -210,13 +218,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
-      run-android: ${{ steps.mobile-native-filter.outputs.android }}
-      run-ios: ${{ steps.mobile-native-filter.outputs.ios }}
+      run-android: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.mobile-native-filter.outputs.android }}
+      run-ios: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.mobile-native-filter.outputs.ios }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: dorny/paths-filter@v3
         id: mobile-native-filter
+        if: ${{ github.event_name != 'workflow_dispatch' }}
         with:
           filters: |
             android:
@@ -483,12 +492,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
-      run-rust: ${{ steps.rust-filter.outputs.rust }}
+      run-rust: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.rust-filter.outputs.rust }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: dorny/paths-filter@v3
         id: rust-filter
+        if: ${{ github.event_name != 'workflow_dispatch' }}
         with:
           filters: |
             rust:
@@ -746,8 +756,12 @@ jobs:
           fail_ci_if_error: false
 
   build-native-linux:
-    name: Build AFFiNE native (x86_64-unknown-linux-gnu)
-    runs-on: ubuntu-24.04
+    name: Build AFFiNE native (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["x86_64-unknown-linux-gnu","aarch64-unknown-linux-gnu"]' || '["x86_64-unknown-linux-gnu"]') }}
+    runs-on: ${{ matrix.target == 'aarch64-unknown-linux-gnu' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
@@ -765,12 +779,12 @@ jobs:
         working-directory: ${{ github.workspace }}
         shell: bash
         run: |
-          PLATFORM_ARCH_ABI="$(node -e "console.log(require('@napi-rs/cli').parseTriple('x86_64-unknown-linux-gnu').platformArchABI)")"
+          PLATFORM_ARCH_ABI="$(node -e "console.log(require('@napi-rs/cli').parseTriple('${{ matrix.target }}').platformArchABI)")"
           echo "filename=affine.$PLATFORM_ARCH_ABI.node" >> "$GITHUB_OUTPUT"
       - name: Build AFFiNE native
         uses: ./.github/actions/build-rust
         with:
-          target: x86_64-unknown-linux-gnu
+          target: ${{ matrix.target }}
           package: '@affine/native'
       - name: Upload ${{ steps.filename.outputs.filename }}
         uses: actions/upload-artifact@v4
@@ -909,6 +923,53 @@ jobs:
           name: server-native.node
           path: ./packages/backend/native/server-native.node
           if-no-files-found: error
+
+  # Exercise the other self-host targets without publishing a container or a release.
+  build-server-arm:
+    if: github.event_name == 'workflow_dispatch'
+    name: Build server native (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-unknown-linux-gnu, armv7-unknown-linux-gnueabihf]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node
+        with:
+          extra-flags: workspaces focus @affine/server-native
+          electron-install: false
+      - uses: ./.github/actions/build-rust
+        with:
+          target: ${{ matrix.target }}
+          package: '@affine/server-native'
+      - run: test -s packages/backend/native/server-native.node
+
+  build-bundles:
+    if: github.event_name == 'workflow_dispatch'
+    name: Build @affine/${{ matrix.app }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: build-server-native
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [web, mobile, admin, server]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node
+        with:
+          full-cache: true
+          electron-install: false
+      - uses: actions/download-artifact@v4
+        if: matrix.app == 'server'
+        with:
+          name: server-native.node
+          path: ./packages/backend/native
+      - run: yarn workspace @affine/${{ matrix.app }} build
+        env:
+          NODE_OPTIONS: --max-old-space-size=12288
 
   build-electron-renderer:
     name: Build @affine/electron renderer
@@ -1412,6 +1473,7 @@ jobs:
 
       - uses: dorny/paths-filter@v3
         id: copilot-filter
+        if: ${{ github.event_name != 'workflow_dispatch' }}
         with:
           filters: |
             api:
@@ -1733,15 +1795,15 @@ jobs:
         run: yarn affine @affine-test/affine-desktop e2e
 
       - name: Make bundle (macOS)
-        if: ${{ matrix.spec.target == 'aarch64-apple-darwin' }}
+        if: ${{ matrix.spec.target == 'aarch64-apple-darwin' || (github.event_name == 'workflow_dispatch' && matrix.spec.platform == 'macos') }}
         env:
           SKIP_BUNDLE: true
           SKIP_WEB_BUILD: true
           HOIST_NODE_MODULES: 1
-        run: yarn affine @affine/electron package --platform=darwin --arch=arm64
+        run: yarn affine @affine/electron package --platform=darwin --arch=${{ matrix.spec.arch }}
 
       - name: Make Bundle (Windows)
-        if: ${{ matrix.spec.target == 'x86_64-pc-windows-msvc' }}
+        if: ${{ matrix.spec.platform == 'windows' }}
         shell: bash
         env:
           SKIP_BUNDLE: true
@@ -1750,7 +1812,15 @@ jobs:
         run: |
           rm -rf packages/frontend/apps/electron/node_modules/@affine/nbstore/node_modules/@blocksuite/affine/node_modules
           rm -rf packages/frontend/apps/electron/node_modules/@affine/native/node_modules
-          yarn affine @affine/electron package --platform=win32 --arch=x64
+          yarn affine @affine/electron package --platform=win32 --arch=${{ matrix.spec.arch }}
+
+      - name: Package Linux ARM64
+        if: matrix.spec.target == 'aarch64-unknown-linux-gnu'
+        run: yarn affine @affine/electron package --platform=linux --arch=arm64
+        env:
+          SKIP_WEB_BUILD: '1'
+          HOIST_NODE_MODULES: '1'
+          AFFINE_UNSIGNED_PACKAGE: '1'
 
       - name: Make Bundle (Linux)
         run: |
@@ -1801,6 +1871,8 @@ jobs:
       - build-native-macos
       - build-native-windows
       - build-server-native
+      - build-server-arm
+      - build-bundles
       - build-electron-renderer
       - native-unit-test
       - server-test
