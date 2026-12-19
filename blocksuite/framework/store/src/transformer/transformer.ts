@@ -3,6 +3,7 @@ import { BlockSuiteError, ErrorCode } from '@blocksuite/global/exceptions';
 import { nextTick } from '@blocksuite/global/utils';
 import { Subject } from 'rxjs';
 
+import { StoreExtensionIdentifier } from '../extension/store-extension.js';
 import { BlockModel } from '../model/block/block-model.js';
 import { type DraftModel, toDraftModel } from '../model/block/draft.js';
 import type { BlockSchemaType } from '../model/block/zod.js';
@@ -120,10 +121,9 @@ export class Transformer {
         meta,
         blocks,
       };
-      if (doc.spaceDoc.share.has('affine:spreadsheet')) {
-        const sheet = doc.spaceDoc.getMap<string>('affine:spreadsheet');
-        if (sheet.size) docSnapshot.spreadsheet = Object.fromEntries(sheet);
-      }
+      doc.provider.getAll(StoreExtensionIdentifier).forEach(extension => {
+        extension.exportSnapshot?.(docSnapshot);
+      });
       this._slots.afterExport.next({
         type: 'page',
         page: doc,
@@ -213,21 +213,9 @@ export class Transformer {
         undefined,
         options.replaceExisting
       );
-      if (
-        snapshot.spreadsheet ||
-        (options.replaceExisting &&
-          doc.spaceDoc.share.has('affine:spreadsheet'))
-      ) {
-        const sheet = doc.spaceDoc.getMap<string>('affine:spreadsheet');
-        doc.transact(() => {
-          if (options.replaceExisting) sheet.clear();
-          for (const [key, value] of Object.entries(
-            snapshot.spreadsheet ?? {}
-          )) {
-            sheet.set(key, value);
-          }
-        });
-      }
+      doc.provider.getAll(StoreExtensionIdentifier).forEach(extension => {
+        extension.importSnapshot?.(snapshot, options.replaceExisting ?? false);
+      });
       this._slots.afterImport.next({
         type: 'page',
         snapshot,

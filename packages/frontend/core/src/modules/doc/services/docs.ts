@@ -8,13 +8,13 @@ import { ObjectPool, Service } from '@toeverything/infra';
 import { combineLatest, map } from 'rxjs';
 
 import { initDocFromProps } from '../../../blocksuite/initialization';
-import { sheetMap } from '../../../components/spreadsheet/model';
 import { getAFFiNEWorkspaceSchema } from '../../workspace/global-schema';
 import type { Doc } from '../entities/doc';
 import { DocRecordList } from '../entities/record-list';
 import { DocCreated, DocInitialized } from '../events';
 import type { DocCreateMiddleware } from '../providers/doc-create-middleware';
 import { DocScope } from '../scopes/doc';
+import { readSpreadsheet, restoreSpreadsheet } from '../spreadsheet-storage';
 import type { DocPropertiesStore } from '../stores/doc-properties';
 import type { DocsStore } from '../stores/docs';
 import type { DocCreateOptions } from '../types';
@@ -250,7 +250,7 @@ export class DocsService extends Service {
       Slice.fromModels(from, [...from.root.children])
     );
     if (!snapshot) throw new Error('Failed to serialize document');
-    const cells = [...sheetMap({ doc: source })];
+    const sheet = readSpreadsheet(from.spaceDoc);
     const previous = [...to.root.children];
     const copy = await transformer.snapshotToSlice(snapshot, to, to.root.id);
     // Import remaps the snapshot IDs. Remove only blocks from this attempt on failure.
@@ -265,9 +265,7 @@ export class DocsService extends Service {
     }
     to.transact(() => {
       previous.forEach(block => to.deleteBlock(block));
-      const targetSheet = sheetMap({ doc: target });
-      targetSheet.clear();
-      for (const [key, value] of cells) targetSheet.set(key, value);
+      restoreSpreadsheet(to.spaceDoc, sheet, true);
     });
   }
 

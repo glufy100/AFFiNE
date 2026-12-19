@@ -14,6 +14,7 @@ import {
 
 import type { ChartOptions } from '../../components/spreadsheet/chart-model';
 import type { OwnChartOptions } from '../../components/spreadsheet/chart-own-data';
+import { SpreadsheetStoreExtension } from '../store-extensions/spreadsheet';
 import type { TableChartOptions } from './table-source';
 
 export const chartBlockFlavour = 'affine:chart';
@@ -62,5 +63,6 @@ export class ChartStoreExtension extends StoreExtensionProvider {
   override setup(context: StoreExtensionContext) {
     super.setup(context);
     context.register(BlockSchemaExtension(ChartBlockSchema));
+    context.register(SpreadsheetStoreExtension);
   }
 }
