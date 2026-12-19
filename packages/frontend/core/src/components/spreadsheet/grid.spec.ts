@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 
-import { describe, expect, it, vi } from 'vitest';
+import { uniReactRoot } from '@affine/component';
+import { cleanup, fireEvent, render } from '@testing-library/react';
+import { createElement } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Doc } from 'yjs';
 
 import { setSheetCell } from './cell-checkbox';
@@ -14,6 +17,7 @@ import { mountSpreadsheet } from './grid';
 import { defaultViewKey, sheetMap } from './model';
 
 vi.unstubAllGlobals();
+afterEach(cleanup);
 customElements.define('affine-chart-view', NotesChartView);
 
 describe('spreadsheet grid', () => {
@@ -89,6 +93,7 @@ describe('spreadsheet grid', () => {
   });
 
   it('formats cells and inserts live charts in the sheet by default', async () => {
+    render(createElement(uniReactRoot.Root));
     const host = document.createElement('div');
     document.body.append(host);
     const doc = new Doc();
@@ -147,7 +152,7 @@ describe('spreadsheet grid', () => {
       expect(chart.kind).toBe('range');
       expect(map.has(`sheet:${key}`)).toBe(true);
       expect(
-        document.querySelector('.spreadsheet-chart-dialog[open]')
+        document.querySelector('.spreadsheet-chart-config[role=dialog]')
       ).toBeNull();
       const view = () => host.querySelector('affine-chart-view')!;
       const shadow = () => view().shadowRoot!;
@@ -156,6 +161,9 @@ describe('spreadsheet grid', () => {
       shadow()
         .querySelector<HTMLButtonElement>('[aria-label="Chart settings"]')!
         .click();
+      await vi.waitFor(() =>
+        expect(document.querySelector('.spreadsheet-chart-form')).toBeTruthy()
+      );
       const chartForm = document.querySelector<HTMLFormElement>(
         '.spreadsheet-chart-form'
       )!;
@@ -163,10 +171,10 @@ describe('spreadsheet grid', () => {
         chartForm.querySelector<HTMLButtonElement>('[role="tab"]')!;
       const styleTab = dataTab.nextElementSibling as HTMLButtonElement;
       expect(dataTab.getAttribute('aria-selected')).toBe('true');
-      styleTab.click();
+      fireEvent.mouseDown(styleTab, { button: 0 });
       chartForm.querySelector<HTMLButtonElement>('[data-type="area"]')!.click();
       expect(styleTab.getAttribute('aria-selected')).toBe('true');
-      dataTab.click();
+      fireEvent.mouseDown(dataTab, { button: 0 });
       const set = (name: string, value: string) => {
         const field = [...chartForm.querySelectorAll('input')].find(
           input => input.parentElement?.textContent === name
@@ -192,7 +200,9 @@ describe('spreadsheet grid', () => {
         '.spreadsheet-chart-draft svg[aria-label="Budget"]'
       );
       expect(draft?.querySelector('polygon')).toBeTruthy();
-      chartForm.dispatchEvent(new Event('submit', { cancelable: true }));
+      chartForm
+        .querySelector<HTMLButtonElement>('button[data-variant="primary"]')!
+        .click();
       await view().updateComplete;
       expect(svg()?.querySelector('polygon')).toBeTruthy();
       expect(svg()?.querySelector('[stroke-dasharray="5 4"]')).toBeTruthy();
@@ -214,8 +224,13 @@ describe('spreadsheet grid', () => {
       expect(cell('B2').style.fontWeight).toBe('');
       expect(map.get('B2')).toBe('=SOMME(B1;B1)');
       button('Library').click();
-      const library = document.querySelector<HTMLDialogElement>(
-        '.spreadsheet-chart-dialog[open]'
+      await vi.waitFor(() =>
+        expect(
+          document.querySelector('.spreadsheet-chart-library')
+        ).toBeTruthy()
+      );
+      const library = document.querySelector<HTMLElement>(
+        '.spreadsheet-chart-config[role=dialog]'
       )!;
       const destination = [...library.querySelectorAll('select')].find(select =>
         select.parentElement?.textContent?.startsWith('Insert into')
@@ -422,14 +437,18 @@ it('refreshes formula previews and never recreates a concurrently removed chart'
   map.set('B1', '18');
   map.set('B2', '=B1');
   map.set('chart:test', JSON.stringify({ kind: 'range', options }));
+  render(createElement(uniReactRoot.Root));
   const dialog = mountChartDialog(map);
   try {
     dialog.show('chart:test', options);
+    await vi.waitFor(() =>
+      expect(document.querySelector('.spreadsheet-chart-form')).toBeTruthy()
+    );
     const form = document.querySelector<HTMLFormElement>(
-      'dialog[open] .spreadsheet-chart-form'
+      '[role=dialog] .spreadsheet-chart-form'
     )!;
     const preview = document.querySelector(
-      'dialog[open] .spreadsheet-chart-draft'
+      '[role=dialog] .spreadsheet-chart-draft'
     )!;
     expect(preview.textContent).toContain('Feb · 18');
     map.set('B1', '24');

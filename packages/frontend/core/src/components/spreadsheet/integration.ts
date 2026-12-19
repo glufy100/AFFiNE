@@ -1,13 +1,22 @@
 import { I18n } from '@affine/i18n';
+import {
+  CloseIcon,
+  DragCursorIcon,
+  LinkIcon,
+  OpenInNewIcon,
+} from '@blocksuite/icons/lit';
 
 import { mountCanvasCharts } from './canvas-charts';
 import {
+  canvasStep,
   type CanvasViewport,
+  parsePlacement,
   type Placement,
   type Position,
   positionCanvasCard,
 } from './canvas-layout';
 import type { ChartPlacementActions } from './chart-panel';
+import { sheetButton, sheetIconButton } from './controls';
 import { mountSpreadsheet } from './grid';
 import {
   calculateSheet,
@@ -21,7 +30,6 @@ const canvasPlacementKey = 'canvasPlacement';
 const spreadsheetDragType = 'application/x-affine-spreadsheet';
 const tableCellTag = 'affine-table-cell';
 
-type CanvasRoot = HTMLElement & { gfx?: { viewport: CanvasViewport } };
 type NativeTableCell = HTMLElement & {
   readonly?: boolean;
   text?: {
@@ -122,15 +130,6 @@ export function spreadsheetDragAttributes(editor: Editor) {
   };
 }
 
-function spreadsheetButton(label: string, className = 'spreadsheet-action') {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = className;
-  button.textContent = label;
-  button.contentEditable = 'false';
-  return button;
-}
-
 function stopEditorEvents(container: HTMLElement, types: string[]) {
   for (const type of types) {
     container.addEventListener(type, event => event.stopPropagation());
@@ -138,20 +137,7 @@ function stopEditorEvents(container: HTMLElement, types: string[]) {
 }
 
 function readPlacement(map: SheetMap): Placement | undefined {
-  const raw = map.get(canvasPlacementKey);
-  if (!raw) return undefined;
-  try {
-    const { x, y, width, height } = JSON.parse(raw);
-    if (
-      [x, y, width, height].every(Number.isFinite) &&
-      width >= 300 &&
-      height >= 180
-    )
-      return { x, y, width, height };
-  } catch {
-    // Ignore invalid placement data.
-  }
-  return undefined;
+  return parsePlacement(map.get(canvasPlacementKey), 300, 180);
 }
 
 function mountCanvasSpreadsheet(
@@ -169,25 +155,28 @@ function mountCanvasSpreadsheet(
   card.className = 'spreadsheet-canvas-card';
   card.setAttribute('aria-label', I18n['com.affine.spreadsheet.canvas.grid']());
 
-  const grip = document.createElement('span');
-  grip.className = 'spreadsheet-canvas-grip';
-  grip.title = I18n['com.affine.spreadsheet.canvas.move']();
-  grip.textContent = '⠿';
-  const open = spreadsheetButton('↗');
-  open.setAttribute('aria-label', I18n['com.affine.spreadsheet.open']());
+  const size = { width: '16', height: '16' };
+  const grip = sheetIconButton(
+    I18n['com.affine.spreadsheet.canvas.move'](),
+    DragCursorIcon(size),
+    'spreadsheet-canvas-grip'
+  );
+  const open = sheetIconButton(
+    I18n['com.affine.spreadsheet.open'](),
+    OpenInNewIcon(size)
+  );
   open.title = I18n['com.affine.spreadsheet.open-tab']();
   open.onclick = () => openSheet();
-  const remove = spreadsheetButton('×');
-  remove.setAttribute(
-    'aria-label',
-    I18n['com.affine.spreadsheet.canvas.remove']()
+  const remove = sheetIconButton(
+    I18n['com.affine.spreadsheet.canvas.remove'](),
+    CloseIcon(size)
   );
   remove.onclick = () => map.delete(canvasPlacementKey);
   const grid = document.createElement('div');
   grid.className = 'spreadsheet-canvas-grid';
-  const resize = document.createElement('div');
-  resize.className = 'spreadsheet-canvas-resize';
+  const resize = sheetButton('', undefined, 'spreadsheet-canvas-resize');
   resize.title = I18n['com.affine.spreadsheet.canvas.resize']();
+  resize.setAttribute('aria-label', resize.title);
   card.append(grid);
   if (!readonly) card.append(resize);
   layer.append(card);
@@ -273,13 +262,23 @@ function mountCanvasSpreadsheet(
     let drag:
       | { pointer: number; from: Position; original: Placement }
       | undefined;
+    function change(original: Placement, dx: number, dy: number) {
+      return resizing
+        ? {
+            ...original,
+            width: Math.max(300, original.width + dx),
+            height: Math.max(180, original.height + dy),
+          }
+        : { ...original, x: original.x + dx, y: original.y + dy };
+    }
+    handle.onkeydown = event => {
+      const delta = canvasStep(event);
+      if (!delta || !placement || drag) return;
+      event.preventDefault();
+      storePlacement(change(placement, ...delta));
+    };
     handle.onpointerdown = event => {
-      if (
-        !placement ||
-        event.button !== 0 ||
-        (event.target as Element).closest('button')
-      )
-        return;
+      if (!placement || event.button !== 0) return;
       drag = {
         pointer: event.pointerId,
         from: viewport.toModelCoordFromClientCoord([
@@ -297,16 +296,7 @@ function mountCanvasSpreadsheet(
         event.clientX,
         event.clientY,
       ]);
-      const dx = x - drag.from[0];
-      const dy = y - drag.from[1];
-      const { original } = drag;
-      placement = resizing
-        ? {
-            ...original,
-            width: Math.max(300, original.width + dx),
-            height: Math.max(180, original.height + dy),
-          }
-        : { ...original, x: original.x + dx, y: original.y + dy };
+      placement = change(drag.original, x - drag.from[0], y - drag.from[1]);
       layout();
     };
     handle.onpointerup = event => {
@@ -361,17 +351,17 @@ function referencedCell(text: string) {
   return cell && coordinates(cell) ? cell : undefined;
 }
 
-function mountSpreadsheetReferences(
+export function mountTableReferences(
   root: HTMLElement,
-  map: SheetMap,
-  readonly: boolean,
-  openSheet: (cell: string) => void
+  editor: Editor,
+  readonly: boolean
 ) {
+  const map = sheetMap(editor);
   const previews = new Map<NativeTableCell, HTMLButtonElement>();
-  const action = spreadsheetButton('↗', 'spreadsheet-reference-edit');
-  action.setAttribute(
-    'aria-label',
-    I18n['com.affine.spreadsheet.link.action']()
+  const action = sheetIconButton(
+    I18n['com.affine.spreadsheet.link.action'](),
+    LinkIcon({ width: '16', height: '16' }),
+    'spreadsheet-reference-edit'
   );
   action.title = I18n['com.affine.spreadsheet.link.edit']();
   let active: NativeTableCell | undefined;
@@ -388,14 +378,10 @@ function mountSpreadsheetReferences(
   input.spellcheck = false;
   input.required = true;
   label.append(input);
-  const cancel = spreadsheetButton(I18n['Cancel']());
+  const cancel = sheetButton(I18n['Cancel']());
   cancel.onclick = () => picker.close();
-  const unlink = spreadsheetButton(
-    I18n['com.affine.spreadsheet.link.remove']()
-  );
-  const submit = spreadsheetButton(
-    I18n['com.affine.spreadsheet.link.confirm']()
-  );
+  const unlink = sheetButton(I18n['com.affine.spreadsheet.link.remove']());
+  const submit = sheetButton(I18n['com.affine.spreadsheet.link.confirm']());
   submit.type = 'submit';
   const controls = document.createElement('div');
   controls.append(cancel, unlink, submit);
@@ -440,7 +426,7 @@ function mountSpreadsheetReferences(
     if (picker.open || !(event.target instanceof Element)) return;
     const targetCell = event.target.closest<NativeTableCell>(tableCellTag);
     const cell =
-      targetCell?.closest('affine-page-root') === root ? targetCell : null;
+      targetCell?.closest('affine-table') === root ? targetCell : null;
     if (cell === active) return;
     const td = cell?.querySelector('td');
     action.remove();
@@ -457,12 +443,12 @@ function mountSpreadsheetReferences(
   // Keep the reference expression in the table model. Only its DOM preview
   // displays the calculated value, so edits and copies retain the link.
   function refreshReferences() {
-    const calculate = calculateSheet(map);
+    const calculate = calculateSheet(map, 'display');
     for (const cell of previews.keys()) {
       if (!root.contains(cell)) removePreview(cell);
     }
     for (const cell of root.querySelectorAll<NativeTableCell>(tableCellTag)) {
-      if (cell.closest('affine-page-root') !== root) continue;
+      if (cell.closest('affine-table') !== root) continue;
       const id = cell.text && referencedCell(cell.text.toString());
       const td = cell.querySelector('td');
       if (!id || !td) {
@@ -472,7 +458,7 @@ function mountSpreadsheetReferences(
 
       let display = previews.get(cell);
       if (!display) {
-        display = spreadsheetButton('', 'spreadsheet-reference-value');
+        display = sheetButton('', undefined, 'spreadsheet-reference-value');
         stopEditorEvents(display, [
           'pointerdown',
           'mousedown',
@@ -489,7 +475,7 @@ function mountSpreadsheetReferences(
         display.textContent = value || id;
       display.title = label;
       display.setAttribute('aria-label', value ? `${value}. ${label}` : label);
-      display.onclick = () => openSheet(id);
+      display.onclick = () => setSheetOpen(editor, true, id);
     }
   }
 
@@ -501,18 +487,15 @@ function mountSpreadsheetReferences(
     });
   }
 
+  // Cells are virtualized inside a table and have no individual BlockSuite
+  // view events. Observe just this table, ignoring updates to our own buttons.
   const observer = new MutationObserver(changes => {
     if (
-      changes.some(({ target, addedNodes, removedNodes }) => {
+      changes.some(({ target }) => {
         const element =
           target instanceof Element ? target : target.parentElement;
-        return (
-          !!element?.closest('affine-table') ||
-          [...addedNodes, ...removedNodes].some(
-            node =>
-              node instanceof Element &&
-              (node.matches(tableCellTag) || node.querySelector(tableCellTag))
-          )
+        return !element?.closest(
+          '.spreadsheet-reference-value, .spreadsheet-reference-edit, .spreadsheet-reference-picker'
         );
       })
     )
@@ -548,74 +531,29 @@ function mountSpreadsheetReferences(
   };
 }
 
-export function mountSpreadsheetIntegrations(
-  anchor: HTMLElement,
+export function mountCanvasIntegrations(
+  background: HTMLElement,
+  viewport: CanvasViewport,
   editor: Editor,
-  mode: string,
   readonly: boolean,
   placement: ChartPlacementActions = {}
 ) {
-  const parent = anchor.parentElement;
-  if (!parent) return;
-  const map = sheetMap(editor);
-  const openSheet = (cell?: string) => setSheetOpen(editor, true, cell);
-  let attached: HTMLElement | null = null;
-  let unmount: (() => void) | undefined;
-
-  function attach() {
-    const editorRoot = anchor.nextElementSibling;
-    if (mode === 'edgeless') {
-      const canvas = editorRoot?.querySelector<CanvasRoot>(
-        'affine-edgeless-root'
-      );
-      const background = canvas?.querySelector<HTMLElement>(
-        '.edgeless-background'
-      );
-      if (background === attached) return;
-      unmount?.();
-      const viewport = canvas?.gfx?.viewport;
-      attached = background && viewport ? background : null;
-      if (background && viewport) {
-        const disposeSheet = mountCanvasSpreadsheet(
-          background,
-          viewport,
-          editor,
-          readonly,
-          openSheet
-        );
-        const disposeCharts = mountCanvasCharts(
-          background,
-          viewport,
-          map,
-          readonly,
-          placement
-        );
-        unmount = () => {
-          disposeSheet();
-          disposeCharts();
-        };
-      } else {
-        unmount = undefined;
-      }
-    } else {
-      const page =
-        editorRoot?.querySelector<HTMLElement>('affine-page-root') ?? null;
-      if (page === attached) return;
-      unmount?.();
-      attached = page;
-      unmount = page
-        ? mountSpreadsheetReferences(page, map, readonly, openSheet)
-        : undefined;
-    }
-  }
-
-  const observer = new MutationObserver(() => {
-    if (!attached || !anchor.nextElementSibling?.contains(attached)) attach();
-  });
-  observer.observe(parent, { childList: true, subtree: true });
-  attach();
+  const disposeSheet = mountCanvasSpreadsheet(
+    background,
+    viewport,
+    editor,
+    readonly,
+    cell => setSheetOpen(editor, true, cell)
+  );
+  const disposeCharts = mountCanvasCharts(
+    background,
+    viewport,
+    sheetMap(editor),
+    readonly,
+    placement
+  );
   return () => {
-    observer.disconnect();
-    unmount?.();
+    disposeSheet();
+    disposeCharts();
   };
 }

@@ -1,16 +1,13 @@
 import { I18n } from '@affine/i18n';
 import type { Store } from '@blocksuite/affine/store';
 
-import {
-  chartFieldGroup,
-  createChartEditor,
-} from '../../components/spreadsheet/chart-editor';
+import { createChartEditor } from '../../components/spreadsheet/chart-editor';
+import { chartFieldGroup } from '../../components/spreadsheet/chart-fields';
 import { setChartOptions } from '../../components/spreadsheet/chart-filters-form';
 import {
   chartAggregations,
   chartNumber,
   type ChartType,
-  chartTypes,
   supportsChartSeries,
 } from '../../components/spreadsheet/chart-model';
 import { chartSettingsForm } from '../../components/spreadsheet/chart-settings-form';
@@ -31,25 +28,10 @@ export function openTableChartDialog(
   section?: 'filters',
   changeMode?: (mode: 'own' | 'sheet') => void
 ) {
-  const dialog = document.createElement('dialog');
-  dialog.className = 'spreadsheet-chart-dialog';
-  dialog.addEventListener('close', () => dialog.remove());
-  const { heading, form, data, style, updatePreview } = createChartEditor(
-    dialog,
-    () => tableChartSnapshot(store, readOptions())
+  const dialog = createChartEditor(() =>
+    tableChartSnapshot(store, readOptions())
   );
-  heading.textContent = initial
-    ? I18n['com.affine.spreadsheet.chart.edit']()
-    : I18n['com.affine.spreadsheet.chart.from-table']();
-
-  function field(text: string, input: HTMLInputElement | HTMLSelectElement) {
-    const label = document.createElement('label');
-    const caption = document.createElement('span');
-    caption.textContent = text;
-    label.append(caption, input);
-    data.append(label);
-    return { caption, label };
-  }
+  const { title, type, data, style, field, status } = dialog;
   function select(
     text: string,
     items: [string, string][] = [],
@@ -61,13 +43,7 @@ export function openTableChartDialog(
     return { input, ...fieldParts };
   }
 
-  const title = document.createElement('input');
-  title.maxLength = 120;
   title.value = initial?.title ?? '';
-  title.placeholder = I18n['com.affine.spreadsheet.chart.title-example']();
-  const titleField = field(I18n['com.affine.spreadsheet.chart.title'](), title);
-  titleField.label.className = 'spreadsheet-chart-title-field';
-  form.prepend(titleField.label);
   if (changeMode) {
     const mode = sourceSelector('table', true);
     field(I18n['com.affine.spreadsheet.chart.source'](), mode);
@@ -84,12 +60,7 @@ export function openTableChartDialog(
     sources.map(({ id, label }) => [id, label]),
     initial?.sourceId ?? sourceId
   );
-  const type = document.createElement('select');
-  setChartOptions(
-    type,
-    Object.entries(chartTypes),
-    initialType ?? initial?.type
-  );
+  type.value = initialType ?? initial?.type ?? 'bar';
   const header = document.createElement('input');
   header.type = 'checkbox';
   header.checked = initial?.header ?? true;
@@ -148,25 +119,6 @@ export function openTableChartDialog(
       ...settings.read(),
     };
   }
-  const status = document.createElement('p');
-  status.setAttribute('role', 'status');
-  status.className = 'spreadsheet-chart-status';
-  const controls = document.createElement('div');
-  controls.className = 'spreadsheet-chart-toolbar spreadsheet-chart-submit';
-  const submit = document.createElement('button');
-  submit.className = 'spreadsheet-action spreadsheet-primary-action';
-  submit.textContent = initial
-    ? I18n['Save']()
-    : I18n['com.affine.spreadsheet.insert']();
-  const cancel = document.createElement('button');
-  cancel.type = 'button';
-  cancel.className = 'spreadsheet-action';
-  cancel.textContent = sources.length
-    ? I18n['Cancel']()
-    : I18n['com.affine.spreadsheet.close']();
-  cancel.onclick = () => dialog.close();
-  controls.append(submit, cancel);
-  form.append(status, controls);
 
   function showFields() {
     const scatter = type.value === 'scatter';
@@ -238,11 +190,9 @@ export function openTableChartDialog(
     data: initial?.data ?? { sort: initial?.sort },
     style: initial?.style,
   });
-  submit.disabled = !sources.length;
   if (!sources.length)
     status.textContent = I18n['com.affine.spreadsheet.chart.needs-table']();
-  form.onsubmit = event => {
-    event.preventDefault();
+  function submit() {
     const current = chartSource(store, source.value, header.checked);
     if (store.readonly || !current) {
       status.textContent =
@@ -270,10 +220,14 @@ export function openTableChartDialog(
     } catch {
       status.textContent = I18n['com.affine.spreadsheet.chart.save-error']();
     }
-  };
-  document.body.append(dialog);
-  dialog.showModal();
-  updatePreview();
-  if (section === 'filters') settings.showFilters();
-  else (sources.length ? title : cancel).focus();
+  }
+  dialog.show({
+    heading: initial
+      ? I18n['com.affine.spreadsheet.chart.edit']()
+      : I18n['com.affine.spreadsheet.chart.from-table'](),
+    editing: Boolean(initial),
+    disabled: !sources.length,
+    focusFilters: section === 'filters' ? settings.showFilters : undefined,
+    submit,
+  });
 }

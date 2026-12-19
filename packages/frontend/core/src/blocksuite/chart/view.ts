@@ -23,7 +23,6 @@ import {
   toGfxBlockComponent,
 } from '@blocksuite/affine/std';
 import { GfxViewInteractionExtension } from '@blocksuite/affine/std/gfx';
-import type { Store } from '@blocksuite/affine/store';
 import { QuickToolExtension } from '@blocksuite/affine/widgets/edgeless-toolbar';
 import {
   SlashMenuConfigExtension,
@@ -37,10 +36,7 @@ import { literal } from 'lit/static-html.js';
 
 import { isSheetCheckboxKey } from '../../components/spreadsheet/cell-checkbox';
 import { sheetChartData } from '../../components/spreadsheet/chart-data-view';
-import {
-  chartButton,
-  openChartExport,
-} from '../../components/spreadsheet/chart-interaction';
+import { openChartExport } from '../../components/spreadsheet/chart-interaction';
 import {
   chartsIn,
   type ChartSnapshot,
@@ -56,11 +52,12 @@ import {
 } from '../../components/spreadsheet/chart-own-data';
 import { mountChartDialog } from '../../components/spreadsheet/chart-panel';
 import { chartSourceNames } from '../../components/spreadsheet/chart-source-form';
+import { sheetButton } from '../../components/spreadsheet/controls';
 import {
   calculateSheet,
   coordinates,
-  sheetMap,
 } from '../../components/spreadsheet/model';
+import { spreadsheetMap } from '../../modules/doc/spreadsheet-storage';
 import {
   chartBlockFlavour,
   type ChartBlockModel,
@@ -79,10 +76,6 @@ import {
 } from './table-source';
 
 const chartIcon = ChartPanelIcon();
-
-function mapFor(store: Store) {
-  return sheetMap({ doc: { yDoc: store.spaceDoc } });
-}
 
 function chartMode({
   sourceMode,
@@ -216,7 +209,7 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
     this.unsubscribe = undefined;
     this.observedMode = mode;
     if (mode === 'sheet') {
-      const map = mapFor(this.store);
+      const map = spreadsheetMap(this.store.spaceDoc);
       // A formula in the selected range can depend on cells outside it.
       const update = (event: { keysChanged: Set<string> }) => {
         const key = this.model.props.sheetChart;
@@ -277,9 +270,9 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
   private editSources(mode: 'own' | 'sheet', section?: 'filters') {
     if (!this.canEdit()) return;
     const { sheetChart, tableChart, ownChart, linkedChart } = this.model.props;
-    const map = mapFor(this.store);
+    const map = spreadsheetMap(this.store.spaceDoc);
     let editingShared = false;
-    mountChartDialog(map, [], true, {
+    mountChartDialog(map, [], {
       mode,
       own: ownChart,
       linked: () => {
@@ -345,7 +338,7 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
     const canEdit = () =>
       !store.readonly && store.getModelById(model.id) === model;
     const action = (label: string, run: () => void) =>
-      chartButton(label, () => {
+      sheetButton(label, () => {
         dialog.close();
         run();
       });
@@ -353,26 +346,22 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
       actions.append(
         action(I18n['com.affine.spreadsheet.chart.reuse'](), () => {
           if (!canEdit()) return;
-          mountChartDialog(
-            mapFor(store),
-            [
-              {
-                label: I18n['com.affine.spreadsheet.chart.name'](),
-                place: sheetChart => {
-                  if (!canEdit())
-                    throw new Error(
-                      I18n['com.affine.spreadsheet.chart.unavailable']()
-                    );
-                  store.updateBlock(model, {
-                    sheetChart,
-                    sourceMode: 'sheet',
-                    linkedChart: null,
-                  });
-                },
+          mountChartDialog(spreadsheetMap(store.spaceDoc), [
+            {
+              label: I18n['com.affine.spreadsheet.chart.name'](),
+              place: sheetChart => {
+                if (!canEdit())
+                  throw new Error(
+                    I18n['com.affine.spreadsheet.chart.unavailable']()
+                  );
+                store.updateBlock(model, {
+                  sheetChart,
+                  sourceMode: 'sheet',
+                  linkedChart: null,
+                });
               },
-            ],
-            true
-          ).show(undefined, undefined, type);
+            },
+          ]).show(undefined, undefined, type);
         }),
         action(I18n['com.affine.spreadsheet.chart.choose-table'](), () => {
           if (!canEdit()) return;
@@ -421,7 +410,7 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
         })
       );
     actions.append(
-      chartButton(I18n['com.affine.spreadsheet.close'](), () => dialog.close())
+      sheetButton(I18n['com.affine.spreadsheet.close'](), () => dialog.close())
     );
     dialog.append(actions);
     document.body.append(dialog);
@@ -444,7 +433,8 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
     const { sheetChart, tableChart, ownChart, linkedChart } = this.model.props;
     const mode = chartMode(this.model.props);
     this.observeSource(mode);
-    const map = mode === 'sheet' ? mapFor(this.store) : undefined;
+    const map =
+      mode === 'sheet' ? spreadsheetMap(this.store.spaceDoc) : undefined;
     const shared =
       map && sheetChart && !linkedChart
         ? chartsIn(map).find(({ key }) => key === sheetChart)?.chart
@@ -527,7 +517,7 @@ function insertSheetChart(context: SlashMenuContext, type: ChartType = 'bar') {
   if (!insertionAnchor(context)) return;
   store.transact(() =>
     insertChart(context, {
-      sheetChart: createSheetChart(mapFor(store), type),
+      sheetChart: createSheetChart(spreadsheetMap(store.spaceDoc), type),
       tableChart: null,
     })
   );
@@ -634,7 +624,7 @@ const canvasChart = QuickToolExtension('affine-chart', ({ block }) => {
       prefix: chartIcon,
       select: () =>
         insert(() => ({
-          sheetChart: createSheetChart(mapFor(block.store)),
+          sheetChart: createSheetChart(spreadsheetMap(block.store.spaceDoc)),
           tableChart: null,
         })),
     }),

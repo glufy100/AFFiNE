@@ -34,11 +34,21 @@
 .spreadsheet-action {
   padding: 6px 10px;
   font: inherit;
-  color: inherit;
-  background: var(--affine-background-secondary-color, #f5f6f7);
-  border: 1px solid var(--affine-border-color, #d9dadd);
+  color: var(--affine-v2-text-primary);
+  background: var(--affine-v2-button-secondary);
+  border: 1px solid var(--affine-v2-layer-insideBorder-blackBorder);
   border-radius: 7px;
   cursor: pointer;
+}
+
+.spreadsheet-chart-expanded svg [role='button']:focus-visible,
+.spreadsheet-canvas-grip:focus-visible,
+.spreadsheet-canvas-resize:focus-visible,
+.spreadsheet-action:focus-visible,
+.spreadsheet-chart-dialog
+  :is(button, input, select, summary, textarea):focus-visible {
+  outline: 2px solid var(--affine-v2-layer-insideBorder-primaryBorder);
+  outline-offset: -2px;
 }
 
 .spreadsheet-action:disabled {
@@ -153,10 +163,11 @@
 .spreadsheet-grid td[aria-selected='true'] {
   background: color-mix(
     in srgb,
-    var(--affine-primary-color, #1e6ce8) 9%,
+    var(--affine-v2-button-primary, var(--affine-primary-color)) 9%,
     transparent
   );
-  box-shadow: inset 0 0 0 2px var(--affine-primary-color, #1e6ce8);
+  box-shadow: inset 0 0 0 2px
+    var(--affine-v2-button-primary, var(--affine-primary-color));
 }
 
 .spreadsheet-grid td:focus {
@@ -247,24 +258,6 @@
   display: none;
 }
 
-.spreadsheet-canvas-card > header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--affine-divider-color, #e4e5e7);
-  cursor: grab;
-  font: 500 13px var(--affine-font-family, system-ui);
-}
-
-.spreadsheet-canvas-card > header:active {
-  cursor: grabbing;
-}
-
-.spreadsheet-canvas-card > header strong {
-  margin-right: auto;
-}
-
 .spreadsheet-canvas-grid {
   flex: 1;
   min-height: 0;
@@ -277,6 +270,8 @@
 }
 
 .spreadsheet-canvas-grip {
+  border: none;
+  background: transparent;
   cursor: grab;
   user-select: none;
   touch-action: none;
@@ -326,6 +321,8 @@
 }
 
 .spreadsheet-canvas-resize {
+  border: none;
+  padding: 0;
   position: absolute;
   right: 0;
   bottom: 0;
@@ -347,7 +344,7 @@
   height: 18px;
   border: 2px solid var(--affine-background-primary-color, #fff);
   border-radius: 50%;
-  background: var(--affine-primary-color, #1e6ce8);
+  background: var(--affine-v2-button-primary, var(--affine-primary-color));
   transform: translate(22%, 22%);
 }
 
@@ -365,7 +362,7 @@ affine-table-cell:has(.spreadsheet-reference-edit, .spreadsheet-reference-value)
   position: absolute;
   border: 0;
   border-radius: 4px;
-  color: var(--affine-primary-color, #1e6ce8);
+  color: var(--affine-v2-button-primary, var(--affine-primary-color));
   font: inherit;
   cursor: pointer;
 }
@@ -745,51 +742,21 @@ dialog.spreadsheet-chart-details {
   flex: 1;
 }
 
-@media (min-width: 720px) {
-  dialog.spreadsheet-chart-config {
-    margin: auto 16px auto auto;
-  }
-  .spreadsheet-chart-config::backdrop {
-    background: #0002;
-  }
-}
-
 dialog.spreadsheet-chart-expanded {
   width: min(940px, calc(100vw - 32px));
 }
 
-dialog.spreadsheet-chart-config[open] {
+.spreadsheet-chart-dialog.spreadsheet-chart-config {
   display: flex;
   flex-direction: column;
-  width: min(870px, calc(100vw - 32px));
-  height: min(715px, calc(100dvh - 32px));
   padding: 0;
   overflow: hidden;
-  box-shadow: 0 16px 48px #10162b30;
 }
 
-.spreadsheet-chart-header {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--affine-divider-color, #e4e5e7);
-}
-
-.spreadsheet-chart-header h2 {
+.spreadsheet-chart-config .spreadsheet-chart-header {
   margin: 0;
-}
-
-.spreadsheet-chart-close {
-  padding: 0;
-  width: 32px;
-  height: 32px;
-  background: transparent;
-  border-color: transparent;
-  font-size: 22px;
-  line-height: 1;
+  padding: 18px 56px 16px 18px;
+  border-bottom: 1px solid var(--affine-divider-color);
 }
 
 .spreadsheet-chart-editor-layout {
@@ -828,7 +795,7 @@ dialog.spreadsheet-chart-config[open] {
 }
 
 .spreadsheet-chart-config .spreadsheet-chart-form {
-  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
   gap: 0;
   min-width: 0;
   min-height: 0;
@@ -849,31 +816,14 @@ dialog.spreadsheet-chart-config[open] {
   font-size: 14px;
 }
 
-.spreadsheet-chart-settings-tabs {
-  grid-row: 2;
-  display: flex;
-  gap: 14px;
-  border-bottom: 1px solid var(--affine-divider-color, #e4e5e7);
-}
-
-.spreadsheet-chart-settings-tabs button {
-  padding: 8px 4px 9px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--affine-text-secondary-color, #65676b);
-  cursor: pointer;
-  font: inherit;
-  font-weight: 600;
-}
-
-.spreadsheet-chart-settings-tabs button[aria-selected='true'] {
-  border-color: var(--affine-primary-color, #1e6ce8);
-  color: var(--affine-text-primary-color, #202124);
+.spreadsheet-chart-form .spreadsheet-chart-tabs,
+.spreadsheet-chart-tabs [role='tabpanel'] {
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
 }
 
 .spreadsheet-chart-settings-pane {
-  grid-row: 3;
   display: grid;
   grid-auto-rows: max-content;
   align-content: start;
@@ -954,7 +904,7 @@ dialog.spreadsheet-chart-config[open] {
 .spreadsheet-cell-checkbox,
 .spreadsheet-chart-dialog input[type='checkbox'] {
   appearance: auto;
-  accent-color: var(--affine-primary-color, #1e6ce8);
+  accent-color: var(--affine-v2-button-primary, var(--affine-primary-color));
 }
 
 .spreadsheet-chart-settings-pane input[type='checkbox'] {
@@ -1008,40 +958,40 @@ dialog.spreadsheet-chart-config[open] {
 }
 
 .spreadsheet-chart-type button[aria-pressed='true'] {
-  border-color: var(--affine-primary-color, #1e6ce8);
+  border-color: var(--affine-v2-button-primary, var(--affine-primary-color));
   background: color-mix(
     in srgb,
-    var(--affine-primary-color, #1e6ce8) 10%,
+    var(--affine-v2-button-primary, var(--affine-primary-color)) 10%,
     transparent
   );
   font-weight: 600;
 }
 
 .spreadsheet-chart-config .spreadsheet-chart-submit {
-  grid-row: 5;
+  justify-content: flex-end;
   position: static;
   border-top: 1px solid var(--affine-divider-color, #e4e5e7);
 }
 
 .spreadsheet-primary-action,
 .spreadsheet-primary-action:hover:not(:disabled) {
-  color: #fff;
-  background: var(--affine-primary-color, #1e6ce8);
-  border-color: transparent;
+  color: var(--affine-v2-button-pureWhiteText);
+  background: var(--affine-v2-button-primary);
+  border-color: var(--affine-v2-layer-insideBorder-blackBorder);
   font-weight: 600;
 }
 
 .spreadsheet-primary-action:hover:not(:disabled) {
-  filter: brightness(0.9);
+  box-shadow: inset 0 0 0 100vmax var(--affine-v2-layer-background-hoverOverlay);
 }
 
 .spreadsheet-chart-config .spreadsheet-chart-status {
-  grid-row: 4;
   margin: 4px 0;
 }
 
-.spreadsheet-chart-config > .spreadsheet-chart-toolbar {
-  flex: none;
+.spreadsheet-chart-library {
+  max-height: 25%;
+  overflow: auto;
   padding: 12px 16px;
   border-top: 1px solid var(--affine-divider-color, #e4e5e7);
 }
@@ -1056,14 +1006,33 @@ dialog.spreadsheet-chart-config[open] {
     padding: 10px 16px;
   }
 
+  .spreadsheet-chart-draft > div {
+    min-height: 0;
+  }
+
   .spreadsheet-chart-draft svg {
     max-height: min(160px, 20dvh);
   }
 
   .spreadsheet-chart-config .spreadsheet-chart-form {
-    min-height: auto;
     border-inline-start: 0;
     border-top: 1px solid var(--affine-divider-color, #e4e5e7);
+  }
+}
+
+/* When the software keyboard leaves little space, keep both the preview
+   and controls reachable by scrolling the modal. */
+@media (max-height: 560px) {
+  .spreadsheet-chart-dialog.spreadsheet-chart-config {
+    overflow-y: auto;
+  }
+  .spreadsheet-chart-config .spreadsheet-chart-editor-layout,
+  .spreadsheet-chart-config .spreadsheet-chart-library {
+    flex: none;
+    max-height: none;
+  }
+  .spreadsheet-chart-config .spreadsheet-chart-form {
+    grid-template-rows: repeat(4, auto);
   }
 }
 
@@ -1100,8 +1069,8 @@ dialog.spreadsheet-chart-config[open] {
 
 .spreadsheet-controls [aria-pressed='true'],
 .spreadsheet-canvas-grid .spreadsheet-action[aria-pressed='true'] {
-  border-color: var(--affine-primary-color, #1e6ce8);
-  color: var(--affine-primary-color, #1e6ce8);
+  border-color: var(--affine-v2-button-primary, var(--affine-primary-color));
+  color: var(--affine-v2-button-primary, var(--affine-primary-color));
 }
 
 .spreadsheet-cell-status {

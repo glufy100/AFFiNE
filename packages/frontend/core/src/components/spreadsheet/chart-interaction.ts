@@ -3,16 +3,8 @@ import { I18n } from '@affine/i18n';
 
 import { chartPng, renderChart, svgFile } from './chart-image';
 import type { ChartPoint, ChartSample, ChartSnapshot } from './chart-model';
+import { sheetButton } from './controls';
 import { quoteCsvField } from './csv';
-
-export function chartButton(text: string, action: () => void | Promise<void>) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'spreadsheet-action';
-  button.textContent = text;
-  button.onclick = action;
-  return button;
-}
 
 function chartDialog(title: string, className = '') {
   const dialog = document.createElement('dialog');
@@ -69,7 +61,7 @@ export function openChartExport(
   status.className = 'spreadsheet-chart-status';
   const filename = chartFileName(snapshot.title);
   const exportAction = (title: string, action: () => void | Promise<void>) =>
-    chartButton(title, async () => {
+    sheetButton(title, async () => {
       try {
         status.textContent = '';
         await action();
@@ -99,7 +91,7 @@ export function openChartExport(
     exportAction(I18n['com.affine.spreadsheet.chart.download-svg'](), () =>
       downloadBlob(svgFile(image()), `${filename}.svg`)
     ),
-    chartButton(I18n['com.affine.spreadsheet.close'](), () => dialog.close())
+    sheetButton(I18n['com.affine.spreadsheet.close'](), () => dialog.close())
   );
   dialog.append(label, preview, actions, status);
   document.body.append(dialog);
@@ -119,26 +111,24 @@ export function expandChart(
   preview.className = 'spreadsheet-chart-export-preview';
   const hidden = new Set(visible);
   const draw = () => {
-    const focused = document.activeElement;
-    const legend = 'g[aria-pressed]';
-    const name =
-      focused?.matches(legend) && preview.contains(focused)
-        ? focused.getAttribute('aria-label')
-        : null;
     preview.replaceChildren(
-      interactiveChart(snapshot, hidden, draw, referenceName, 'theme')
+      interactiveChart(
+        snapshot,
+        hidden,
+        () => {
+          const name = focusedLegend(preview);
+          draw();
+          restoreLegendFocus(preview, name);
+        },
+        referenceName,
+        'theme'
+      )
     );
-    if (name !== null) {
-      const entries = preview.querySelectorAll<SVGElement>(legend);
-      [...entries]
-        .find(entry => entry.getAttribute('aria-label') === name)
-        ?.focus();
-    }
   };
   draw();
   dialog.append(
     preview,
-    chartButton(I18n['com.affine.spreadsheet.close'](), () => dialog.close())
+    sheetButton(I18n['com.affine.spreadsheet.close'](), () => dialog.close())
   );
   document.body.append(dialog);
   dialog.showModal();
@@ -180,14 +170,14 @@ function openDetails(
   status.setAttribute('role', 'status');
   const pageSize = 50;
   let page = 0;
-  const previous = chartButton(
+  const previous = sheetButton(
     I18n['com.affine.spreadsheet.previous'](),
     () => {
       page--;
       refresh();
     }
   );
-  const next = chartButton(I18n['com.affine.spreadsheet.next'](), () => {
+  const next = sheetButton(I18n['com.affine.spreadsheet.next'](), () => {
     page++;
     refresh();
   });
@@ -217,7 +207,7 @@ function openDetails(
   actions.append(
     previous,
     next,
-    chartButton(I18n['com.affine.spreadsheet.chart.export-rows'](), () => {
+    sheetButton(I18n['com.affine.spreadsheet.chart.export-rows'](), () => {
       const csv = [columns, ...rows.map(fields)]
         .map(row => row.map(quoteCsvField).join(';'))
         .join('\r\n');
@@ -229,12 +219,30 @@ function openDetails(
           I18n['com.affine.spreadsheet.chart.export-error']();
       });
     }),
-    chartButton(I18n['com.affine.spreadsheet.close'](), () => dialog.close())
+    sheetButton(I18n['com.affine.spreadsheet.close'](), () => dialog.close())
   );
   refresh();
   dialog.append(table, status, actions);
   document.body.append(dialog);
   dialog.showModal();
+}
+
+// Redrawing replaces the entire SVG. Only restore focus if the user was
+// actually on a legend toggle, so pointer actions never steal keyboard focus.
+export function focusedLegend(root: HTMLElement | DocumentFragment) {
+  const active =
+    root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+  return active?.matches('g[aria-pressed]') && root.contains(active)
+    ? active.getAttribute('aria-label')
+    : null;
+}
+
+export function restoreLegendFocus(root: ParentNode, name: string | null) {
+  if (name === null) return;
+  const entries = root.querySelectorAll<SVGElement>('g[aria-pressed]');
+  [...entries]
+    .find(entry => entry.getAttribute('aria-label') === name)
+    ?.focus();
 }
 
 export function interactiveChart(

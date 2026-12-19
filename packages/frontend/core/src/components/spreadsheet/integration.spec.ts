@@ -4,9 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Doc } from 'yjs';
 
 import { placeCanvasChart } from './canvas-charts';
+import type { CanvasViewport } from './canvas-layout';
 import { NotesChartView } from './chart-view';
 import {
-  mountSpreadsheetIntegrations,
+  mountCanvasIntegrations,
+  mountTableReferences,
   spreadsheetDragAttributes,
 } from './integration';
 import { sheetIsOpen, sheetLocation, sheetMap } from './model';
@@ -16,18 +18,17 @@ customElements.define('affine-chart-view', NotesChartView);
 
 function editorFixture(markup: string) {
   const view = document.createElement('div');
-  view.innerHTML = `<div data-anchor hidden></div><div>${markup}</div>`;
+  view.innerHTML = markup;
   document.body.append(view);
-  const anchor = view.querySelector<HTMLElement>('[data-anchor]')!;
   const editor = { doc: { yDoc: new Doc() } };
-  return { view, anchor, editor, map: sheetMap(editor) };
+  return { view, editor, map: sheetMap(editor) };
 }
 
 afterEach(() => document.body.replaceChildren());
 
 describe('spreadsheet integrations', () => {
   it('creates a live reference from a native table cell and opens its address', async () => {
-    const { view, anchor, editor, map } = editorFixture(
+    const { view, editor, map } = editorFixture(
       '<affine-page-root><affine-table><affine-table-cell></affine-table-cell></affine-table></affine-page-root>'
     );
     let raw = '';
@@ -50,12 +51,11 @@ describe('spreadsheet integrations', () => {
     });
     map.set('A1', '8');
     map.set('C4', '=A1*2');
-    const dispose = mountSpreadsheetIntegrations(
-      anchor,
+    const dispose = mountTableReferences(
+      view.querySelector<HTMLElement>('affine-table')!,
       editor,
-      'page',
       false
-    )!;
+    );
 
     tableCell.dispatchEvent(new Event('pointerover', { bubbles: true }));
     view
@@ -83,16 +83,16 @@ describe('spreadsheet integrations', () => {
   });
 
   it('drops the mode icon at the canvas pointer and retains placement and values', () => {
-    const { view, anchor, editor, map } = editorFixture(
+    const { view, editor, map } = editorFixture(
       '<affine-edgeless-root><div class="edgeless-background"></div></affine-edgeless-root>'
     );
     const listeners = new Set<() => void>();
-    const viewport = {
+    const viewport: CanvasViewport & { offset: number } = {
       left: 0,
       top: 0,
       zoom: 1,
       offset: 0,
-      toModelCoordFromClientCoord: (point: number[]) => point,
+      toModelCoordFromClientCoord: point => point,
       toViewCoord(x: number, y: number) {
         return [x + this.offset, y];
       },
@@ -103,17 +103,9 @@ describe('spreadsheet integrations', () => {
         },
       },
     };
-    Object.assign(view.querySelector('affine-edgeless-root')!, {
-      gfx: { viewport },
-    });
+    const canvas = view.querySelector<HTMLElement>('.edgeless-background')!;
     map.set('A1', '4');
-    const dispose = mountSpreadsheetIntegrations(
-      anchor,
-      editor,
-      'edgeless',
-      false
-    )!;
-    const canvas = view.querySelector('.edgeless-background')!;
+    const dispose = mountCanvasIntegrations(canvas, viewport, editor, false);
     const icon = document.createElement('button');
     const dragHandle = spreadsheetDragAttributes(editor);
     icon.draggable = dragHandle.draggable;
@@ -151,6 +143,12 @@ describe('spreadsheet integrations', () => {
     icon.dispatchEvent(event('dragend'));
     expect(gridCell()?.textContent).toBe('4');
     expect(transform()).toContain('translate(140px, 100px)');
+    const grip = view.querySelector<HTMLButtonElement>(
+      '.spreadsheet-canvas-grip'
+    )!;
+    grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    expect(transform()).toContain('translate(152px, 100px)');
+    grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
 
     viewport.offset = 15;
     listeners.forEach(callback => callback());
@@ -158,12 +156,7 @@ describe('spreadsheet integrations', () => {
     dispose();
     expect(listeners.size).toBe(0);
     map.set('A1', '8');
-    const restored = mountSpreadsheetIntegrations(
-      anchor,
-      editor,
-      'edgeless',
-      false
-    )!;
+    const restored = mountCanvasIntegrations(canvas, viewport, editor, false);
     expect(gridCell()?.textContent).toBe('8');
     expect(transform()).toContain('translate(155px, 100px)');
     icon.dispatchEvent(event('dragstart'));
@@ -210,24 +203,18 @@ describe('spreadsheet integrations', () => {
     restored();
   });
   it('moves a live chart on the canvas and keeps its placement across remounts', async () => {
-    const { view, anchor, editor, map } = editorFixture(
+    const { view, editor, map } = editorFixture(
       '<affine-edgeless-root><div class="edgeless-background"></div></affine-edgeless-root>'
     );
-    Object.assign(view.querySelector('affine-edgeless-root')!, {
-      gfx: {
-        viewport: {
-          left: 0,
-          top: 0,
-          zoom: 2,
-          toModelCoordFromClientCoord: ([x, y]: [number, number]) => [
-            x / 2,
-            y / 2,
-          ],
-          toViewCoord: (x: number, y: number) => [x * 2, y * 2],
-          viewportUpdated: { subscribe: () => ({ unsubscribe() {} }) },
-        },
-      },
-    });
+    const canvas = view.querySelector<HTMLElement>('.edgeless-background')!;
+    const viewport: CanvasViewport = {
+      left: 0,
+      top: 0,
+      zoom: 2,
+      toModelCoordFromClientCoord: ([x, y]: [number, number]) => [x / 2, y / 2],
+      toViewCoord: (x: number, y: number) => [x * 2, y * 2],
+      viewportUpdated: { subscribe: () => ({ unsubscribe() {} }) },
+    };
     map.set('XFD1048576', '6');
     map.set(
       'chart:test',
@@ -242,19 +229,14 @@ describe('spreadsheet integrations', () => {
       })
     );
     placeCanvasChart(map, 'chart:test', [220, 140]);
-    const dispose = mountSpreadsheetIntegrations(
-      anchor,
-      editor,
-      'edgeless',
-      false
-    )!;
+    const dispose = mountCanvasIntegrations(canvas, viewport, editor, false);
     const card = () =>
       view.querySelector<HTMLElement>('.spreadsheet-canvas-chart');
     expect(card()?.style.transform).toBe('translate(0px, 0px) scale(2)');
     const chartView = () => card()!.querySelector('affine-chart-view')!;
     await chartView().updateComplete;
     expect(
-      chartView().shadowRoot?.querySelector('svg[role="img"]')?.textContent
+      chartView().shadowRoot?.querySelector('svg[role="group"]')?.textContent
     ).toContain('XFD1048576 · 6');
     const handle = chartView().shadowRoot!.querySelector<HTMLButtonElement>(
       '.spreadsheet-chart-move'
@@ -275,15 +257,10 @@ describe('spreadsheet integrations', () => {
     map.set('XFD1048576', '12');
     await chartView().updateComplete;
     expect(
-      chartView().shadowRoot?.querySelector('svg[role="img"]')?.textContent
+      chartView().shadowRoot?.querySelector('svg[role="group"]')?.textContent
     ).toContain('XFD1048576 · 12');
     dispose();
-    const restore = mountSpreadsheetIntegrations(
-      anchor,
-      editor,
-      'edgeless',
-      false
-    )!;
+    const restore = mountCanvasIntegrations(canvas, viewport, editor, false);
     expect(card()?.style.transform).toBe('translate(50px, 70px) scale(2)');
     await chartView().updateComplete;
     chartView()

@@ -2,9 +2,12 @@ import './chart-view';
 
 import { downloadBlob } from '@affine/core/utils/resource';
 import { I18n } from '@affine/i18n';
+import { CloseIcon, DragCursorIcon } from '@blocksuite/icons/lit';
 
 import {
+  canvasStep,
   type CanvasViewport,
+  parsePlacement,
   type Placement,
   type Position,
   positionCanvasCard,
@@ -15,6 +18,7 @@ import { chartPng, renderChart } from './chart-image';
 import { chartFileName, openChartExport } from './chart-interaction';
 import { chartFile, chartPrefix, chartsIn, chartSnapshot } from './chart-model';
 import { type ChartPlacementActions, mountChartDialog } from './chart-panel';
+import { sheetButton, sheetIconButton } from './controls';
 import { calculateSheet, coordinates, type SheetMap } from './model';
 
 type ChartView = 'canvas' | 'sheet';
@@ -38,20 +42,7 @@ function readPlacement(
   chart: string,
   view: ChartView
 ): Placement | undefined {
-  const raw = map.get(placementKey(chart, view));
-  if (!raw) return undefined;
-  try {
-    const { x, y, width, height } = JSON.parse(raw);
-    if (
-      [x, y, width, height].every(Number.isFinite) &&
-      width >= 240 &&
-      height >= 160
-    )
-      return { x, y, width, height };
-  } catch {
-    // Invalid saved chart placements are ignored.
-  }
-  return undefined;
+  return parsePlacement(map.get(placementKey(chart, view)), 240, 160);
 }
 
 export function placeCanvasChart(
@@ -132,16 +123,6 @@ export function mountCanvasCharts(
       map.set(placementId, JSON.stringify(placement));
   }
 
-  function makeButton(text: string, label: string) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'spreadsheet-action';
-    button.textContent = text;
-    button.title = label;
-    button.setAttribute('aria-label', label);
-    return button;
-  }
-
   const settings = document.createElement('dialog');
   settings.className = 'spreadsheet-chart-dialog';
   const edit = readonly ? null : mountChartDialog(map);
@@ -161,7 +142,7 @@ export function mountCanvasCharts(
     status.setAttribute('role', 'status');
     const filename = chartFileName(snapshot.title);
     function action(text: string, run: () => void | Promise<void>) {
-      const control = makeButton(text, text);
+      const control = sheetButton(text);
       control.onclick = () => {
         Promise.resolve()
           .then(run)
@@ -336,13 +317,7 @@ export function mountCanvasCharts(
       };
       handle.onkeydown = event => {
         if (hitsOtherButton(event.target)) return;
-        const directions: Record<string, Position> = {
-          ArrowLeft: [-12, 0],
-          ArrowRight: [12, 0],
-          ArrowUp: [0, -12],
-          ArrowDown: [0, 12],
-        };
-        const delta = directions[event.key];
+        const delta = canvasStep(event);
         const current = readPlacement(map, key, view);
         if (!delta || !current) return;
         event.preventDefault();
@@ -351,22 +326,23 @@ export function mountCanvasCharts(
     }
 
     if (!readonly) {
-      const move = makeButton('⠿', I18n['com.affine.spreadsheet.chart.move']());
+      const move = sheetIconButton(
+        I18n['com.affine.spreadsheet.chart.move'](),
+        DragCursorIcon({ width: '16', height: '16' })
+      );
       move.classList.add('spreadsheet-chart-move');
       card.move = move;
-      const remove = makeButton(
-        '×',
+      const remove = sheetIconButton(
         view === 'sheet'
           ? I18n['com.affine.spreadsheet.chart.remove-sheet']()
-          : I18n['com.affine.spreadsheet.chart.remove-canvas']()
+          : I18n['com.affine.spreadsheet.chart.remove-canvas'](),
+        CloseIcon({ width: '16', height: '16' })
       );
       remove.onclick = () => map.delete(placementKey(key, view));
       card.remove = remove;
-      const resize = makeButton(
-        '',
-        I18n['com.affine.spreadsheet.chart.resize']()
-      );
-      resize.className = 'spreadsheet-canvas-resize';
+      const resize = sheetButton('', undefined, 'spreadsheet-canvas-resize');
+      resize.title = I18n['com.affine.spreadsheet.chart.resize']();
+      resize.setAttribute('aria-label', resize.title);
       node.append(resize);
       attachGesture(move, false);
       attachGesture(resize, true);

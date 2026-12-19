@@ -51,6 +51,12 @@ Save before changing sources. Switching back to a previously saved source restor
 
 Use **Data** to filter, sort or group rows. Use **Style** to adjust the chart type, axes, colors, labels and legend. Available controls depend on the chart type. Find saved spreadsheet charts in **Library**.
 
+### Use the keyboard
+
+- In **Settings**, focus the **Data** or **Style** tab and use the left and right arrows to switch between them. The editor keeps your draft in both tabs. Choose **Save** to apply it or press Escape to cancel.
+- On a chart, use Tab to reach a legend entry. Press Enter or Space to hide or show that series. Focus stays on the entry so you can toggle it again. Activate a data point to inspect its source rows when available.
+- On the Edgeless canvas, focus the spreadsheet’s move or resize handle and press an arrow key. The grid moves or changes size by 12 canvas units per press.
+
 ### Move, resize or remove a chart
 
 In Spreadsheet, open the chart menu and choose **Place on canvas**. In Edgeless, drag the spreadsheet icon from the header onto the canvas to add the grid. Drag the grip to move it or the bottom-right handle to resize it. Double-click a cell to edit it in place. The chart has its own resize handles.
@@ -60,7 +66,7 @@ In Page, click the plot once to select its block. Press Backspace or Delete to r
 ## Import, export and restore
 
 - **Import a file.** In Spreadsheet, choose **… → Import CSV**. Use a UTF-8 file up to 10 MiB. Each import or paste accepts up to 250,000 cells, including blanks. Commas, semicolons and tabs are supported. You can also use **Paste data** to preview copied rows. Both operations start at A1 and overwrite cells in the imported area. Try a new document first if you need to keep existing values.
-- **Export values.** Use **… → Export → Export as CSV**. On mobile, choose **Export as CSV** directly in the document menu. CSV stores calculated values and checkbox states. A leading apostrophe protects text that another spreadsheet might interpret as a formula. AFFiNE shows the original text when you import the file again. To restore checkbox controls after import, select the cells individually and choose **Checkbox**. If the file contains one cell address per line, keep the original export filename so the importer can restore the positions.
+- **Export values.** Use **… → Export → Export as CSV**. On mobile, choose **Export as CSV** directly in the document menu. CSV stores calculated values and checkbox states. A formula can display **TRUE** in English and **VRAI** in French. CSV keeps the original **VRAI** and **FAUX** values for compatibility. A leading apostrophe protects text that another spreadsheet might interpret as a formula. AFFiNE shows the original text when you import the file again. To restore checkbox controls after import, select the cells individually and choose **Checkbox**. If the file contains one cell address per line, keep the original export filename so the importer can restore the positions.
 - **Save an editable copy.** On desktop, choose **… → Export → Export to Snapshot**. Restore the `.bs.zip` file through **… → Import → Snapshot**. A snapshot preserves formulas, interactive controls, formatting and live chart links.
 - **Share a chart.** Choose **Export chart** and download a PNG or SVG. Use **Export as JSON** to keep a snapshot of the chart values and style. In the destination spreadsheet, choose **Library → Import chart from JSON**. To keep the source cells editable, transfer the full document snapshot.
 

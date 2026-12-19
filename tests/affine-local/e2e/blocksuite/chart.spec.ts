@@ -40,7 +40,7 @@ test('a sheet chart stays editable in a note and on the canvas after reload', as
   }
   await sheet.getByRole('button', { name: 'Insert chart' }).click();
   const plot = { name: 'Budget', exact: true };
-  await expect(sheet.getByRole('img', plot)).toContainText('Janvier · 5');
+  await expect(sheet.getByRole('group', plot)).toContainText('Janvier · 5');
   const place = async (label: string) => {
     await sheet.getByRole('button', { name: 'Chart options' }).click();
     await page
@@ -52,21 +52,21 @@ test('a sheet chart stays editable in a note and on the canvas after reload', as
     .getByRole('button', { name: 'Insert into page', exact: true })
     .click();
   const note = page.locator('affine-page-root affine-chart-block');
-  await expect(note.getByRole('img', plot)).toContainText('Janvier · 5');
+  await expect(note.getByRole('group', plot)).toContainText('Janvier · 5');
   await sheetButton.click();
   await sheet.locator('[data-address="B2"]').click();
   await field.fill('=SOMME(7;4)');
   await field.press('Enter');
   await noteButton.click();
-  await expect(note.getByRole('img', plot)).toContainText('Janvier · 11');
+  await expect(note.getByRole('group', plot)).toContainText('Janvier · 11');
   await page.reload();
-  await expect(note.getByRole('img', plot)).toContainText('Janvier · 11');
+  await expect(note.getByRole('group', plot)).toContainText('Janvier · 11');
   await note.getByRole('tab', { name: 'Data' }).click();
   const source = note.getByRole('textbox', { name: 'Value · B2' });
   await source.fill('12');
   await source.press('Enter');
   await sheetButton.click();
-  await expect(sheet.getByRole('img', plot)).toContainText('Janvier · 12');
+  await expect(sheet.getByRole('group', plot)).toContainText('Janvier · 12');
   await place('Insert into page');
   await expect(note).toHaveCount(1);
 
@@ -79,14 +79,14 @@ test('a sheet chart stays editable in a note and on the canvas after reload', as
   await value.fill('23');
   await value.press('Enter');
   await noteButton.click();
-  await expect(note.getByRole('img', plot)).toContainText('Janvier · 23');
+  await expect(note.getByRole('group', plot)).toContainText('Janvier · 23');
   await page.reload();
-  await expect(note.getByRole('img', plot)).toContainText('Janvier · 23');
+  await expect(note.getByRole('group', plot)).toContainText('Janvier · 23');
   await sheetButton.click();
   await place('Remove from this view');
   await expect(sheet.locator('affine-chart-view')).toHaveCount(0);
   await noteButton.click();
-  await expect(note.getByRole('img', plot)).toBeVisible();
+  await expect(note.getByRole('group', plot)).toBeVisible();
 });
 
 test('desktop sheet remembers its cell and viewport when revisiting a note', async ({
@@ -139,7 +139,7 @@ test('the slash menu creates a chart with editable data in an empty note', async
   await value.fill('7');
   await value.press('Enter');
   await chart.getByRole('tab', { name: 'Chart', exact: true }).click();
-  await expect(chart.getByRole('img', { name: 'Chart' })).toContainText(
+  await expect(chart.getByRole('group', { name: 'Chart' })).toContainText(
     'B2 · 7'
   );
 });
@@ -179,7 +179,7 @@ test('the canvas chart tool adds an editable chart beside existing notes', async
   await value.fill('9');
   await value.press('Enter');
   await chart.getByRole('tab', { name: 'Chart', exact: true }).click();
-  await expect(chart.getByRole('img', { name: 'Chart' })).toContainText(
+  await expect(chart.getByRole('group', { name: 'Chart' })).toContainText(
     'B2 · 9'
   );
 });
@@ -196,10 +196,12 @@ test('the in-app example keeps both sources live across modes and reopens the sa
   const orders = note.locator('affine-chart-block').nth(1);
   const salesPlot = { name: 'Sales', exact: true };
   const ordersPlot = { name: 'Orders by channel', exact: true };
-  await expect(sales.getByRole('img', salesPlot)).toContainText(
+  await expect(sales.getByRole('group', salesPlot)).toContainText(
     'February · 18'
   );
-  await expect(orders.getByRole('img', ordersPlot)).toContainText('Online · 6');
+  await expect(orders.getByRole('group', ordersPlot)).toContainText(
+    'Online · 6'
+  );
   const example = new URL(page.url()).pathname;
   expect(example).not.toBe(new URL(original).pathname);
   await sales.getByRole('tab', { name: 'Data' }).click();
@@ -209,7 +211,7 @@ test('the in-app example keeps both sources live across modes and reopens the sa
   await page.getByTestId('switch-spreadsheet-mode-button').click();
   const sheet = page.getByRole('region', { name: 'Document spreadsheet' });
   await expect(sheet.locator('[data-address="B3"]')).toHaveText('24');
-  await expect(sheet.getByRole('img', salesPlot)).toContainText(
+  await expect(sheet.getByRole('group', salesPlot)).toContainText(
     'February · 24'
   );
 
@@ -222,14 +224,16 @@ test('the in-app example keeps both sources live across modes and reopens the sa
   await paste.click();
   await dialog.getByRole('button', { name: 'Load example' }).click();
   await dialog.getByRole('button', { name: 'Import at A1' }).click();
-  await expect(sheet.getByRole('img', salesPlot)).toContainText('March · 21');
+  await expect(sheet.getByRole('group', salesPlot)).toContainText('March · 21');
 
   await page.getByTestId('switch-edgeless-mode-button').click();
   const canvas = page.locator('affine-edgeless-root');
   const card = canvas.locator('affine-edgeless-note').filter({
     has: page.locator('affine-table'),
   });
-  await expect(canvas.getByRole('img', salesPlot)).toContainText('March · 21');
+  await expect(canvas.getByRole('group', salesPlot)).toContainText(
+    'March · 21'
+  );
   await card.dblclick();
   await card.getByRole('tab', { name: 'Data' }).click();
   const boutique = card.getByRole('textbox', { name: 'Orders · 2' });
@@ -237,14 +241,18 @@ test('the in-app example keeps both sources live across modes and reopens the sa
   await boutique.press('Enter');
   await page.getByTestId('switch-page-mode-button').click();
   await expect(note.locator('affine-table-cell').nth(3)).toContainText('11');
-  await expect(orders.getByRole('img', ordersPlot)).toContainText('Store · 11');
+  await expect(orders.getByRole('group', ordersPlot)).toContainText(
+    'Store · 11'
+  );
   await page.reload();
-  await expect(sales.getByRole('img', salesPlot)).toContainText('March · 21');
+  await expect(sales.getByRole('group', salesPlot)).toContainText('March · 21');
   await page.goto(original);
   await expect(note.locator('affine-chart-block')).toHaveCount(0);
   await openExample(page);
   await expect(page).toHaveURL(url => url.pathname === example);
-  await expect(orders.getByRole('img', ordersPlot)).toContainText('Store · 11');
+  await expect(orders.getByRole('group', ordersPlot)).toContainText(
+    'Store · 11'
+  );
 });
 
 test('the document list opens an example with an editable native table and CSV imports', async ({
@@ -273,7 +281,7 @@ test('the document list opens an example with an editable native table and CSV i
     .getByText('From a table on the page to a chart', { exact: true })
     .click();
   await expect(
-    note.getByRole('img', { name: 'Orders by channel' })
+    note.getByRole('group', { name: 'Orders by channel' })
   ).toContainText('Online · 10');
 
   await page.getByTestId('switch-spreadsheet-mode-button').click();
@@ -284,7 +292,7 @@ test('the document list opens an example with an editable native table and CSV i
     .getByLabel('Data to import')
     .fill('Mois\tVentes\nJanvier\t7\nFévrier\t8\nMars\t9');
   await dialog.getByRole('button', { name: 'Import at A1' }).click();
-  await expect(sheet.getByRole('img', { name: 'Sales' })).toContainText(
+  await expect(sheet.getByRole('group', { name: 'Sales' })).toContainText(
     'Janvier · 7'
   );
   const chooser = page.waitForEvent('filechooser');
@@ -298,7 +306,7 @@ test('the document list opens an example with an editable native table and CSV i
     buffer: Buffer.from('Mois;Ventes\nJanvier;24\nFévrier;30\nMars;42'),
   });
   await page.getByTestId('switch-page-mode-button').click();
-  await expect(note.getByRole('img', { name: 'Sales' })).toContainText(
+  await expect(note.getByRole('group', { name: 'Sales' })).toContainText(
     'Mars · 42'
   );
 });
@@ -309,8 +317,8 @@ test('duplicating a document preserves both linked sources and edits only the co
   await page.goto('/');
   await openExample(page);
   const note = page.locator('affine-page-root');
-  const sales = note.getByRole('img', { name: 'Sales', exact: true });
-  const orders = note.getByRole('img', {
+  const sales = note.getByRole('group', { name: 'Sales', exact: true });
+  const orders = note.getByRole('group', {
     name: 'Orders by channel',
     exact: true,
   });
@@ -426,8 +434,8 @@ test('a document snapshot restores the sheet, both charts and their editable sou
   await page.keyboard.press('Escape');
   await openExample(page);
   const note = page.locator('affine-page-root');
-  const sales = note.getByRole('img', { name: 'Sales', exact: true });
-  const orders = note.getByRole('img', {
+  const sales = note.getByRole('group', { name: 'Sales', exact: true });
+  const orders = note.getByRole('group', {
     name: 'Orders by channel',
     exact: true,
   });
@@ -483,12 +491,12 @@ test('a linked chart and the spreadsheet stay in sync across two open tabs', asy
   const plot = { name: 'Sales', exact: true };
   const charts = 'affine-page-root affine-chart-block';
   await expect(
-    page.locator(charts).first().getByRole('img', plot)
+    page.locator(charts).first().getByRole('group', plot)
   ).toContainText('February · 18');
   const reader = await context.newPage();
   await reader.goto(page.url());
   const chart = reader.locator(charts).first();
-  const sales = chart.getByRole('img', plot);
+  const sales = chart.getByRole('group', plot);
   await expect(sales).toContainText('February · 18');
 
   await page.getByTestId('switch-spreadsheet-mode-button').click();

@@ -45,7 +45,7 @@ test('a note preserves independent data and two live spreadsheet series', async 
     ownSettings.getByRole('textbox', { name: 'Value · row 4' })
   ).toBeVisible();
   await save(ownSettings);
-  const ownPlot = page.getByRole('img', { name: 'Autonome', exact: true });
+  const ownPlot = page.getByRole('group', { name: 'Autonome', exact: true });
   const charts = page.locator('affine-page-root affine-chart-block');
   const standalone = charts.first();
   await expect(ownPlot).toContainText('Janvier · 15');
@@ -107,7 +107,7 @@ test('a note preserves independent data and two live spreadsheet series', async 
   await expect(linkedSettings.getByText(/même longueur/)).toHaveCount(0);
   await save(linkedSettings);
 
-  const linkedPlot = page.getByRole('img', {
+  const linkedPlot = page.getByRole('group', {
     name: 'Comparaison',
     exact: true,
   });

@@ -1,6 +1,6 @@
 import { I18n } from '@affine/i18n';
 
-import { chartTypePicker } from './chart-editor';
+import { chartTypePicker } from './chart-fields';
 import { chartFiltersForm } from './chart-filters-form';
 import {
   chartNumber,

@@ -14,7 +14,7 @@ test('editing a sheet cell updates the chart in the mobile note and canvas', asy
   await page.getByTestId('open-chart-example').tap();
   const sales = { name: 'Sales', exact: true };
   const note = page.locator('affine-page-root');
-  await expect(note.getByRole('img', sales)).toContainText('February · 18');
+  await expect(note.getByRole('group', sales)).toContainText('February · 18');
   await menu.tap();
   await page.getByTestId('switch-spreadsheet-mode-button').tap();
   const sheet = page.getByRole('region', { name: 'Document spreadsheet' });
@@ -27,15 +27,15 @@ test('editing a sheet cell updates the chart in the mobile note and canvas', asy
   await sheet
     .getByRole('button', { name: 'Insert into page', exact: true })
     .tap();
-  await expect(note.getByRole('img', sales)).toContainText('February · 31');
+  await expect(note.getByRole('group', sales)).toContainText('February · 31');
   await page.reload();
-  await expect(note.getByRole('img', sales)).toContainText('February · 31', {
+  await expect(note.getByRole('group', sales)).toContainText('February · 31', {
     timeout: 30000,
   });
   await menu.tap();
   await page.getByTestId('switch-edgeless-mode-button').tap();
   await expect(
-    page.locator('affine-edgeless-root').getByRole('img', sales)
+    page.locator('affine-edgeless-root').getByRole('group', sales)
   ).toContainText('February · 31');
 });
 
@@ -88,11 +88,11 @@ test('the mobile example and canvas use the selected French language', async ({
   await example.tap();
   const plot = { name: 'Ventes', exact: true };
   await expect(
-    page.locator('affine-page-root').getByRole('img', plot)
+    page.locator('affine-page-root').getByRole('group', plot)
   ).toContainText('Février · 18');
   await menu.tap();
   await page.getByTestId('switch-edgeless-mode-button').tap();
   await expect(
-    page.locator('affine-edgeless-root').getByRole('img', plot)
+    page.locator('affine-edgeless-root').getByRole('group', plot)
   ).toContainText('Février · 18');
 });

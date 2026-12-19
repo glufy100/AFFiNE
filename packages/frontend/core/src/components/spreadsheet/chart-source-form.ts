@@ -1,6 +1,6 @@
 import { I18n } from '@affine/i18n';
 
-import { chartFieldGroup } from './chart-editor';
+import { chartFieldGroup } from './chart-fields';
 import {
   chartPointLimit,
   chartRangeLength,
@@ -8,6 +8,7 @@ import {
   chartSeriesLimit,
 } from './chart-model';
 import type { OwnChartRow } from './chart-own-data';
+import { sheetButton } from './controls';
 
 export const chartSourceNames = {
   get own() {
@@ -32,15 +33,6 @@ export function sourceSelector(
   }
   control.value = mode;
   return control;
-}
-
-function button(text: string, click: () => void) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'spreadsheet-action';
-  button.textContent = text;
-  button.onclick = click;
-  return button;
 }
 
 function input(value: string, maxLength: number) {
@@ -112,11 +104,14 @@ export function ownChartForm() {
     row.insertCell().append(value);
     return label;
   }
-  const add = button(I18n['com.affine.spreadsheet.chart.add-row'](), () => {
-    if (rows.rows.length >= chartPointLimit) return;
-    insert({ x: '', y: '' }).focus();
-    updateLabels();
-  });
+  const add = sheetButton(
+    I18n['com.affine.spreadsheet.chart.add-row'](),
+    () => {
+      if (rows.rows.length >= chartPointLimit) return;
+      insert({ x: '', y: '' }).focus();
+      updateLabels();
+    }
+  );
   const node = chartFieldGroup(
     I18n['com.affine.spreadsheet.chart.own-values'](),
     scroll,
@@ -156,13 +151,16 @@ export function chartSeriesForm(
   let scatter = false;
   let entries: SeriesFields[] = [];
   const controls = document.createElement('div');
-  const add = button(I18n['com.affine.spreadsheet.chart.add-series'](), () => {
-    if (!entries.length) insert(firstSeries());
-    const added = insert({ name: '', y: '' });
-    update();
-    onChange();
-    added.name.focus();
-  });
+  const add = sheetButton(
+    I18n['com.affine.spreadsheet.chart.add-series'](),
+    () => {
+      if (!entries.length) insert(firstSeries());
+      const added = insert({ name: '', y: '' });
+      update();
+      onChange();
+      added.name.focus();
+    }
+  );
   const node = chartFieldGroup(
     I18n['com.affine.spreadsheet.chart.y-series'](),
     controls,
@@ -220,7 +218,7 @@ export function chartSeriesForm(
       field.autocapitalize = 'characters';
       field.spellcheck = false;
     }
-    const remove = button(I18n['com.affine.spreadsheet.remove'](), () => {
+    const remove = sheetButton(I18n['com.affine.spreadsheet.remove'](), () => {
       entries = entries.filter(entry => entry.group !== group);
       group.remove();
       update();

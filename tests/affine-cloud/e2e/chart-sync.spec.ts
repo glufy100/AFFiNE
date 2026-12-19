@@ -38,7 +38,7 @@ test('a linked chart follows spreadsheet edits across two signed-in browsers', a
     .click();
   const series = { name: 'Ventes', exact: true };
   await expect(
-    page.locator('affine-page-root').getByRole('img', series)
+    page.locator('affine-page-root').getByRole('group', series)
   ).toContainText('Février · 18');
 
   const peer = await browser.newContext();
@@ -48,7 +48,7 @@ test('a linked chart follows spreadsheet edits across two signed-in browsers', a
     const reader = await peer.newPage();
     await reader.goto(page.url());
     const chart = reader.locator('affine-page-root affine-chart-block');
-    const plot = chart.getByRole('img', series);
+    const plot = chart.getByRole('group', series);
     await expect(plot).toContainText('Février · 18', { timeout: 30000 });
 
     await sheetButton.click();

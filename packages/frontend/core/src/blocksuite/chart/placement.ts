@@ -201,7 +201,9 @@ export async function placeEditorChart(
       sheetIsOpen(editor) !== wasInSheet ||
       editor.selector$.value !== previousSelection ||
       (document.activeElement !== previousFocus &&
-        document.activeElement?.closest('affine-chart-block, dialog[open]')) ||
+        document.activeElement?.closest(
+          'affine-chart-block, dialog[open], [role="dialog"]'
+        )) ||
       !store.getModelById(id)
     )
       return;

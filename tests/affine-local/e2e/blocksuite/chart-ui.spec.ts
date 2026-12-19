@@ -17,7 +17,7 @@ test('a chart can be selected, deleted and restored in a note', async ({
   await expect(value).toHaveValue('2');
   await value.press('Enter');
   await block.getByRole('tab', { name: 'Chart', exact: true }).click();
-  const plot = block.locator('svg[role=img]');
+  const plot = block.locator('svg[role=group]');
   await expect(plot).toContainText('1 · 2');
   await plot.getByRole('button', { name: '1 · 2', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -260,7 +260,7 @@ test('French sheet, chart settings and formulas survive a switch to English', as
   await sheet.getByRole('button', { name: 'Insérer un graphique' }).click();
   await sheet.getByRole('button', { name: 'Insérer dans la note' }).click();
   const chart = page.locator('affine-page-root affine-chart-block').first();
-  await expect(chart.getByRole('img', { name: 'Ventes' })).toContainText(
+  await expect(chart.getByRole('group', { name: 'Ventes' })).toContainText(
     'Février · 21'
   );
   await chart.getByRole('button', { name: 'Paramètres du graphique' }).click();
@@ -274,7 +274,7 @@ test('French sheet, chart settings and formulas survive a switch to English', as
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(chart.getByRole('tab', { name: 'Data' })).toBeVisible();
-  await expect(chart.getByRole('img', { name: 'Ventes' })).toContainText(
+  await expect(chart.getByRole('group', { name: 'Ventes' })).toContainText(
     'Février · 21'
   );
   await sheetButton.click();
@@ -320,4 +320,43 @@ test('a composition stays in the cell and Tab can leave the grid in both directi
   for (let i = 0; i < columns && (await cells.count()); i++)
     await page.keyboard.press('Tab');
   await expect(cells).toHaveCount(0);
+});
+
+test('chart settings preserve drafts at narrow widths and return focus on Escape', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  await clickNewPageButton(page, 'Chart settings');
+  await page.getByTestId('header-dropDownButton').click();
+  await page.getByTestId('insert-chart').click();
+  const chart = page.locator('affine-page-root affine-chart-block');
+  const settings = chart.getByRole('button', { name: 'Chart settings' });
+  await settings.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Edit chart' });
+  await page.setViewportSize({ width: 390, height: 680 });
+  const title = dialog.getByLabel('Chart title');
+  await expect(title).toBeFocused();
+  await title.fill('Quarterly sales');
+  const value = dialog.getByLabel('Value · row 1');
+  await value.fill('42');
+  const data = dialog.getByRole('tab', { name: 'Data' });
+  await data.press('ArrowRight');
+  await expect(dialog.getByRole('tab', { name: 'Style' })).toBeFocused();
+  await expect(value).toBeHidden();
+  await page.keyboard.press('ArrowLeft');
+  await expect(value).toHaveValue('42');
+  await expect(title).toHaveValue('Quarterly sales');
+  await expect(
+    dialog.getByRole('button', { name: 'Save', exact: true })
+  ).toBeInViewport();
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
+    true
+  );
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(settings).toBeFocused();
+  await expect(
+    chart.getByRole('group', { name: 'Quarterly sales' })
+  ).toHaveCount(0);
 });

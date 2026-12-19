@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 
+import { uniReactRoot } from '@affine/component';
 import type { Store } from '@blocksuite/affine/store';
+import { cleanup, render } from '@testing-library/react';
+import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { openTableChartDialog } from './table-dialog';
@@ -11,7 +14,7 @@ vi.mock('@blocksuite/affine/blocks/database', () => ({}));
 vi.mock('@blocksuite/affine/blocks/table', () => ({}));
 vi.mock('@blocksuite/affine/store', () => ({}));
 
-afterEach(() => document.body.replaceChildren());
+afterEach(cleanup);
 
 function databaseFixture() {
   const columns = [
@@ -43,7 +46,8 @@ describe('restoring database chart settings', () => {
 
   it.each(['source', 'measure', 'filter'])(
     'requires an explicit replacement for a missing %s',
-    missing => {
+    async missing => {
+      render(createElement(uniReactRoot.Root));
       const { store } = databaseFixture();
       const initial: TableChartOptions = {
         sourceId: missing === 'source' ? 'deleted' : 'projects',
@@ -62,7 +66,11 @@ describe('restoring database chart settings', () => {
       };
       const save = vi.fn();
       openTableChartDialog(store, save, initial);
-      const form = document.querySelector<HTMLFormElement>('dialog form')!;
+      await vi.waitFor(() =>
+        expect(document.querySelector('[role=dialog] form')).toBeTruthy()
+      );
+      const form =
+        document.querySelector<HTMLFormElement>('[role=dialog] form')!;
       const select = form.querySelector<HTMLOptionElement>(
         'option[value=deleted]'
       )!.parentElement as HTMLSelectElement;

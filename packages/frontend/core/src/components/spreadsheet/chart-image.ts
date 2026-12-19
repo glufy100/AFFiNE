@@ -60,7 +60,15 @@ export function renderChart(
   svg.setAttribute('viewBox', `0 0 ${chartWidth} ${height}`);
   svg.setAttribute('width', String(chartWidth));
   svg.setAttribute('height', String(height));
-  svg.setAttribute('role', 'img');
+  // An image is a single accessible object. Interactive plots must expose
+  // their legend toggles and data points as individually operable controls.
+  const interactive = Boolean(options.onPoint || options.onLegend);
+  svg.setAttribute('role', interactive ? 'group' : 'img');
+  if (interactive)
+    svg.setAttribute(
+      'aria-roledescription',
+      I18n['com.affine.spreadsheet.chart.name']()
+    );
   svg.setAttribute(
     'aria-label',
     chart.title || I18n['com.affine.spreadsheet.chart.name']()

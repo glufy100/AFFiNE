@@ -10,7 +10,12 @@ import {
 import { css, html, LitElement, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 
-import { expandChart, interactiveChart } from './chart-interaction';
+import {
+  expandChart,
+  focusedLegend,
+  interactiveChart,
+  restoreLegendFocus,
+} from './chart-interaction';
 import type { ChartSnapshot } from './chart-model';
 
 export type ChartDataCell = {
@@ -100,7 +105,8 @@ export class NotesChartView extends LitElement {
     button:hover:not(:disabled) {
       background: var(--affine-hover-color, #eaecef);
     }
-    button:focus-visible {
+    button:focus-visible,
+    svg [role='button']:focus-visible {
       outline: 2px solid var(--affine-primary-color, #2168d4);
       outline-offset: 1px;
     }
@@ -114,12 +120,13 @@ export class NotesChartView extends LitElement {
       font-weight: 600;
     }
     .new-row {
-      background: var(--affine-primary-color, #2168d4);
-      color: #fff;
+      background: var(--affine-v2-button-primary);
+      color: var(--affine-v2-button-pureWhiteText);
     }
     .new-row:hover:not(:disabled) {
-      background: var(--affine-primary-color, #2168d4);
-      filter: brightness(0.9);
+      background: var(--affine-v2-button-primary);
+      box-shadow: inset 0 0 0 100vmax
+        var(--affine-v2-layer-background-hoverOverlay);
     }
     .settings {
       background: var(--affine-background-secondary-color, #edf2fb);
@@ -225,6 +232,18 @@ export class NotesChartView extends LitElement {
       color: var(--affine-text-secondary-color, #626a78);
     }
   `;
+
+  private legendFocus: string | null = null;
+
+  private refreshLegend() {
+    this.legendFocus = focusedLegend(this.renderRoot);
+    this.requestUpdate();
+  }
+
+  protected override updated() {
+    restoreLegendFocus(this.renderRoot, this.legendFocus);
+    this.legendFocus = null;
+  }
 
   private async insertInNote() {
     if (this.inserting || !this.chart?.insertInNote) return;
@@ -410,7 +429,7 @@ export class NotesChartView extends LitElement {
                   ? interactiveChart(
                       chart.snapshot,
                       this.hiddenGroups,
-                      () => this.requestUpdate(),
+                      () => this.refreshLegend(),
                       chart.referenceName,
                       'theme'
                     )
