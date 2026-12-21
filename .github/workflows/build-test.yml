@@ -131,6 +131,7 @@ jobs:
         run: |
           yarn affine bs-docs build
           if git status --porcelain | grep -q .; then
+            git status --short
             echo "Run 'yarn typecheck && yarn affine bs-docs build' and make sure all changes are submitted"
             exit 1
           else
@@ -952,6 +953,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     needs: build-server-native
+    env:
+      NODE_OPTIONS: --max-old-space-size=12288
     strategy:
       fail-fast: false
       matrix:
@@ -967,9 +970,11 @@ jobs:
         with:
           name: server-native.node
           path: ./packages/backend/native
-      - run: yarn workspace @affine/${{ matrix.app }} build
-        env:
-          NODE_OPTIONS: --max-old-space-size=12288
+      # The frontend workspaces rely on the CLI provided by the monorepo root.
+      - run: yarn affine @affine/${{ matrix.app }} build
+        if: matrix.app != 'server'
+      - run: yarn workspace @affine/server build
+        if: matrix.app == 'server'
 
   build-electron-renderer:
     name: Build @affine/electron renderer
