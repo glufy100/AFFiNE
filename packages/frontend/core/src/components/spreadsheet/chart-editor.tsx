@@ -118,11 +118,11 @@ function ChartEditor({
         },
         onCloseAutoFocus: event => {
           event.preventDefault();
-          if (
-            trigger instanceof HTMLElement &&
-            trigger.isConnected &&
-            !document.activeElement?.closest('[role=dialog]')
-          ) {
+          // AFFiNE keeps the closing dialog mounted during its view transition.
+          // Only a different dialog should take precedence over the trigger.
+          const activeDialog = document.activeElement?.closest('[role=dialog]');
+          if (activeDialog && activeDialog !== event.target) return;
+          if (trigger instanceof HTMLElement && trigger.isConnected) {
             trigger.focus({ preventScroll: true });
           }
         },
