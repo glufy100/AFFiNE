@@ -13,6 +13,8 @@ permissions:
 
 jobs:
   dispatch-test:
+    # Scheduled upstream jobs depend on the canary branch and upstream access.
+    if: github.event_name != 'schedule' || github.repository == 'toeverything/AFFiNE'
     runs-on: ubuntu-latest
     name: Setup Test
     steps:

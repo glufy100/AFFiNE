@@ -1,10 +1,10 @@
 name: Build & Test
 
 on:
-  # A manual run checks the whole platform matrix, even on a single-branch fork.
   workflow_dispatch:
   push:
     branches:
+      - feat/spreadsheet-charts
       - canary
       - beta
       - stable
@@ -143,6 +143,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
+      full: ${{ steps.decision.outputs.full }}
+      release: ${{ steps.decision.outputs.release }}
       desktop: ${{ steps.decision.outputs.desktop }}
       server: ${{ steps.decision.outputs.server }}
       desktop-matrix: ${{ steps.decision.outputs.desktop_matrix }}
@@ -188,6 +190,11 @@ jobs:
       - name: Decide test scope
         id: decision
         shell: bash
+        env:
+          FORK_RELEASE: >-
+            ${{ github.repository == 'glufy100/AFFiNE' &&
+                github.ref == 'refs/heads/feat/spreadsheet-charts' &&
+                (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
         run: |
           if [[ "${{ github.event_name }}" != "pull_request" ]]; then
             desktop=true
@@ -202,31 +209,38 @@ jobs:
           else
             matrix="[$linux]"
           fi
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+          full=false
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" || "$FORK_RELEASE" == "true" ]]; then
+            full=true
             matrix="$(jq -c '. + [
               {"os":"ubuntu-24.04-arm","platform":"linux","arch":"arm64","target":"aarch64-unknown-linux-gnu","test":false},
               {"os":"windows-latest","platform":"windows","arch":"arm64","target":"aarch64-pc-windows-msvc","test":false}
             ]' <<< "$matrix")"
           fi
           {
+            echo "full=$full"
+            echo "release=$FORK_RELEASE"
             echo "desktop=$desktop"
             echo "server=$server"
             echo "desktop_matrix=$matrix"
           } >> "$GITHUB_OUTPUT"
 
   mobile-native-build-filter:
+    needs: ci-scope
     name: Mobile native build filter
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
-      run-android: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.mobile-native-filter.outputs.android }}
-      run-ios: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.mobile-native-filter.outputs.ios }}
+      release: ${{ needs.ci-scope.outputs.release }}
+      android-id: ${{ needs.ci-scope.outputs.release == 'true' && 'app.affine.pro.charts' || 'app.affine.pro' }}
+      run-android: ${{ needs.ci-scope.outputs.full == 'true' && 'true' || steps.mobile-native-filter.outputs.android }}
+      run-ios: ${{ needs.ci-scope.outputs.full == 'true' && 'true' || steps.mobile-native-filter.outputs.ios }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: dorny/paths-filter@v3
         id: mobile-native-filter
-        if: ${{ github.event_name != 'workflow_dispatch' }}
+        if: needs.ci-scope.outputs.full != 'true'
         with:
           filters: |
             android:
@@ -254,6 +268,7 @@ jobs:
     needs:
       - mobile-native-build-filter
     env:
+      AFFINE_ANDROID_APP_ID: ${{ needs.mobile-native-build-filter.outputs.android-id }}
       AFFINE_ANDROID_CARGO_PROFILE: debug
     steps:
       - uses: actions/checkout@v7
@@ -296,7 +311,7 @@ jobs:
                 "client_info": {
                   "mobilesdk_app_id": "1:1:android:0000000000000000",
                   "android_client_info": {
-                    "package_name": "app.affine.pro"
+                    "package_name": "${{ env.AFFINE_ANDROID_APP_ID }}"
                   }
                 },
                 "oauth_client": [],
@@ -323,6 +338,22 @@ jobs:
         working-directory: packages/frontend/apps/android/App
         run: ./gradlew :app:assembleCanaryDebug --no-daemon --stacktrace
 
+      - name: Collect Android test APK
+        if: needs.mobile-native-build-filter.outputs.release == 'true'
+        run: |
+          mkdir -p installers
+          cp packages/frontend/apps/android/App/app/build/outputs/apk/canary/debug/*.apk installers/AFFiNE-Android-arm64-debug.apk
+          unzip -tq installers/AFFiNE-Android-arm64-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: needs.mobile-native-build-filter.outputs.release == 'true'
+        with:
+          name: installer-android
+          path: installers/*.apk
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+
   test-android-app:
     name: Test Android app
     if: ${{ needs.mobile-native-build-filter.outputs.run-android == 'true' }}
@@ -332,6 +363,7 @@ jobs:
       - mobile-native-build-filter
     env:
       AFFINE_ANDROID_NATIVE_TARGET: x86_64
+      AFFINE_ANDROID_APP_ID: ${{ needs.mobile-native-build-filter.outputs.android-id }}
       AFFINE_ANDROID_CARGO_PROFILE: debug
     steps:
       - uses: actions/checkout@v7
@@ -374,7 +406,7 @@ jobs:
                 "client_info": {
                   "mobilesdk_app_id": "1:1:android:0000000000000000",
                   "android_client_info": {
-                    "package_name": "app.affine.pro"
+                    "package_name": "${{ env.AFFINE_ANDROID_APP_ID }}"
                   }
                 },
                 "oauth_client": [],
@@ -488,18 +520,35 @@ jobs:
             test
           kill -0 "${launch##*: }"
 
+      - name: Archive the tested simulator app
+        if: needs.mobile-native-build-filter.outputs.release == 'true'
+        run: |
+          ditto -c -k --keepParent \
+            "$RUNNER_TEMP/ios-build/Build/Products/Debug-iphonesimulator/AFFiNE.app" \
+            AFFiNE-iOS-simulator-arm64.zip
+      - uses: actions/upload-artifact@v4
+        if: needs.mobile-native-build-filter.outputs.release == 'true'
+        with:
+          name: installer-ios-simulator
+          path: AFFiNE-iOS-simulator-arm64.zip
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+
   rust-test-filter:
+    needs: ci-scope
     name: Rust test filter
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
-      run-rust: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.rust-filter.outputs.rust }}
+      run-rust: ${{ needs.ci-scope.outputs.full == 'true' && 'true' || steps.rust-filter.outputs.rust }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: dorny/paths-filter@v3
         id: rust-filter
-        if: ${{ github.event_name != 'workflow_dispatch' }}
+        if: needs.ci-scope.outputs.full != 'true'
         with:
           filters: |
             rust:
@@ -757,11 +806,12 @@ jobs:
           fail_ci_if_error: false
 
   build-native-linux:
+    needs: ci-scope
     name: Build AFFiNE native (${{ matrix.target }})
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["x86_64-unknown-linux-gnu","aarch64-unknown-linux-gnu"]' || '["x86_64-unknown-linux-gnu"]') }}
+        target: ${{ fromJSON(needs.ci-scope.outputs.full == 'true' && '["x86_64-unknown-linux-gnu","aarch64-unknown-linux-gnu"]' || '["x86_64-unknown-linux-gnu"]') }}
     runs-on: ${{ matrix.target == 'aarch64-unknown-linux-gnu' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:
@@ -925,9 +975,10 @@ jobs:
           path: ./packages/backend/native/server-native.node
           if-no-files-found: error
 
-  # Exercise the other self-host targets without publishing a container or a release.
+  # Package native bindings for every architecture in the self-hosted build.
   build-server-arm:
-    if: github.event_name == 'workflow_dispatch'
+    needs: ci-scope
+    if: needs.ci-scope.outputs.full == 'true'
     name: Build server native (${{ matrix.target }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -945,14 +996,26 @@ jobs:
         with:
           target: ${{ matrix.target }}
           package: '@affine/server-native'
-      - run: test -s packages/backend/native/server-native.node
+      - name: Name the native module for the server bundle
+        working-directory: packages/backend/native
+        env:
+          ARCH: ${{ matrix.target == 'aarch64-unknown-linux-gnu' && 'arm64' || 'armv7' }}
+        run: |
+          test -s server-native.node
+          mv server-native.node "server-native.$ARCH.node"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-binding-${{ matrix.target }}
+          path: packages/backend/native/server-native.*.node
+          if-no-files-found: error
+          overwrite: true
 
   build-bundles:
-    if: github.event_name == 'workflow_dispatch'
+    if: needs.ci-scope.outputs.full == 'true'
     name: Build @affine/${{ matrix.app }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    needs: build-server-native
+    needs: [ci-scope, build-server-native, build-server-arm]
     env:
       NODE_OPTIONS: --max-old-space-size=12288
     strategy:
@@ -970,14 +1033,44 @@ jobs:
         with:
           name: server-native.node
           path: ./packages/backend/native
+      - uses: actions/download-artifact@v4
+        if: matrix.app == 'server'
+        with:
+          pattern: server-binding-*
+          merge-multiple: true
+          path: ./packages/backend/native
       # The frontend workspaces rely on the CLI provided by the monorepo root.
       - run: yarn affine @affine/${{ matrix.app }} build
         if: matrix.app != 'server'
-      - run: yarn workspace @affine/server build
+      - name: Build server with all three native modules
         if: matrix.app == 'server'
+        run: |
+          mv packages/backend/native/server-native.node packages/backend/native/server-native.x64.node
+          yarn workspace @affine/server build
+          for arch in x64 arm64 armv7; do
+            test -s "packages/backend/server/dist/server-native.$arch.node"
+          done
+      - uses: actions/upload-artifact@v4
+        if: needs.ci-scope.outputs.release == 'true'
+        with:
+          name: selfhost-${{ matrix.app }}
+          path: ${{ matrix.app == 'server' && 'packages/backend/server/dist' || matrix.app == 'admin' && 'packages/frontend/admin/dist' || format('packages/frontend/apps/{0}/dist', matrix.app) }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  package-server:
+    needs: [ci-scope, build-bundles]
+    if: needs.ci-scope.outputs.release == 'true'
+    uses: ./.github/workflows/package-server.yml
+    permissions:
+      contents: read
 
   build-electron-renderer:
+    needs: ci-scope
     name: Build @affine/electron renderer
+    env:
+      BUILD_TYPE: ${{ needs.ci-scope.outputs.release == 'true' && 'internal' || 'canary' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -1467,6 +1560,7 @@ jobs:
           --ignored --test-threads=1
 
   copilot-test-filter:
+    needs: ci-scope
     name: Copilot test filter
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -1478,7 +1572,7 @@ jobs:
 
       - uses: dorny/paths-filter@v3
         id: copilot-filter
-        if: ${{ github.event_name != 'workflow_dispatch' }}
+        if: needs.ci-scope.outputs.full != 'true'
         with:
           filters: |
             api:
@@ -1738,6 +1832,10 @@ jobs:
     if: ${{ !cancelled() && !failure() }}
     runs-on: ${{ matrix.spec.os }}
     timeout-minutes: 60
+    env:
+      # Internal builds use a separate profile and never install upstream updates.
+      BUILD_TYPE: ${{ needs.ci-scope.outputs.release == 'true' && 'internal' || 'canary' }}
+      AFFINE_UNSIGNED_PACKAGE: ${{ needs.ci-scope.outputs.release == 'true' && '1' || '' }}
     needs:
       - ci-scope
       - build-electron-renderer
@@ -1799,8 +1897,23 @@ jobs:
         if: ${{ matrix.spec.test && matrix.spec.os != 'ubuntu-24.04' }}
         run: yarn affine @affine-test/affine-desktop e2e
 
+      - name: Keep Electron runtime dependencies inside the packaged app
+        if: needs.ci-scope.outputs.release == 'true'
+        shell: bash
+        run: |
+          # Match the release layout after the monorepo desktop tests finish.
+          yarn config set nmHoistingLimits workspaces
+          yarn workspaces focus @affine/electron @affine/monorepo @affine/nbstore @toeverything/infra
+          node -e '
+            const fs = require("node:fs");
+            const file = "packages/frontend/apps/electron/package.json";
+            const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
+            pkg.version = pkg.version.split("-")[0] + "-charts." + process.env.GITHUB_RUN_NUMBER;
+            fs.writeFileSync(file, JSON.stringify(pkg, null, 2));
+          '
+
       - name: Make bundle (macOS)
-        if: ${{ matrix.spec.target == 'aarch64-apple-darwin' || (github.event_name == 'workflow_dispatch' && matrix.spec.platform == 'macos') }}
+        if: ${{ matrix.spec.target == 'aarch64-apple-darwin' || (needs.ci-scope.outputs.full == 'true' && matrix.spec.platform == 'macos') }}
         env:
           SKIP_BUNDLE: true
           SKIP_WEB_BUILD: true
@@ -1841,6 +1954,20 @@ jobs:
           SKIP_WEB_BUILD: 1
           HOIST_NODE_MODULES: 1
 
+      - name: Prepare desktop installer
+        if: needs.ci-scope.outputs.release == 'true'
+        shell: bash
+        run: bash .github/scripts/package-desktop.sh "${{ matrix.spec.platform }}" "${{ matrix.spec.arch }}"
+      - uses: actions/upload-artifact@v4
+        if: needs.ci-scope.outputs.release == 'true'
+        with:
+          name: installer-${{ matrix.spec.platform }}-${{ matrix.spec.arch }}
+          path: installers/
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+
       - name: Output check
         if: ${{ matrix.spec.os == 'macos-latest' && matrix.spec.arch == 'arm64' }}
         run: |
@@ -1878,6 +2005,7 @@ jobs:
       - build-server-native
       - build-server-arm
       - build-bundles
+      - package-server
       - build-electron-renderer
       - native-unit-test
       - server-test
@@ -1900,3 +2028,10 @@ jobs:
       - run: exit 1
         # Thank you, next https://github.com/vercel/next.js/blob/canary/.github/workflows/build_and_test.yml#L379
         if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+
+      - name: Require all platform jobs before publishing
+        if: needs.ci-scope.outputs.release == 'true'
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -e 'del(."copilot-api-test", ."copilot-e2e-test") | all(.[]; .result == "success")' <<< "$RESULTS"
