@@ -29,7 +29,10 @@ export const insertTableBlockCommand: Command<
 
   let targetModel = selected;
   let parent = std.store.getParent(targetModel);
-  while (parent && parent.flavour !== 'affine:note') {
+  while (
+    parent &&
+    !std.store.schema.isValid(TableModelFlavour, parent.flavour)
+  ) {
     targetModel = parent;
     parent = std.store.getParent(targetModel);
   }

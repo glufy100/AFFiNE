@@ -38,8 +38,10 @@ export function forwardDelete(std: BlockStdScope) {
   if (!parent) return;
 
   const nextSibling = store.getNext(model);
+  if (!nextSibling && parent.flavour === 'affine:column') return true;
 
   if (
+    nextSibling?.flavour === 'affine:columns' ||
     matchModels(nextSibling, [
       AttachmentBlockModel,
       BookmarkBlockModel,

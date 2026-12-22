@@ -52,6 +52,11 @@ export const ParagraphKeymapExtension = KeymapExtension(
 
         // When deleting at line start of a paragraph block,
         // firstly switch it to normal text, then delete this empty block.
+        if (model.props.foldable) {
+          store.captureSync();
+          store.updateBlock(model, { foldable: false, collapsed: false });
+          return true;
+        }
         if (model.props.type !== 'text') {
           // Try to switch to normal text
           store.captureSync();
@@ -149,6 +154,18 @@ export const ParagraphKeymapExtension = KeymapExtension(
 
         raw.preventDefault();
 
+        if (model.props.foldable && model.props.type === 'text' && isEnd) {
+          store.captureSync();
+          if (model.props.collapsed)
+            store.updateBlock(model, { collapsed: false });
+          const first = model.children[0];
+          const target =
+            first instanceof ParagraphBlockModel && first.isEmpty()
+              ? first.id
+              : store.addBlock('affine:paragraph', {}, model, 0);
+          focusTextModel(std, target);
+          return true;
+        }
         if (model.props.type.startsWith('h') && model.props.collapsed) {
           const parent = store.getParent(model);
           if (!parent) return true;

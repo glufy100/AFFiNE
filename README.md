@@ -1,3 +1,7 @@
+> **Community edition · Editor V1**
+>
+> [Editor guide](docs/editor-v1.md) · [Spreadsheets and charts only](https://github.com/glufy100/AFFiNE/tree/feat/spreadsheet-charts) · [Combined edition](https://github.com/glufy100/AFFiNE/tree/feat/spreadsheet-editor-v1) · [Community downloads](https://github.com/glufy100/AFFiNE/releases)
+
 <div align="center">
 
 <h1 style="border-bottom: none">
