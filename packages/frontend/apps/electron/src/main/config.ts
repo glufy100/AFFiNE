@@ -16,7 +16,10 @@ export const envBuildType = (process.env.BUILD_TYPE || REPLACE_ME_BUILD_ENV)
   .trim()
   .toLowerCase();
 
-export const overrideSession = process.env.BUILD_TYPE === 'internal';
+// Playwright assigns a unique product name per test. Keep its temporary
+// profile instead of sharing the installed internal app's data directory.
+export const overrideSession =
+  process.env.BUILD_TYPE === 'internal' && !process.env.AFFINE_E2E;
 
 export const buildType = ReleaseTypeSchema.parse(envBuildType);
 

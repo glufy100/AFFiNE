@@ -252,12 +252,15 @@ const makers = [
         productName,
         icon: iconX512PngPath,
         mimeType: linuxMimeTypes,
-        scripts: {
-          // maker-deb does not have a way to include arbitrary files in package root
-          // instead, put files in extraResource, and then install with a script
-          postinst: './resources/deb/postinst',
-          prerm: './resources/deb/prerm',
-        },
+        // The upstream hooks own a shared AppStream file. Installing the
+        // internal build alongside another channel must leave that file alone.
+        scripts:
+          buildType === 'internal'
+            ? undefined
+            : {
+                postinst: './resources/deb/postinst',
+                prerm: './resources/deb/prerm',
+              },
       },
     },
   },

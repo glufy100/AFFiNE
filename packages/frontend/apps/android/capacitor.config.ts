@@ -15,7 +15,7 @@ interface AppConfig {
 }
 
 const config: CapacitorConfig & AppConfig = {
-  appId: 'app.affine.pro',
+  appId: process.env.AFFINE_ANDROID_APP_ID || 'app.affine.pro',
   appName: 'AFFiNE',
   webDir: 'dist',
   affineVersion: packageJson.version,

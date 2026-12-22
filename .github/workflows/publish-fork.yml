@@ -1,0 +1,48 @@
+name: Publish AFFiNE Charts
+on:
+  workflow_run:
+    workflows: ['Build & Test']
+    branches: [feat/spreadsheet-charts]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: publish-affine-charts
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Only the current commit of the fork's own branch may produce a release.
+    # In particular, never consume a pull request's artifacts with a write token.
+    if: >-
+      github.repository == 'glufy100/AFFiNE' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/build-test.yml' &&
+      github.event.workflow_run.head_sha == github.sha &&
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            .docker/selfhost
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          pattern: installer-*
+          path: ${{ runner.temp }}/installers
+      - name: Verify and publish the complete set of installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ github.event.workflow_run.id }}
+        run: bash .github/scripts/publish-fork.sh

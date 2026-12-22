@@ -1,0 +1,83 @@
+name: Package self-hosted AFFiNE
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Docker archive (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, platform: linux/amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, platform: linux/arm64, runner: ubuntu-24.04-arm }
+          - { arch: armv7, platform: linux/arm/v7, runner: ubuntu-24.04 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: selfhost-*
+          path: ${{ runner.temp }}/bundles
+      - name: Assemble the server and its three web clients
+        run: |
+          cd packages
+          mv "$RUNNER_TEMP/bundles/selfhost-server" backend/server/dist
+          mv "$RUNNER_TEMP/bundles/selfhost-web" frontend/apps/web/dist
+          mv "$RUNNER_TEMP/bundles/selfhost-admin" frontend/admin/dist
+          mv "$RUNNER_TEMP/bundles/selfhost-mobile" frontend/apps/mobile/dist
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Prepare production dependencies
+        run: |
+          corepack enable
+          yarn config set --json supportedArchitectures.cpu '["x64", "arm64", "arm"]'
+          yarn config set --json supportedArchitectures.libc '["glibc"]'
+          yarn workspaces focus @affine/server --production
+          yarn workspace @affine/server prisma generate
+          mv node_modules packages/backend/server/
+      - uses: docker/setup-qemu-action@v3
+        if: matrix.arch == 'armv7'
+        with:
+          platforms: arm
+      - uses: docker/setup-buildx-action@v3
+      - name: Build a local image without publishing to a registry
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: .github/deployment/node/Dockerfile
+          platforms: ${{ matrix.platform }}
+          tags: affine-charts:${{ github.sha }}
+          load: true
+          push: false
+      - name: Check the runtime and export the image
+        env:
+          ARCH: ${{ matrix.arch }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          image="affine-charts:$GITHUB_SHA"
+          docker run --rm --platform "$PLATFORM" "$image" node -e '
+            const fs = require("node:fs");
+            for (const file of ["dist/main.js", "static/index.html", "static/mobile/index.html", "static/admin/index.html"]) {
+              if (!fs.statSync(file).size) throw new Error(file);
+            }
+            const arch = process.arch === "arm" ? "armv7" : process.arch;
+            require("./dist/server-native." + arch + ".node");
+          '
+          docker save "$image" | gzip -1 > "AFFiNE-Server-$ARCH.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-server-${{ matrix.arch }}
+          path: AFFiNE-Server-*.tar.gz
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
