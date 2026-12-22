@@ -205,7 +205,7 @@ jobs:
           fi
           linux='{"os":"ubuntu-24.04","platform":"linux","arch":"x64","target":"x86_64-unknown-linux-gnu","test":true}'
           if [[ "$desktop" == "true" ]]; then
-            matrix='[{"os":"macos-26-intel","platform":"macos","arch":"x64","target":"x86_64-apple-darwin","test":false},{"os":"macos-latest","platform":"macos","arch":"arm64","target":"aarch64-apple-darwin","test":true},'"$linux"',{"os":"windows-latest","platform":"windows","arch":"x64","target":"x86_64-pc-windows-msvc","test":true}]'
+            matrix='[{"os":"macos-26-intel","platform":"macos","arch":"x64","target":"x86_64-apple-darwin","test":false},{"os":"macos-26","platform":"macos","arch":"arm64","target":"aarch64-apple-darwin","test":true},'"$linux"',{"os":"windows-latest","platform":"windows","arch":"x64","target":"x86_64-pc-windows-msvc","test":true}]'
           else
             matrix="[$linux]"
           fi
@@ -861,7 +861,7 @@ jobs:
       matrix:
         spec:
           - { os: macos-26-intel, target: x86_64-apple-darwin }
-          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-26, target: aarch64-apple-darwin }
 
     steps:
       - uses: actions/checkout@v7
@@ -1903,6 +1903,11 @@ jobs:
         if: needs.ci-scope.outputs.release == 'true'
         shell: bash
         run: |
+          # Yarn can't clone the symlinks in Electron.app when changing the
+          # hoisting layout. Forge downloads its own target-specific runtime.
+          if [[ "$RUNNER_OS" == macOS && -d node_modules/electron/dist ]]; then
+            mv node_modules/electron/dist "$RUNNER_TEMP/electron-test-runtime"
+          fi
           # Match the release layout after the monorepo desktop tests finish.
           yarn config set nmHoistingLimits workspaces
           yarn workspaces focus @affine/electron @affine/monorepo @affine/nbstore @toeverything/infra
@@ -1971,7 +1976,7 @@ jobs:
           retention-days: 7
 
       - name: Output check
-        if: ${{ matrix.spec.os == 'macos-latest' && matrix.spec.arch == 'arm64' }}
+        if: matrix.spec.target == 'aarch64-apple-darwin'
         run: |
           yarn affine @affine/electron node ./scripts/macos-arm64-output-check.ts
 
