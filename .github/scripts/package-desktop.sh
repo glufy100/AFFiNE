@@ -14,7 +14,7 @@ case "$platform" in
     test -s "$app/Contents/Resources/app.asar"
     cpu=arm64
     if [[ "$arch" == x64 ]]; then cpu=x86_64; fi
-    lipo -verify_arch "$cpu" "$app/Contents/MacOS/$product"
+    lipo "$app/Contents/MacOS/$product" -verify_arch "$cpu"
 
     # Ad hoc signing keeps the bundle consistent on Apple Silicon. It does
     # not provide a Developer ID or Apple notarization.
