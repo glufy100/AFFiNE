@@ -4,7 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feat/spreadsheet-charts
+      - feat/editor-v1
+      - feat/spreadsheet-editor-v1
       - canary
       - beta
       - stable
@@ -193,7 +194,8 @@ jobs:
         env:
           FORK_RELEASE: >-
             ${{ github.repository == 'glufy100/AFFiNE' &&
-                github.ref == 'refs/heads/feat/spreadsheet-charts' &&
+                (github.ref == 'refs/heads/feat/editor-v1' ||
+                 github.ref == 'refs/heads/feat/spreadsheet-editor-v1') &&
                 (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
         run: |
           if [[ "${{ github.event_name }}" != "pull_request" ]]; then
@@ -232,7 +234,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       release: ${{ needs.ci-scope.outputs.release }}
-      android-id: ${{ needs.ci-scope.outputs.release == 'true' && 'app.affine.pro.charts' || 'app.affine.pro' }}
+      android-id: ${{ needs.ci-scope.outputs.release == 'true' && (github.ref_name == 'feat/editor-v1' && 'app.affine.pro.editorv1' || 'app.affine.pro.combinedv1') || 'app.affine.pro' }}
       run-android: ${{ needs.ci-scope.outputs.full == 'true' && 'true' || steps.mobile-native-filter.outputs.android }}
       run-ios: ${{ needs.ci-scope.outputs.full == 'true' && 'true' || steps.mobile-native-filter.outputs.ios }}
     steps:
@@ -1915,7 +1917,8 @@ jobs:
             const fs = require("node:fs");
             const file = "packages/frontend/apps/electron/package.json";
             const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
-            pkg.version = pkg.version.split("-")[0] + "-charts." + process.env.GITHUB_RUN_NUMBER;
+            const edition = process.env.GITHUB_REF_NAME === "feat/editor-v1" ? "editor" : "combined";
+            pkg.version = pkg.version.split("-")[0] + "-" + edition + "." + process.env.GITHUB_RUN_NUMBER;
             fs.writeFileSync(file, JSON.stringify(pkg, null, 2));
           '
 
@@ -2042,3 +2045,14 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           jq -e 'del(."copilot-api-test", ."copilot-e2e-test") | all(.[]; .result == "success")' <<< "$RESULTS"
+
+  publish-editor:
+    needs: [ci-scope, test-done]
+    if: >-
+      always() && !cancelled() &&
+      needs.ci-scope.outputs.release == 'true' &&
+      needs.test-done.result == 'success'
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/publish-fork.yml

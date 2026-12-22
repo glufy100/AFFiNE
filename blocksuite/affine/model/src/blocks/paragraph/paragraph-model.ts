@@ -23,6 +23,7 @@ export type ParagraphProps = {
   textAlign?: TextAlign;
   text: Text;
   collapsed: boolean;
+  foldable?: boolean;
   comments?: Record<string, boolean>;
 } & BlockMeta;
 
@@ -33,6 +34,7 @@ export const ParagraphBlockSchema = defineBlockSchema({
     text: internal.Text(),
     textAlign: undefined,
     collapsed: false,
+    foldable: undefined,
     comments: undefined,
     'meta:createdAt': undefined,
     'meta:createdBy': undefined,
@@ -44,6 +46,7 @@ export const ParagraphBlockSchema = defineBlockSchema({
     role: 'content',
     parent: [
       'affine:note',
+      'affine:column',
       'affine:database',
       'affine:paragraph',
       'affine:list',

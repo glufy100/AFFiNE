@@ -10,6 +10,8 @@ jobs:
     name: Docker archive (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    env:
+      SERVER_IMAGE: affine-${{ github.ref_name == 'feat/editor-v1' && 'editor-v1' || 'spreadsheet-editor-v1' }}:${{ github.sha }}
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +57,7 @@ jobs:
           context: .
           file: .github/deployment/node/Dockerfile
           platforms: ${{ matrix.platform }}
-          tags: affine-charts:${{ github.sha }}
+          tags: ${{ env.SERVER_IMAGE }}
           load: true
           push: false
       - name: Check the runtime and export the image
@@ -63,8 +65,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
           PLATFORM: ${{ matrix.platform }}
         run: |
-          image="affine-charts:$GITHUB_SHA"
-          docker run --rm --platform "$PLATFORM" "$image" node -e '
+          docker run --rm --platform "$PLATFORM" "$SERVER_IMAGE" node -e '
             const fs = require("node:fs");
             for (const file of ["dist/main.js", "static/index.html", "static/mobile/index.html", "static/admin/index.html"]) {
               if (!fs.statSync(file).size) throw new Error(file);
@@ -72,7 +73,7 @@ jobs:
             const arch = process.arch === "arm" ? "armv7" : process.arch;
             require("./dist/server-native." + arch + ".node");
           '
-          docker save "$image" | gzip -1 > "AFFiNE-Server-$ARCH.tar.gz"
+          docker save "$SERVER_IMAGE" | gzip -1 > "AFFiNE-Server-$ARCH.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
           name: installer-server-${{ matrix.arch }}

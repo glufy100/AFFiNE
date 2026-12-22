@@ -1,3 +1,4 @@
+import { ColumnBlockComponent, ColumnsBlockComponent } from './columns';
 import { EdgelessNoteBackground } from './components/edgeless-note-background';
 import { EdgelessNoteBorderDropdownMenu } from './components/edgeless-note-border-dropdown-menu';
 import { EdgelessNoteDisplayModeDropdownMenu } from './components/edgeless-note-display-mode-dropdown-menu';
@@ -11,6 +12,8 @@ import {
   EdgelessNoteBlockComponent,
 } from './note-edgeless-block';
 export function effects() {
+  customElements.define('affine-columns', ColumnsBlockComponent);
+  customElements.define('affine-column', ColumnBlockComponent);
   customElements.define('affine-note', NoteBlockComponent);
   customElements.define(AFFINE_EDGELESS_NOTE, EdgelessNoteBlockComponent);
   customElements.define('edgeless-note-mask', EdgelessNoteMask);
