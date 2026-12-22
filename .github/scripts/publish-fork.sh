@@ -4,7 +4,12 @@ set -euo pipefail
 repo="${GITHUB_REPOSITORY:?}"
 source_sha="${GITHUB_SHA:?}"
 short="${source_sha:0:12}"
-tag="charts-$short"
+case "${GITHUB_REF_NAME:?}" in
+  feat/editor-v1) edition=editor-v1; name="Editor V1" ;;
+  feat/spreadsheet-editor-v1) edition=spreadsheet-editor-v1; name="Spreadsheet + Editor V1" ;;
+  *) echo "::error::Unsupported release branch"; exit 1 ;;
+esac
+tag="$edition-$short"
 files="${RUNNER_TEMP:?}/installers"
 assets="$RUNNER_TEMP/release"
 mkdir "$assets"
@@ -34,12 +39,12 @@ done
 
 # Use the same image for migrations and the app. A new Compose project
 # avoids collisions with an existing checkout of the upstream stack.
-sed -e "s|ghcr.io/toeverything/affine:stable|affine-charts:$source_sha|g" \
-    -e 's/^name: affine$/name: affine-charts/' \
+sed -e "s|ghcr.io/toeverything/affine:stable|affine-$edition:$source_sha|g" \
+    -e "s/^name: affine$/name: affine-$edition/" \
     -e '/^    container_name: /d' \
     -e 's/3010:3010/127.0.0.1:3010:3010/' \
     .docker/selfhost/compose.yml > "$assets/compose.yml"
-test "$(grep -c "image: affine-charts:$source_sha" "$assets/compose.yml")" -eq 2
+test "$(grep -c "image: affine-$edition:$source_sha" "$assets/compose.yml")" -eq 2
 (cd "$assets" && sha256sum AFFiNE-* compose.yml > SHA256SUMS)
 
 api="repos/$repo"
@@ -47,7 +52,7 @@ url="https://github.com/$repo"
 download="$url/releases/download/$tag"
 notes="$RUNNER_TEMP/release.md"
 cat > "$notes" <<EOF
-Community build of AFFiNE with spreadsheets and charts. [Source]($url/commit/$source_sha) · [Build and tests]($url/actions/runs/$BUILD_RUN) · [SHA-256 checksums]($download/SHA256SUMS)
+Community build of AFFiNE $name. [Editor guide]($url/blob/$source_sha/docs/editor-v1.md) · [Source]($url/commit/$source_sha) · [Build and tests]($url/actions/runs/$BUILD_RUN) · [SHA-256 checksums]($download/SHA256SUMS)
 
 | System | Download | Installation |
 | --- | --- | --- |
@@ -75,7 +80,7 @@ EOF
 # Use one release per commit. Resume our own incomplete draft after an
 # upload failure, but never replace a file in a published release.
 current_head() {
-  gh api "$api/git/ref/heads/feat/spreadsheet-charts" --jq .object.sha
+  gh api "$api/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha
 }
 head_sha="$(current_head)"
 if [[ "$head_sha" != "$source_sha" ]]; then
@@ -95,7 +100,7 @@ else
   test "$refs" = 0
   id="$(gh api "$api/releases" --method POST -f tag_name="$tag" \
     -f target_commitish="$source_sha" -F draft=true \
-    -f name="AFFiNE Charts · $short" -F body=@"$notes" --jq .id)"
+    -f name="AFFiNE $name · $short" -F body=@"$notes" --jq .id)"
 fi
 
 # Upload to the draft only. Check GitHub's SHA-256 for every asset before
@@ -110,5 +115,5 @@ jq -r '.assets[] | (.digest | sub("^sha256:"; "")) + "  " + .name' "$RUNNER_TEMP
   | LC_ALL=C sort > "$RUNNER_TEMP/remote.txt"
 diff -u "$RUNNER_TEMP/local.txt" "$RUNNER_TEMP/remote.txt"
 test "$(current_head)" = "$source_sha"
-gh api "$api/releases/$id" --method PATCH -F draft=false -f make_latest=true --jq .html_url \
+gh api "$api/releases/$id" --method PATCH -F draft=false -f make_latest=false --jq .html_url \
   | tee -a "$GITHUB_STEP_SUMMARY"

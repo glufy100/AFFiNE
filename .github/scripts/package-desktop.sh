@@ -24,7 +24,7 @@ case "$platform" in
     ditto "$app" "$stage/$product.app"
     ln -s /Applications "$stage/Applications"
     image="installers/AFFiNE-macOS-$arch.dmg"
-    hdiutil create -volname "AFFiNE Charts" -srcfolder "$stage" -format UDZO "$image"
+    hdiutil create -volname "AFFiNE ${GITHUB_REF_NAME#feat/}" -srcfolder "$stage" -format UDZO "$image"
     hdiutil verify "$image"
     ;;
   windows)
