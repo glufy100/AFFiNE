@@ -14,8 +14,8 @@ jobs:
     # In particular, never consume a pull request's artifacts with a write token.
     if: >-
       github.repository == 'glufy100/AFFiNE' &&
-      (github.ref == 'refs/heads/feat/editor-v3' ||
-       github.ref == 'refs/heads/feat/spreadsheet-editor-v3') &&
+      (github.ref == 'refs/heads/feat/editor-v4' ||
+       github.ref == 'refs/heads/feat/spreadsheet-editor-v4') &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 30
