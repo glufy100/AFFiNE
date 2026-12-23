@@ -1,0 +1,136 @@
+import { DocsService } from '@affine/core/modules/doc';
+import { EditorService } from '@affine/core/modules/editor';
+import { GuardService } from '@affine/core/modules/permissions';
+import {
+  type ViewExtensionContext,
+  ViewExtensionProvider,
+} from '@blocksuite/affine/ext-loader';
+import { BlockViewExtension, FlavourExtension } from '@blocksuite/affine/std';
+import {
+  SlashMenuConfigExtension,
+  type SlashMenuContext,
+} from '@blocksuite/affine/widgets/slash-menu';
+import {
+  DatabaseListViewIcon,
+  DatabaseTableViewIcon,
+  GridIcon,
+  LinkBlockIcon,
+} from '@blocksuite/icons/lit';
+import { FrameworkProvider } from '@toeverything/infra';
+import { literal } from 'lit/static-html.js';
+import { z } from 'zod';
+
+import { linkedConfig, LinkedDataBlock } from './block';
+import { label } from './labels';
+import { type Layout, linkedDataFlavour } from './model';
+
+function insert({ std, model }: SlashMenuContext, layout: Layout | 'sync') {
+  const { store } = std;
+  const parent = model.parent;
+  if (
+    store.readonly ||
+    !parent ||
+    !store.schema.isValid(linkedDataFlavour, parent.flavour)
+  )
+    return;
+  const index = parent.children.indexOf(model);
+  if (index < 0) return;
+  store.captureSync();
+  store.transact(() => {
+    const sync = layout === 'sync';
+    store.addBlock(
+      linkedDataFlavour,
+      { kind: sync ? 'sync' : 'database', layout: sync ? 'table' : layout },
+      parent,
+      index + 1
+    );
+    // Keep an editable line after the embed and never discard typed content.
+    if (index === parent.children.length - 1)
+      store.addBlock('affine:paragraph', {}, parent);
+    if (
+      model.flavour === 'affine:paragraph' &&
+      !model.text?.length &&
+      !model.children.length
+    )
+      store.deleteBlock(model);
+  });
+  store.captureSync();
+}
+
+const slash = SlashMenuConfigExtension('affine-linked-data', {
+  items: ({ std, model }) => {
+    if (
+      std.store.readonly ||
+      !model.parent ||
+      !std.store.schema.isValid(linkedDataFlavour, model.parent.flavour)
+    )
+      return [];
+    return [
+      {
+        name: label('linked'),
+        icon: DatabaseTableViewIcon(),
+        group: '7_Database@3',
+        description: label('linkDescription'),
+        searchAlias: ['linkeddb', 'linked database', 'base liée', 'base liee'],
+        action: ctx => insert(ctx, 'table'),
+      },
+      {
+        name: label('listView'),
+        icon: DatabaseListViewIcon(),
+        group: '7_Database@4',
+        description: label('linkDescription'),
+        searchAlias: ['listview', 'vue liste', 'liste'],
+        action: ctx => insert(ctx, 'list'),
+      },
+      {
+        name: label('galleryView'),
+        icon: GridIcon(),
+        group: '7_Database@5',
+        description: label('linkDescription'),
+        searchAlias: ['gallery', 'galerie'],
+        action: ctx => insert(ctx, 'gallery'),
+      },
+      {
+        name: label('synced'),
+        icon: LinkBlockIcon(),
+        group: '3_Layout@2',
+        description: label('syncDescription'),
+        searchAlias: ['sync', 'synced block', 'bloc synchronisé', 'synchro'],
+        action: ctx => insert(ctx, 'sync'),
+      },
+    ];
+  },
+});
+
+const optionsSchema = z.object({
+  framework: z.instanceof(FrameworkProvider).optional(),
+});
+type Options = z.infer<typeof optionsSchema>;
+
+export class LinkedDataViewExtension extends ViewExtensionProvider<Options> {
+  override name = 'affine-linked-data-view';
+  override schema = optionsSchema;
+
+  override effect() {
+    super.effect();
+    customElements.define('affine-linked-data', LinkedDataBlock);
+  }
+
+  override setup(context: ViewExtensionContext, options?: Options) {
+    super.setup(context, options);
+    context.register([
+      FlavourExtension(linkedDataFlavour),
+      BlockViewExtension(linkedDataFlavour, () => literal`affine-linked-data`),
+    ]);
+    const framework = options?.framework;
+    if (
+      !framework ||
+      this.isPreview(context.scope) ||
+      framework.getOptional(EditorService)?.editor.isSharedMode
+    )
+      return;
+    const docs = framework.getOptional(DocsService);
+    const guard = framework.getOptional(GuardService);
+    if (docs && guard) context.register([linkedConfig({ docs, guard }), slash]);
+  }
+}

@@ -1,5 +1,6 @@
 import type { ReactToLit } from '@affine/component';
 import { ChartViewExtension } from '@affine/core/blocksuite/chart/view';
+import { LinkedDataViewExtension } from '@affine/core/blocksuite/linked-data/view';
 import { AIViewExtension } from '@affine/core/blocksuite/view-extensions/ai';
 import { CloudViewExtension } from '@affine/core/blocksuite/view-extensions/cloud';
 import { CodeBlockPreviewViewExtension } from '@affine/core/blocksuite/view-extensions/code-block-preview';
@@ -88,6 +89,7 @@ class ViewProvider {
   constructor() {
     this._manager = new ViewExtensionManager([
       ...getInternalViewExtensions(),
+      LinkedDataViewExtension,
       ChartViewExtension,
 
       AffineThemeViewExtension,
@@ -229,6 +231,7 @@ class ViewProvider {
   };
 
   private readonly _configureDatabase = (framework?: FrameworkProvider) => {
+    this._manager.configure(LinkedDataViewExtension, { framework });
     this._manager.configure(AffineDatabaseViewExtension, { framework });
     if (framework) {
       this._manager.configure(

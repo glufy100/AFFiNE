@@ -11,7 +11,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
-      SERVER_IMAGE: affine-${{ github.ref_name == 'feat/editor-v1' && 'editor-v1' || 'spreadsheet-editor-v1' }}:${{ github.sha }}
+      SERVER_IMAGE: affine-${{ github.ref_name == 'feat/editor-v2' && 'editor-v2' || 'spreadsheet-editor-v2' }}:${{ github.sha }}
     strategy:
       fail-fast: false
       matrix:

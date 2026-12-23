@@ -5,8 +5,8 @@ repo="${GITHUB_REPOSITORY:?}"
 source_sha="${GITHUB_SHA:?}"
 short="${source_sha:0:12}"
 case "${GITHUB_REF_NAME:?}" in
-  feat/editor-v1) edition=editor-v1; name="Editor V1" ;;
-  feat/spreadsheet-editor-v1) edition=spreadsheet-editor-v1; name="Spreadsheet + Editor V1" ;;
+  feat/editor-v2) edition=editor-v2; name="Editor V2" ;;
+  feat/spreadsheet-editor-v2) edition=spreadsheet-editor-v2; name="Spreadsheet + Editor V2" ;;
   *) echo "::error::Unsupported release branch"; exit 1 ;;
 esac
 tag="$edition-$short"
@@ -52,7 +52,7 @@ url="https://github.com/$repo"
 download="$url/releases/download/$tag"
 notes="$RUNNER_TEMP/release.md"
 cat > "$notes" <<EOF
-Community build of AFFiNE $name. [Editor guide]($url/blob/$source_sha/docs/editor-v1.md) · [Source]($url/commit/$source_sha) · [Build and tests]($url/actions/runs/$BUILD_RUN) · [SHA-256 checksums]($download/SHA256SUMS)
+Community build of AFFiNE $name. [Editor guide]($url/blob/$source_sha/docs/editor-v2.md) · [Source]($url/commit/$source_sha) · [Build and tests]($url/actions/runs/$BUILD_RUN) · [SHA-256 checksums]($download/SHA256SUMS)
 
 | System | Download | Installation |
 | --- | --- | --- |

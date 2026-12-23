@@ -1236,6 +1236,194 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.appearanceSettings.menubar.windowBehavior.startMinimized.description"](): string;
     /**
+      * `Add row`
+      */
+    ["com.affine.linked-data.add"](): string;
+    /**
+      * `Title A–Z`
+      */
+    ["com.affine.linked-data.asc"](): string;
+    /**
+      * `Pages`
+      */
+    ["com.affine.linked-data.back"](): string;
+    /**
+      * `Cancel`
+      */
+    ["com.affine.linked-data.cancel"](): string;
+    /**
+      * `Cell`
+      */
+    ["com.affine.linked-data.cell"](): string;
+    /**
+      * `Change source`
+      */
+    ["com.affine.linked-data.change"](): string;
+    /**
+      * `Choose a block`
+      */
+    ["com.affine.linked-data.chooseBlock"](): string;
+    /**
+      * `Choose a database`
+      */
+    ["com.affine.linked-data.chooseDatabase"](): string;
+    /**
+      * `Choose a page`
+      */
+    ["com.affine.linked-data.choosePage"](): string;
+    /**
+      * `Title Z–A`
+      */
+    ["com.affine.linked-data.desc"](): string;
+    /**
+      * `Edits update the original. Removing this link keeps the original.`
+      */
+    ["com.affine.linked-data.editInfo"](): string;
+    /**
+      * `Untitled`
+      */
+    ["com.affine.linked-data.empty"](): string;
+    /**
+      * `No matching text, code or table on this page.`
+      */
+    ["com.affine.linked-data.emptyBlock"](): string;
+    /**
+      * `No matching database. Create a Table View in the source page first.`
+      */
+    ["com.affine.linked-data.emptyDB"](): string;
+    /**
+      * `No matching page.`
+      */
+    ["com.affine.linked-data.emptyPage"](): string;
+    /**
+      * `Filter rows`
+      */
+    ["com.affine.linked-data.filter"](): string;
+    /**
+      * `Search pages`
+      */
+    ["com.affine.linked-data.find"](): string;
+    /**
+      * `Search blocks`
+      */
+    ["com.affine.linked-data.findBlock"](): string;
+    /**
+      * `Gallery`
+      */
+    ["com.affine.linked-data.gallery"](): string;
+    /**
+      * `Gallery view`
+      */
+    ["com.affine.linked-data.galleryView"](): string;
+    /**
+      * `Use rows from an existing database on this page or another page.`
+      */
+    ["com.affine.linked-data.linkDescription"](): string;
+    /**
+      * `Linked database`
+      */
+    ["com.affine.linked-data.linked"](): string;
+    /**
+      * `List`
+      */
+    ["com.affine.linked-data.list"](): string;
+    /**
+      * `List view`
+      */
+    ["com.affine.linked-data.listView"](): string;
+    /**
+      * `Source unavailable. Check access or restore the original block.`
+      */
+    ["com.affine.linked-data.missing"](): string;
+    /**
+      * `Show more`
+      */
+    ["com.affine.linked-data.more"](): string;
+    /**
+      * `Add linked gallery view`
+      */
+    ["com.affine.linked-data.newGallery"](): string;
+    /**
+      * `Add linked list view`
+      */
+    ["com.affine.linked-data.newList"](): string;
+    /**
+      * `No`
+      */
+    ["com.affine.linked-data.no"](): string;
+    /**
+      * `No matching rows.`
+      */
+    ["com.affine.linked-data.noRows"](): string;
+    /**
+      * `Source order`
+      */
+    ["com.affine.linked-data.original"](): string;
+    /**
+      * `Loading source…`
+      */
+    ["com.affine.linked-data.pending"](): string;
+    /**
+      * `Read only`
+      */
+    ["com.affine.linked-data.readonly"](): string;
+    /**
+      * `Remove link`
+      */
+    ["com.affine.linked-data.remove"](): string;
+    /**
+      * `Clear filter`
+      */
+    ["com.affine.linked-data.reset"](): string;
+    /**
+      * `Retry`
+      */
+    ["com.affine.linked-data.retry"](): string;
+    /**
+      * `Sort`
+      */
+    ["com.affine.linked-data.sort"](): string;
+    /**
+      * `Open source`
+      */
+    ["com.affine.linked-data.source"](): string;
+    /**
+      * `Simple table`
+      */
+    ["com.affine.linked-data.sourceTable"](): string;
+    /**
+      * `Edit the same text, code or table from several pages.`
+      */
+    ["com.affine.linked-data.syncDescription"](): string;
+    /**
+      * `Synced block`
+      */
+    ["com.affine.linked-data.synced"](): string;
+    /**
+      * `Table`
+      */
+    ["com.affine.linked-data.table"](): string;
+    /**
+      * `Text`
+      */
+    ["com.affine.linked-data.text"](): string;
+    /**
+      * `This page`
+      */
+    ["com.affine.linked-data.thisPage"](): string;
+    /**
+      * `Title`
+      */
+    ["com.affine.linked-data.title"](): string;
+    /**
+      * `Layout`
+      */
+    ["com.affine.linked-data.view"](): string;
+    /**
+      * `Yes`
+      */
+    ["com.affine.linked-data.yes"](): string;
+    /**
       * `Open Journal`
       */
     ["com.affine.tray.open-journal"](): string;

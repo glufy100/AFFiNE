@@ -1,6 +1,8 @@
 import { notify } from '@affine/component';
 import { chartBlockFlavour } from '@affine/core/blocksuite/chart/model';
 import { defaultTableChart } from '@affine/core/blocksuite/chart/table-source';
+import { label } from '@affine/core/blocksuite/linked-data/labels';
+import { linkDatabase } from '@affine/core/blocksuite/linked-data/model';
 import {
   generateUrl,
   type UseSharingUrl,
@@ -15,7 +17,12 @@ import {
   type MenuOptions,
 } from '@blocksuite/affine/components/context-menu';
 import type { DatabaseBlockModel } from '@blocksuite/affine/model';
-import { ChartPanelIcon, LinkIcon } from '@blocksuite/icons/lit';
+import {
+  ChartPanelIcon,
+  DatabaseListViewIcon,
+  GridIcon,
+  LinkIcon,
+} from '@blocksuite/icons/lit';
 import type { FrameworkProvider } from '@toeverything/infra';
 
 export function createDatabaseOptionsConfig(framework: FrameworkProvider) {
@@ -26,6 +33,14 @@ export function createDatabaseOptionsConfig(framework: FrameworkProvider) {
       items.splice(
         2,
         0,
+        ...(['list', 'gallery'] as const).map(layout =>
+          menu.action({
+            name: label(layout === 'list' ? 'newList' : 'newGallery'),
+            prefix: layout === 'list' ? DatabaseListViewIcon() : GridIcon(),
+            hide: () => model.store.readonly,
+            select: () => linkDatabase(model, layout),
+          })
+        ),
         createCopyLinkToBlockMenuItem(framework, model),
         menu.action({
           name: I18n['com.affine.spreadsheet.chart.create'](),
