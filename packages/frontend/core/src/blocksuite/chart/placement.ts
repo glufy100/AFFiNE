@@ -9,7 +9,7 @@ import {
 } from '@blocksuite/affine/model';
 import type { BlockStdScope } from '@blocksuite/affine/std';
 import { GfxControllerIdentifier } from '@blocksuite/affine/std/gfx';
-import type { Store } from '@blocksuite/affine/store';
+import type { BlockModel, Store } from '@blocksuite/affine/store';
 
 import type { ChartType } from '../../components/spreadsheet/chart-model';
 import { newOwnChart } from '../../components/spreadsheet/chart-own-data';
@@ -34,6 +34,19 @@ export function defaultChartProps(type: ChartType = 'bar'): ChartBlockProps {
   };
 }
 
+// A layout can sit inside a page note or a canvas note. Resolve the note
+// before checking its display mode so that reinserting reveals the same chart.
+function chartContainer(store: Store, chart: BlockModel) {
+  let parent = store.getParent(chart);
+  while (
+    parent?.flavour === 'affine:column' ||
+    parent?.flavour === 'affine:columns'
+  ) {
+    parent = store.getParent(parent);
+  }
+  return parent;
+}
+
 function findPlacedChart(store: Store, canvas: boolean, sheetChart: string) {
   return (
     store.getModelsByFlavour(chartBlockFlavour) as ChartBlockModel[]
@@ -44,7 +57,7 @@ function findPlacedChart(store: Store, canvas: boolean, sheetChart: string) {
       block.props.sourceMode === 'table'
     )
       return false;
-    const note = store.getParent(block);
+    const note = chartContainer(store, block);
     if (note?.flavour === 'affine:surface') return canvas;
     return (
       note?.flavour === 'affine:note' &&
@@ -150,7 +163,7 @@ export async function placeEditorChart(
     throw new Error(I18n['com.affine.spreadsheet.chart.unavailable-insert']());
   const existing = key ? findPlacedChart(store, canvas, key) : undefined;
   // Previously a chart on the canvas was the child of an edgeless-only note.
-  const parent = existing && store.getParent(existing);
+  const parent = existing && chartContainer(store, existing);
   let id =
     canvas && parent?.flavour === 'affine:note' ? parent.id : existing?.id;
   if (!id) {

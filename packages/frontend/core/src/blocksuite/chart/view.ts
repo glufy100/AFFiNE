@@ -95,7 +95,11 @@ function insertionAnchor({ std, model }: SlashMenuContext) {
   if (store.readonly || !store.getModelById(model.id)) return;
   let anchor = model;
   let parent = store.getParent(anchor);
-  while (parent && parent.flavour !== 'affine:note') {
+  while (
+    parent &&
+    parent.flavour !== 'affine:note' &&
+    parent.flavour !== 'affine:column'
+  ) {
     anchor = parent;
     parent = store.getParent(anchor);
   }

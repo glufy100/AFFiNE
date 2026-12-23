@@ -51,7 +51,7 @@ export const ChartBlockSchema = defineBlockSchema({
   metadata: {
     version: 1,
     role: 'content',
-    parent: ['affine:note', 'affine:surface'],
+    parent: ['affine:note', 'affine:column', 'affine:surface'],
     children: [],
   },
   toModel: () => new ChartBlockModel(),

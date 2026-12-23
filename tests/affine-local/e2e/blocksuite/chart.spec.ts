@@ -553,3 +553,57 @@ test('English UI round-trips a French sparse CSV without moving distant cells to
     '\ufeffCell;Value\r\nXFD1048576;"Février"'
   );
 });
+
+test('a live sheet chart stays in its column through edits, reload and stacking', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await clickNewPageButton(page, 'Monthly costs');
+  const sheetButton = page.getByTestId('switch-spreadsheet-mode-button');
+  const noteButton = page.getByTestId('switch-page-mode-button');
+  const sheet = page.getByRole('region', { name: 'Document spreadsheet' });
+  const edit = async (address: string, value: string) => {
+    await sheet.locator(`[data-address="${address}"]`).click();
+    const field = sheet.getByLabel('Value or formula');
+    await field.fill(value);
+    await field.press('Enter');
+  };
+  await sheetButton.click();
+  await edit('A1', 'Month');
+  await edit('B1', 'Cost');
+  await edit('A2', 'January');
+  await edit('B2', '15');
+  await noteButton.click();
+
+  const note = page.locator('affine-page-root');
+  const columns = note.locator('affine-column');
+  const chart = note.locator('affine-chart-block');
+  await note.locator('affine-paragraph rich-text').first().click();
+  await page.keyboard.type('/2col', { delay: 50 });
+  await page.getByTestId('2 Columns').click();
+  await expect(columns).toHaveCount(2);
+  await columns.last().locator('rich-text').first().click();
+  await page.keyboard.type('/chart', { delay: 50 });
+  await page.getByTestId('Chart from spreadsheet').click();
+  const placed = columns.last().locator('affine-chart-block');
+  await expect(placed.getByRole('group')).toContainText('January · 15');
+
+  await sheetButton.click();
+  await edit('B2', '42');
+  await noteButton.click();
+  await expect(placed.getByRole('group')).toContainText('January · 42');
+  await page.reload();
+  await expect(placed.getByRole('group')).toContainText('January · 42');
+
+  // Charts created in a note are available through the spreadsheet library.
+  await sheetButton.click();
+  await sheet.getByRole('button', { name: 'Library' }).click();
+  const library = page.getByRole('dialog', { name: 'Insert chart' });
+  await library.getByLabel('Insert into').selectOption({ label: 'Page' });
+  await library.getByRole('button', { name: 'Place', exact: true }).click();
+  await expect(placed).toBeVisible();
+  await expect(chart).toHaveCount(1);
+  await note.getByRole('button', { name: 'Stack columns' }).click();
+  await expect(columns).toHaveCount(0);
+  await expect(chart.getByRole('group')).toContainText('January · 42');
+});

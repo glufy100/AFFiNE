@@ -17,6 +17,13 @@ On narrow screens the columns stack automatically. Their saved widths return whe
 - To fold a whole section of the page, use `/toggleh1`, `/toggleh2` or `/toggleh3`. Enter a title and continue writing below it. The next heading at the same or a higher level starts another section.
 - Backspace at the start of the label removes the foldable setting and keeps the text.
 
+## Put a live chart in a column
+
+1. In the [document spreadsheet](spreadsheets-and-charts.md), enter category labels in column A and values in column B, with headers in row 1.
+2. Return to the note and create two columns with `/2col`.
+3. Click inside the second column, type `/chart` and choose **Chart from spreadsheet**. You can write your explanation in the first column.
+4. Change a value in the spreadsheet and return to the note. The chart reflects the new value. Stacking the columns keeps the chart linked.
+
 ## Switching editions
 
 Use the combined edition on all devices that need to edit both layouts and spreadsheets. Clients without the matching block types may be unable to display them. Back up your workspace before switching editions. The desktop builds share the internal app channel.
