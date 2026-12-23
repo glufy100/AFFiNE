@@ -3,6 +3,7 @@ import { test } from '@affine-test/kit/playwright';
 import {
   addDatabase,
   clickNewPageButton,
+  waitForEditorLoad,
 } from '@affine-test/kit/utils/page-logic';
 import { expect, type Page } from '@playwright/test';
 
@@ -54,8 +55,10 @@ test('synced text can be edited in either note and removing a link preserves its
   await expect(body).toHaveValue('Check the backup');
   await body.fill('Verify the backup');
   await page.reload();
+  await waitForEditorLoad(page);
   await expect(body).toHaveValue('Verify the backup');
   await page.goto(original);
+  await waitForEditorLoad(page);
   const paragraph = page.locator('affine-page-root affine-paragraph').first();
   await expect(paragraph).toContainText('Verify the backup');
   await paragraph.locator('rich-text').click();
@@ -63,10 +66,12 @@ test('synced text can be edited in either note and removing a link preserves its
   await page.keyboard.insertText(' daily');
   await expect(paragraph).toContainText('Verify the backup daily');
   await page.goto(destination);
+  await waitForEditorLoad(page);
   await expect(body).toHaveValue('Verify the backup daily');
   await panel.getByRole('button', { name: 'Remove link' }).click();
   await expect(panel).toHaveCount(0);
   await page.goto(original);
+  await waitForEditorLoad(page);
   await expect(paragraph).toContainText('Verify the backup daily');
 });
 
@@ -95,13 +100,16 @@ test('linked database views keep filters local while row edits reach the source'
   await expect(titles).toHaveCount(1);
   await filter.blur();
   await page.reload();
+  await waitForEditorLoad(page);
   await expect(panel.locator('.ld-list')).toBeVisible();
   await expect(filter).toHaveValue('Debian');
   await expect(titles).toHaveCount(1);
   await page.goto(original);
+  await waitForEditorLoad(page);
   await expect(page.locator('affine-database')).toContainText('Debian');
   await expect(page.locator('affine-database')).toContainText('Alpine');
   await page.goto(destination);
+  await waitForEditorLoad(page);
   await panel.getByRole('button', { name: 'Clear filter' }).click();
   await panel.getByRole('button', { name: 'Table', exact: true }).click();
   await expect(panel.locator('table')).toBeVisible();
@@ -133,6 +141,7 @@ test('sync a table in a column and edit its original cells', async ({
   await panel.getByRole('button', { name: 'Cancel' }).click();
   await expect(cell).toHaveValue('New rate');
   await page.goto(original);
+  await waitForEditorLoad(page);
   await expect(page.locator('affine-table-cell').last()).toContainText(
     'New rate'
   );
@@ -206,5 +215,6 @@ test('sorting a linked table never changes the identity of an edited row', async
   await panel.getByRole('combobox', { name: 'Sort' }).selectOption('original');
   await expect(titles.last()).toHaveValue('Station 8');
   await page.goto(original);
+  await waitForEditorLoad(page);
   await expect(page.locator('affine-database')).toContainText('Station 8');
 });
