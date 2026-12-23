@@ -1240,17 +1240,41 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.add"](): string;
     /**
+      * `Add indicator`
+      */
+    ["com.affine.linked-data.addMetric"](): string;
+    /**
+      * `Add chart`
+      */
+    ["com.affine.linked-data.addPlot"](): string;
+    /**
       * `Title A–Z`
       */
     ["com.affine.linked-data.asc"](): string;
+    /**
+      * `Average`
+      */
+    ["com.affine.linked-data.average"](): string;
     /**
       * `Pages`
       */
     ["com.affine.linked-data.back"](): string;
     /**
+      * `Bars`
+      */
+    ["com.affine.linked-data.bars"](): string;
+    /**
+      * `Blue`
+      */
+    ["com.affine.linked-data.blue"](): string;
+    /**
       * `Cancel`
       */
     ["com.affine.linked-data.cancel"](): string;
+    /**
+      * `Group by`
+      */
+    ["com.affine.linked-data.category"](): string;
     /**
       * `Cell`
       */
@@ -1264,6 +1288,10 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.chooseBlock"](): string;
     /**
+      * `Choose a data source`
+      */
+    ["com.affine.linked-data.chooseData"](): string;
+    /**
       * `Choose a database`
       */
     ["com.affine.linked-data.chooseDatabase"](): string;
@@ -1272,9 +1300,37 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.choosePage"](): string;
     /**
+      * `Color`
+      */
+    ["com.affine.linked-data.color"](): string;
+    /**
+      * `Configure widget`
+      */
+    ["com.affine.linked-data.configure"](): string;
+    /**
+      * `Rows`
+      */
+    ["com.affine.linked-data.count"](): string;
+    /**
+      * `Dashboard`
+      */
+    ["com.affine.linked-data.dashboard"](): string;
+    /**
+      * `Track totals and charts from a live source.`
+      */
+    ["com.affine.linked-data.dashboardInfo"](): string;
+    /**
+      * `Show values`
+      */
+    ["com.affine.linked-data.dataTable"](): string;
+    /**
       * `Title Z–A`
       */
     ["com.affine.linked-data.desc"](): string;
+    /**
+      * `Unique values`
+      */
+    ["com.affine.linked-data.distinct"](): string;
     /**
       * `Edits update the original. Removing this link keeps the original.`
       */
@@ -1296,6 +1352,14 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.emptyPage"](): string;
     /**
+      * `Empty`
+      */
+    ["com.affine.linked-data.emptyValue"](): string;
+    /**
+      * `Value column`
+      */
+    ["com.affine.linked-data.field"](): string;
+    /**
       * `Filter rows`
       */
     ["com.affine.linked-data.filter"](): string;
@@ -1316,6 +1380,14 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.galleryView"](): string;
     /**
+      * `First 50 groups shown.`
+      */
+    ["com.affine.linked-data.groupsLimit"](): string;
+    /**
+      * `Line`
+      */
+    ["com.affine.linked-data.line"](): string;
+    /**
       * `Use rows from an existing database on this page or another page.`
       */
     ["com.affine.linked-data.linkDescription"](): string;
@@ -1332,13 +1404,33 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.listView"](): string;
     /**
+      * `Maximum`
+      */
+    ["com.affine.linked-data.maximum"](): string;
+    /**
+      * `Indicator`
+      */
+    ["com.affine.linked-data.metric"](): string;
+    /**
+      * `Minimum`
+      */
+    ["com.affine.linked-data.minimum"](): string;
+    /**
       * `Source unavailable. Check access or restore the original block.`
       */
     ["com.affine.linked-data.missing"](): string;
     /**
+      * `Choose a replacement for the missing column.`
+      */
+    ["com.affine.linked-data.missingField"](): string;
+    /**
       * `Show more`
       */
     ["com.affine.linked-data.more"](): string;
+    /**
+      * `Add dashboard`
+      */
+    ["com.affine.linked-data.newDashboard"](): string;
     /**
       * `Add linked gallery view`
       */
@@ -1348,6 +1440,10 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.newList"](): string;
     /**
+      * `Move later`
+      */
+    ["com.affine.linked-data.next"](): string;
+    /**
       * `No`
       */
     ["com.affine.linked-data.no"](): string;
@@ -1355,6 +1451,22 @@ export function useAFFiNEI18N(): {
       * `No matching rows.`
       */
     ["com.affine.linked-data.noRows"](): string;
+    /**
+      * `No data source on this page. Start with a table or database.`
+      */
+    ["com.affine.linked-data.noSources"](): string;
+    /**
+      * `No matching values`
+      */
+    ["com.affine.linked-data.noValues"](): string;
+    /**
+      * `Calculation`
+      */
+    ["com.affine.linked-data.operation"](): string;
+    /**
+      * `Orange`
+      */
+    ["com.affine.linked-data.orange"](): string;
     /**
       * `Source order`
       */
@@ -1364,6 +1476,18 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.pending"](): string;
     /**
+      * `A donut requires positive values.`
+      */
+    ["com.affine.linked-data.positiveOnly"](): string;
+    /**
+      * `Move earlier`
+      */
+    ["com.affine.linked-data.previous"](): string;
+    /**
+      * `Purple`
+      */
+    ["com.affine.linked-data.purple"](): string;
+    /**
       * `Read only`
       */
     ["com.affine.linked-data.readonly"](): string;
@@ -1372,6 +1496,10 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.remove"](): string;
     /**
+      * `Remove widget`
+      */
+    ["com.affine.linked-data.removeTile"](): string;
+    /**
       * `Clear filter`
       */
     ["com.affine.linked-data.reset"](): string;
@@ -1379,6 +1507,14 @@ export function useAFFiNEI18N(): {
       * `Retry`
       */
     ["com.affine.linked-data.retry"](): string;
+    /**
+      * `Donut`
+      */
+    ["com.affine.linked-data.ring"](): string;
+    /**
+      * `Document spreadsheet`
+      */
+    ["com.affine.linked-data.sheetSource"](): string;
     /**
       * `Sort`
       */
@@ -1392,6 +1528,10 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.sourceTable"](): string;
     /**
+      * `Sum`
+      */
+    ["com.affine.linked-data.sum"](): string;
+    /**
       * `Edit the same text, code or table from several pages.`
       */
     ["com.affine.linked-data.syncDescription"](): string;
@@ -1404,6 +1544,10 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.table"](): string;
     /**
+      * `Teal`
+      */
+    ["com.affine.linked-data.teal"](): string;
+    /**
       * `Text`
       */
     ["com.affine.linked-data.text"](): string;
@@ -1412,6 +1556,14 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.thisPage"](): string;
     /**
+      * `Widget title`
+      */
+    ["com.affine.linked-data.tileName"](): string;
+    /**
+      * `Display`
+      */
+    ["com.affine.linked-data.tileType"](): string;
+    /**
       * `Title`
       */
     ["com.affine.linked-data.title"](): string;
@@ -1419,6 +1571,10 @@ export function useAFFiNEI18N(): {
       * `Layout`
       */
     ["com.affine.linked-data.view"](): string;
+    /**
+      * `Full width`
+      */
+    ["com.affine.linked-data.wide"](): string;
     /**
       * `Yes`
       */

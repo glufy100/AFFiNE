@@ -63,7 +63,7 @@ export const styles = css`
     flex: 1 1 130px;
     border-color: var(--affine-border-color);
   }
-  .ld-tools [role='group'] {
+  .ld-tools [role='group']:not([hidden]) {
     display: flex;
     flex-wrap: wrap;
   }

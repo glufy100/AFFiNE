@@ -33,6 +33,12 @@ export function createDatabaseOptionsConfig(framework: FrameworkProvider) {
       items.splice(
         2,
         0,
+        menu.action({
+          name: label('newDashboard'),
+          prefix: ChartPanelIcon(),
+          hide: () => model.store.readonly,
+          select: () => linkDatabase(model, 'dashboard'),
+        }),
         ...(['list', 'gallery'] as const).map(layout =>
           menu.action({
             name: label(layout === 'list' ? 'newList' : 'newGallery'),

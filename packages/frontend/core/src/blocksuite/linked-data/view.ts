@@ -11,6 +11,7 @@ import {
   type SlashMenuContext,
 } from '@blocksuite/affine/widgets/slash-menu';
 import {
+  ChartPanelIcon,
   DatabaseListViewIcon,
   DatabaseTableViewIcon,
   GridIcon,
@@ -89,6 +90,14 @@ const slash = SlashMenuConfigExtension('affine-linked-data', {
         description: label('linkDescription'),
         searchAlias: ['gallery', 'galerie'],
         action: ctx => insert(ctx, 'gallery'),
+      },
+      {
+        name: label('dashboard'),
+        icon: ChartPanelIcon(),
+        group: '7_Database@6',
+        description: label('dashboardInfo'),
+        searchAlias: ['dashboard', 'tableau de bord', 'indicateur'],
+        action: ctx => insert(ctx, 'dashboard'),
       },
       {
         name: label('synced'),

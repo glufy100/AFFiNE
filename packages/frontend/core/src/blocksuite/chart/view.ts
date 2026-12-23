@@ -58,6 +58,7 @@ import {
   coordinates,
 } from '../../components/spreadsheet/model';
 import { spreadsheetMap } from '../../modules/doc/spreadsheet-storage';
+import { sheetReader } from './dashboard-sheet';
 import {
   chartBlockFlavour,
   type ChartBlockModel,
@@ -688,6 +689,7 @@ export class ChartViewExtension extends ViewExtensionProvider {
     super.setup(context);
     context.register([
       slash,
+      sheetReader,
       FlavourExtension(chartBlockFlavour),
       BlockViewExtension(chartBlockFlavour, model =>
         model.store.getParent(model.id)?.flavour === 'affine:surface'

@@ -1,6 +1,6 @@
-> **Community edition · Spreadsheets, charts and Editor V2**
+> **Community edition · Spreadsheets, charts and Editor V3**
 >
-> [Linked databases and synced blocks](docs/editor-v2.md) · [Page layouts](docs/editor-v1.md) · [Spreadsheet guide](docs/spreadsheets-and-charts.md) · [Editor V2 only](https://github.com/glufy100/AFFiNE/tree/feat/editor-v2) · [Community downloads](https://github.com/glufy100/AFFiNE/releases)
+> [Dashboards](docs/editor-v3.md) · [Linked databases and synced blocks](docs/editor-v2.md) · [Page layouts](docs/editor-v1.md) · [Spreadsheet guide](docs/spreadsheets-and-charts.md) · [Editor V3 only](https://github.com/glufy100/AFFiNE/tree/feat/editor-v3) · [Community downloads](https://github.com/glufy100/AFFiNE/releases)
 
 <div align="center">
 

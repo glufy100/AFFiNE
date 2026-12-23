@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feat/editor-v2
-      - feat/spreadsheet-editor-v2
+      - feat/editor-v3
+      - feat/spreadsheet-editor-v3
       - canary
       - beta
       - stable
@@ -194,8 +194,8 @@ jobs:
         env:
           FORK_RELEASE: >-
             ${{ github.repository == 'glufy100/AFFiNE' &&
-                (github.ref == 'refs/heads/feat/editor-v2' ||
-                 github.ref == 'refs/heads/feat/spreadsheet-editor-v2') &&
+                (github.ref == 'refs/heads/feat/editor-v3' ||
+                 github.ref == 'refs/heads/feat/spreadsheet-editor-v3') &&
                 (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
         run: |
           if [[ "${{ github.event_name }}" != "pull_request" ]]; then
@@ -234,7 +234,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       release: ${{ needs.ci-scope.outputs.release }}
-      android-id: ${{ needs.ci-scope.outputs.release == 'true' && (github.ref_name == 'feat/editor-v2' && 'app.affine.pro.editorv2' || 'app.affine.pro.combinedv2') || 'app.affine.pro' }}
+      android-id: ${{ needs.ci-scope.outputs.release == 'true' && (github.ref_name == 'feat/editor-v3' && 'app.affine.pro.editorv3' || 'app.affine.pro.combinedv3') || 'app.affine.pro' }}
       run-android: ${{ needs.ci-scope.outputs.full == 'true' && 'true' || steps.mobile-native-filter.outputs.android }}
       run-ios: ${{ needs.ci-scope.outputs.full == 'true' && 'true' || steps.mobile-native-filter.outputs.ios }}
     steps:
@@ -1917,7 +1917,7 @@ jobs:
             const fs = require("node:fs");
             const file = "packages/frontend/apps/electron/package.json";
             const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
-            const edition = process.env.GITHUB_REF_NAME === "feat/editor-v2" ? "editorv2" : "combinedv2";
+            const edition = process.env.GITHUB_REF_NAME === "feat/editor-v3" ? "editorv3" : "combinedv3";
             pkg.version = pkg.version.split("-")[0] + "-" + edition + "." + process.env.GITHUB_RUN_NUMBER;
             fs.writeFileSync(file, JSON.stringify(pkg, null, 2));
           '
