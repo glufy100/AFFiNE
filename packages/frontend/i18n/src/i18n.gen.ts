@@ -10211,6 +10211,126 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workbench.tab.page-menu-open"](): string;
     /**
+      * `3 · Automate a task`
+      */
+    ["com.affine.workshop.actions"](): string;
+    /**
+      * `Book flowers`
+      */
+    ["com.affine.workshop.add"](): string;
+    /**
+      * `**Edgeless.** Drag the spreadsheet icon from the header onto the canvas. Move and resize it with its handles. Use **Place on canvas** in a chart’s menu. Find more examples in **First Folder → Explore charts**.`
+      */
+    ["com.affine.workshop.canvas"](): string;
+    ["com.affine.workshop.chart"](): string;
+    /**
+      * `Change the place on the left. Drag the divider to adjust the widths. Move a column by its dotted handle. **Stack columns** returns to a single list. On narrow screens columns stack automatically.`
+      */
+    ["com.affine.workshop.columns"](): string;
+    /**
+      * `Cost`
+      */
+    ["com.affine.workshop.cost"](): string;
+    /**
+      * `**CSV.** In an empty spreadsheet, open **… → Import CSV**. To save values, use **… → Export → Export as CSV**. Choose **Export to Snapshot** to keep formulas, formatting and charts.`
+      */
+    ["com.affine.workshop.csv"](): string;
+    ["com.affine.workshop.dashboard"](): string;
+    /**
+      * `2 · Follow a budget`
+      */
+    ["com.affine.workshop.data"](): string;
+    /**
+      * `Change the cost of **Snacks** from 12 to 15. The total below goes from **20 to 23**. Try filtering by **Music**. Clear the filter to see both rows again.`
+      */
+    ["com.affine.workshop.db"](): string;
+    /**
+      * `Booked`
+      */
+    ["com.affine.workshop.done"](): string;
+    /**
+      * `Flowers`
+      */
+    ["com.affine.workshop.flowers"](): string;
+    /**
+      * `**First Folder** also contains hands-on guides. Open the workshop below or **Explore charts**. Moving a link changes its place in the sidebar.`
+      */
+    ["com.affine.workshop.folder"](): string;
+    /**
+      * `Snacks`
+      */
+    ["com.affine.workshop.food"](): string;
+    /**
+      * `In B5 enter **=SUM(B2:B4)**. The result is **51** after the change. Select C2 and choose **Checkbox**. Click the box to toggle it. Use the floating toolbar to format a cell.`
+      */
+    ["com.affine.workshop.formula"](): string;
+    ["com.affine.workshop.intro"](): string;
+    /**
+      * `1 · Arrange the page`
+      */
+    ["com.affine.workshop.layout"](): string;
+    ["com.affine.workshop.layoutCommands"](): string;
+    /**
+      * `**Place**`
+      */
+    ["com.affine.workshop.left"](): string;
+    ["com.affine.workshop.linked"](): string;
+    /**
+      * `Music`
+      */
+    ["com.affine.workshop.music"](): string;
+    /**
+      * `Garden`
+      */
+    ["com.affine.workshop.place"](): string;
+    /**
+      * `Event budget`
+      */
+    ["com.affine.workshop.project"](): string;
+    /**
+      * `Open this checklist with the arrow`
+      */
+    ["com.affine.workshop.reveal"](): string;
+    /**
+      * `**Time**`
+      */
+    ["com.affine.workshop.right"](): string;
+    /**
+      * `Preview the button below. **Cancel** changes nothing. **Run actions** adds a Flowers row and checks its Booked box. Enter a cost in the new row. Each confirmed run adds another row.`
+      */
+    ["com.affine.workshop.run"](): string;
+    ["com.affine.workshop.setup"](): string;
+    /**
+      * `This note has a separate **Spreadsheet**. Open it at the top. In **B3**, replace 18 with **24** and press Enter. Return to **Page** and check February’s bar. The budget database above stays separate.`
+      */
+    ["com.affine.workshop.sheet"](): string;
+    /**
+      * `4 · Turn cells into a chart`
+      */
+    ["com.affine.workshop.sheets"](): string;
+    ["com.affine.workshop.style"](): string;
+    ["com.affine.workshop.sync"](): string;
+    /**
+      * `Confirm the venue`
+      */
+    ["com.affine.workshop.task"](): string;
+    /**
+      * `Try the second button to create dated meeting notes. Open the new page using the link next to the button. In templates, the following variables insert the date, time and page title.`
+      */
+    ["com.affine.workshop.template"](): string;
+    /**
+      * `Saturday at 2 pm`
+      */
+    ["com.affine.workshop.time"](): string;
+    /**
+      * `Editor workshop`
+      */
+    ["com.affine.workshop.title"](): string;
+    /**
+      * `**Try it yourself.** Open the workshop to arrange columns, track a project and turn spreadsheet cells into a live chart.`
+      */
+    ["com.affine.workshop.welcome"](): string;
+    /**
       * `You cannot delete the last workspace`
       */
     ["com.affine.workspace.cannot-delete"](): string;

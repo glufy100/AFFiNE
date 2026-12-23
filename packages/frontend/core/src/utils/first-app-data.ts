@@ -10,6 +10,7 @@ import { DocsService } from '../modules/doc';
 import { OrganizeService } from '../modules/organize';
 import {
   getAFFiNEWorkspaceSchema,
+  WorkspaceLocalState,
   type WorkspacesService,
 } from '../modules/workspace';
 
@@ -58,6 +59,28 @@ export async function buildShowcaseWorkspace(
       folderTutorialDoc.id,
       firstFolderNode.indexAt('after')
     );
+    if (flavour === 'local' && firstFolderNode && defaultDoc) {
+      try {
+        const { installWorkshop, introduceWorkshop, prepareWorkshop } =
+          await import('./editor-workshop');
+        await prepareWorkshop();
+        const id = installWorkshop(
+          docsService,
+          firstFolderNode,
+          workspace.scope.get(WorkspaceLocalState)
+        );
+        await introduceWorkshop(docsService, defaultDoc.id, id, 'welcome');
+        await introduceWorkshop(
+          docsService,
+          folderTutorialDoc.id,
+          id,
+          'folder'
+        );
+      } catch (error) {
+        // A tutorial must never prevent access to the first workspace.
+        logger.error('Failed to install the editor workshop', error);
+      }
+    }
   }
 
   dispose();

@@ -11,6 +11,7 @@ import {
   OrganizeService,
 } from '@affine/core/modules/organize';
 import type { AffineDNDData } from '@affine/core/types/dnd';
+import { useEditorWorkshop } from '@affine/core/utils/use-editor-workshop';
 import { useI18n } from '@affine/i18n';
 import { track } from '@affine/track';
 import { AddOrganizeIcon } from '@blocksuite/icons/rc';
@@ -39,6 +40,7 @@ export const NavigationPanelOrganize = () => {
   const folders = useLiveData(rootFolder.sortedChildren$);
   const isLoading = useLiveData(folderTree.isLoading$);
   useFirstFolderChartExample(folders, isLoading);
+  useEditorWorkshop(folders, isLoading);
 
   const handleCreateFolder = useCallback(() => {
     const newFolderId = rootFolder.createFolder(
