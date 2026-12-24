@@ -184,7 +184,11 @@ export class ParagraphBlockComponent extends CaptionedBlockComponent<ParagraphBl
     this.disposables.add(
       effect(() => {
         const type = this.model.props.type$.value;
-        if (!type.startsWith('h') && this.model.props.collapsed) {
+        if (
+          !type.startsWith('h') &&
+          !this.model.props.foldable$?.value &&
+          this.model.props.collapsed
+        ) {
           this.model.props.collapsed = false;
         }
       })
@@ -317,6 +321,7 @@ export class ParagraphBlockComponent extends CaptionedBlockComponent<ParagraphBl
         <div
           class=${classMap({
             'affine-paragraph-rich-text-wrapper': true,
+            'affine-foldable': !!this.model.props.foldable,
             [type$.value]: true,
             [TOGGLE_BUTTON_PARENT_CLASS]: true,
           })}
@@ -331,8 +336,8 @@ export class ParagraphBlockComponent extends CaptionedBlockComponent<ParagraphBl
               : nothing
           }
           ${
-            this.model.props.type$.value.startsWith('h') &&
-            collapsedSiblings.length > 0
+            this.model.props.foldable ||
+            (type$.value.startsWith('h') && collapsedSiblings.length > 0)
               ? html`
                   <blocksuite-toggle-button
                     .collapsed=${collapsed}

@@ -16,6 +16,14 @@ export const paragraphBlockStyles = css`
     position: relative;
   }
 
+  .affine-paragraph-rich-text-wrapper.affine-foldable {
+    margin-inline-start: 20px;
+  }
+  .affine-paragraph-rich-text-wrapper.affine-foldable .toggle-icon {
+    opacity: 1;
+    left: -3px;
+  }
+
   .affine-paragraph-block-container.highlight-comment {
     background-color: ${unsafeCSSVarV2('block/comment/highlightActive')};
     outline: 2px solid ${unsafeCSSVarV2('block/comment/highlightUnderline')};

@@ -3,6 +3,7 @@ import {
   type TextFormatConfig,
   textFormatConfigs,
 } from '@blocksuite/affine-inline-preset';
+import { ParagraphBlockModel } from '@blocksuite/affine-model';
 import {
   type TextAlignConfig,
   textAlignConfigs,
@@ -24,6 +25,7 @@ import { HeadingsIcon } from '@blocksuite/icons/lit';
 import { BlockSelection } from '@blocksuite/std';
 
 import { updateBlockAlign, updateBlockType } from '../commands';
+import { layoutItems } from './layout';
 import { tooltips } from './tooltips';
 
 let basicIndex = 0;
@@ -66,6 +68,7 @@ const noteSlashMenuConfig: SlashMenuConfig = {
         createConversionItem(config, `1_List@${index++}`)
       ),
 
+    ...layoutItems,
     ...textAlignConfigs.map((config, index) =>
       createAlignItem(config, `2_Align@${index++}`)
     ),
@@ -91,10 +94,15 @@ function createConversionItem(
     searchAlias,
     tooltip: tooltips[name],
     when: ({ model }) => model.store.schema.flavourSchemaMap.has(flavour),
-    action: ({ std }) => {
+    action: ({ std, model }) => {
       std.command.exec(updateBlockType, {
         flavour,
-        props: { type },
+        props:
+          flavour === 'affine:paragraph' &&
+          model instanceof ParagraphBlockModel &&
+          model.props.foldable
+            ? { type, foldable: false, collapsed: false }
+            : { type },
       });
     },
   };

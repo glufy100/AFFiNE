@@ -27,6 +27,10 @@ export class NoteViewExtension extends ViewExtensionProvider {
     super.setup(context);
     context.register([
       FlavourExtension(flavour),
+      FlavourExtension('affine:columns'),
+      FlavourExtension('affine:column'),
+      BlockViewExtension('affine:columns', literal`affine-columns`),
+      BlockViewExtension('affine:column', literal`affine-column`),
       NoteSlashMenuConfigExtension,
       NoteKeymapExtension,
     ]);

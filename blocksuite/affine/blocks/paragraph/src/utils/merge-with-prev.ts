@@ -3,6 +3,7 @@ import {
   BookmarkBlockModel,
   CalloutBlockModel,
   CodeBlockModel,
+  ColumnsBlockModel,
   DatabaseBlockModel,
   DividerBlockModel,
   EdgelessTextBlockModel,
@@ -47,6 +48,8 @@ export function mergeWithPrev(editorHost: EditorHost, model: BlockModel) {
   const parent = doc.getParent(model);
   if (!parent) return false;
 
+  // Backspace at a column boundary must never merge into another column.
+  if (parent.flavour === 'affine:column' && !doc.getPrev(model)) return true;
   const prevBlock = getPrevContentBlock(editorHost, model);
   if (!prevBlock) {
     return handleNoPreviousSibling(editorHost, model);
@@ -54,7 +57,7 @@ export function mergeWithPrev(editorHost: EditorHost, model: BlockModel) {
 
   const modelIndex = parent.children.indexOf(model);
   const prevSibling = doc.getPrev(model);
-  if (matchModels(prevSibling, [CalloutBlockModel])) {
+  if (matchModels(prevSibling, [CalloutBlockModel, ColumnsBlockModel])) {
     editorHost.selection.setGroup('note', [
       editorHost.selection.create(BlockSelection, {
         blockId: prevSibling.id,
