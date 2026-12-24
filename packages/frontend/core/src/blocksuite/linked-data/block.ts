@@ -1,6 +1,9 @@
 import { getOrCreateI18n } from '@affine/i18n';
 import { RefNodeSlotsProvider } from '@blocksuite/affine/inlines/reference';
-import type { DatabaseBlockModel } from '@blocksuite/affine/model';
+import type {
+  DatabaseBlockModel,
+  TableBlockModel,
+} from '@blocksuite/affine/model';
 import { BlockComponent, ConfigExtensionFactory } from '@blocksuite/affine/std';
 import type { BlockModel } from '@blocksuite/affine/store';
 import { RANGE_SYNC_EXCLUDE_ATTR } from '@blocksuite/std/inline';
@@ -9,6 +12,10 @@ import { keyed } from 'lit/directives/keyed.js';
 import type { Subscription } from 'rxjs';
 
 import { renderDatabase, renderSync } from './content';
+import { renderDashboard } from './dashboard';
+import type { Tile } from './dashboard-data';
+import { dashboardSheet, databaseData, tableData } from './dashboard-source';
+import { dashboardStyles } from './dashboard-styles';
 import { accepts, preview } from './data';
 import { label } from './labels';
 import {
@@ -28,7 +35,7 @@ const pageSize = 40;
 const stop = (event: Event) => event.stopPropagation();
 
 export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
-  static override styles = styles;
+  static override styles = [styles, dashboardStyles];
   private sourceSub?: Subscription;
   private observedPage?: string;
   private access: Access = { status: 'loading' };
@@ -113,13 +120,27 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     this.requestUpdate();
   }
 
+  private get dashboard() {
+    return (
+      this.model.props.layout === 'dashboard' &&
+      this.model.props.kind === 'database'
+    );
+  }
+
+  private acceptsBlock(block: BlockModel) {
+    return (
+      accepts(block, this.model.props.kind) ||
+      (this.dashboard && block.flavour === 'affine:table')
+    );
+  }
+
   private chooseBlock(block: BlockModel) {
     if (
       !this.editable() ||
       this.access.status !== 'ready' ||
       this.access.store !== block.store ||
       block.store.getModelById(block.id) !== block ||
-      !accepts(block, this.model.props.kind)
+      !this.acceptsBlock(block)
     )
       return;
     this.updateView({
@@ -129,6 +150,7 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
         blockId: block.id,
       },
       filter: '',
+      tiles: null,
       order: 'original',
     });
     this.finish();
@@ -213,22 +235,47 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     const { kind } = this.model.props;
     const blocks = this.access.store.getModelsByFlavour(
       kind === 'database'
-        ? ['affine:database']
+        ? this.dashboard
+          ? ['affine:database', 'affine:table']
+          : ['affine:database']
         : ['affine:paragraph', 'affine:list', 'affine:code', 'affine:table']
     );
     const items = blocks
-      .filter(block => accepts(block, kind))
+      .filter(block => this.acceptsBlock(block))
       .map(block => ({
         name: preview(block),
         action: () => this.chooseBlock(block),
       }));
+    const store = this.access.store;
+    const sheet = this.std.getOptional(dashboardSheet.identifier);
+    if (this.dashboard && sheet?.available(store)) {
+      items.unshift({
+        name: label('sheetSource'),
+        action: () => {
+          if (this.access.status !== 'ready' || this.access.store !== store)
+            return;
+          this.updateView({
+            source: {
+              workspaceId: store.workspace.id,
+              docId: store.id,
+              blockId: '',
+              sheet: true,
+            },
+            filter: '',
+            order: 'original',
+            tiles: null,
+          });
+          this.finish();
+        },
+      });
+    }
     return html`<div class="ld-tools">
         ${back}<strong
-          >${label(kind === 'database' ? 'chooseDatabase' : 'chooseBlock')}</strong
+          >${label(this.dashboard ? 'chooseData' : kind === 'database' ? 'chooseDatabase' : 'chooseBlock')}</strong
         >
         ${this.searchBox(label('findBlock'))}
       </div>
-      ${this.choices(items, label(kind === 'database' ? 'emptyDB' : 'emptyBlock'))}`;
+      ${this.choices(items, label(this.dashboard ? 'noSources' : kind === 'database' ? 'emptyDB' : 'emptyBlock'))}`;
   }
 
   private message() {
@@ -248,10 +295,10 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     </p>`;
   }
 
-  private viewTools() {
+  private viewTools(canSwitch = true) {
     const { layout, order, filter } = this.model.props;
     return html`<div class="ld-tools">
-      <div role="group" aria-label=${label('view')}>
+      <div ?hidden=${!canSwitch} role="group" aria-label=${label('view')}>
         ${layouts.map(
           item => html`<button
             type="button"
@@ -287,8 +334,52 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
   private linked(source: Source) {
     const { access } = this;
     if (access.status !== 'ready') return this.message();
+    if (this.dashboard) {
+      const db = source.sheet
+        ? null
+        : access.store.getModelById(source.blockId);
+      const sheet = this.std.getOptional(dashboardSheet.identifier);
+      const database =
+        db?.flavour === 'affine:database'
+          ? (db as DatabaseBlockModel)
+          : undefined;
+      const data = source.sheet
+        ? sheet?.read(access.store)
+        : database
+          ? databaseData(database)
+          : db?.flavour === 'affine:table'
+            ? tableData(db as TableBlockModel)
+            : undefined;
+      if (!data) return this.message();
+      const save = (tiles: Tile[]) => {
+        if (
+          this.access === access &&
+          this.model.props.source?.blockId === source.blockId &&
+          this.model.props.source.docId === source.docId
+        )
+          this.updateView({ tiles });
+      };
+      return html`<div class="ld-tools">
+          <button
+            type="button"
+            class="ld-open"
+            title=${label('source')}
+            @click=${() =>
+              this.std.getOptional(RefNodeSlotsProvider)?.docLinkClicked.next({
+                pageId: source.docId,
+                params: db ? { blockIds: [db.id] } : undefined,
+                host: this.host,
+              })}
+          >
+            ↗ ${access.title || label('empty')} /
+            ${database?.props.title.toString() || label(source.sheet ? 'sheetSource' : database ? 'empty' : 'sourceTable')}
+          </button>
+        </div>
+        ${this.store.readonly ? nothing : this.viewTools(!!database)}
+        ${renderDashboard(data, this.model.props, this.store.readonly ? undefined : save)}`;
+    }
     const block = access.store.getModelById(source.blockId);
-    if (!block || !accepts(block, this.model.props.kind)) return this.message();
+    if (!block || !this.acceptsBlock(block)) return this.message();
     const db = this.model.props.kind === 'database';
     // Recheck identity on every edit. A delayed blur must never write through
     // an old selection after changing the source or losing access.
@@ -346,7 +437,7 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     >
       <header class="ld-tools">
         <strong title=${label('editInfo')}
-          >${label(kind === 'database' ? 'linked' : 'synced')}</strong
+          >${label(this.dashboard ? 'dashboard' : kind === 'database' ? 'linked' : 'synced')}</strong
         >
         ${
           readonly

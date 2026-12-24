@@ -16,6 +16,7 @@ import {
 } from '@blocksuite/affine/components/context-menu';
 import type { DatabaseBlockModel } from '@blocksuite/affine/model';
 import {
+  ChartPanelIcon,
   DatabaseListViewIcon,
   GridIcon,
   LinkIcon,
@@ -30,6 +31,12 @@ export function createDatabaseOptionsConfig(framework: FrameworkProvider) {
       items.splice(
         2,
         0,
+        menu.action({
+          name: label('newDashboard'),
+          prefix: ChartPanelIcon(),
+          hide: () => model.store.readonly,
+          select: () => linkDatabase(model, 'dashboard'),
+        }),
         ...(['list', 'gallery'] as const).map(layout =>
           menu.action({
             name: label(layout === 'list' ? 'newList' : 'newGallery'),

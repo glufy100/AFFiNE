@@ -9,14 +9,17 @@ import {
   defineBlockSchema,
 } from '@blocksuite/affine/store';
 
+import type { Tile } from './dashboard-data';
+
 export const linkedDataFlavour = 'affine:linked-data';
-export const layouts = ['table', 'list', 'gallery'] as const;
+export const layouts = ['table', 'list', 'gallery', 'dashboard'] as const;
 export type Layout = (typeof layouts)[number];
 export type Order = 'original' | 'asc' | 'desc';
 export type Source = {
   workspaceId: string;
   docId: string;
   blockId: string;
+  sheet?: boolean;
 };
 
 // Only the reference and the view settings belong to the destination.
@@ -27,6 +30,7 @@ export type LinkedProps = {
   layout: Layout;
   filter: string;
   order: Order;
+  tiles?: Tile[] | null;
 };
 
 export class LinkedDataModel extends BlockModel<LinkedProps> {}
@@ -39,6 +43,7 @@ const schema = defineBlockSchema({
     layout: 'table',
     filter: '',
     order: 'original',
+    tiles: null,
   }),
   metadata: {
     role: 'content',
