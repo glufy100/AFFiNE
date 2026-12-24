@@ -81,6 +81,7 @@ export const config = (): BuildOptions => {
       resolve(electronDir, './src/main/index.ts'),
       resolve(electronDir, './src/preload/index.ts'),
       resolve(electronDir, './src/helper/index.ts'),
+      resolve(electronDir, './src/local-mcp/index.ts'),
     ],
     entryNames: '[dir]',
     outdir: resolve(electronDir, './dist'),

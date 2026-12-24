@@ -7,6 +7,7 @@ import {
   coordinates,
   defaultViewKey,
   formulaCompletions,
+  hasSpreadsheetCells,
   setSheetOpen,
   sheetCalculator,
   sheetIsOpen,
@@ -15,6 +16,22 @@ import {
 } from './model';
 
 describe('spreadsheet', () => {
+  it('only reports a spreadsheet source when actual cells exist', () => {
+    const spaceDoc = new Doc();
+    const before = spaceDoc.share.size;
+    expect(hasSpreadsheetCells({ spaceDoc })).toBe(false);
+    expect(spaceDoc.share.size).toBe(before);
+    const sheet = sheetMap({ doc: { yDoc: spaceDoc } });
+    sheet.set(defaultViewKey, 'sheet');
+    sheet.set('chart:one', '{}');
+    expect(hasSpreadsheetCells({ spaceDoc })).toBe(false);
+    sheet.set('B2', '0');
+    expect(hasSpreadsheetCells({ spaceDoc })).toBe(true);
+    sheet.delete('B2');
+    expect(hasSpreadsheetCells({ spaceDoc })).toBe(false);
+    spaceDoc.destroy();
+  });
+
   it('calculates references, French decimals and rectangular ranges', () => {
     const cells = new Map([
       ['A1', '2,5'],

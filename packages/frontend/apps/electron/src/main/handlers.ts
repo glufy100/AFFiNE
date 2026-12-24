@@ -8,6 +8,7 @@ import { clipboardHandlers } from './clipboard';
 import { configStorageHandlers } from './config-storage';
 import { findInPageHandlers } from './find-in-page';
 import { importHandlers } from './import';
+import { localMcpHandlers } from './local-mcp/handlers';
 import { getLogFilePath, logger, revealLogFile } from './logger';
 import { recordingHandlers } from './recording';
 import { checkSource } from './security-restrictions';
@@ -35,6 +36,7 @@ export const i18nHandlers = {
 // Note: all of these handlers will be the single-source-of-truth for the apis exposed to the renderer process
 export const allHandlers = {
   debug: debugHandlers,
+  localMcp: localMcpHandlers,
   ui: uiHandlers,
   clipboard: clipboardHandlers,
   updater: updaterHandlers,

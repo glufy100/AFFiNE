@@ -31,3 +31,5 @@ export type MainToHelper = Pick<
 export const AFFINE_API_CHANNEL_NAME = 'affine-ipc-api';
 export const AFFINE_EVENT_CHANNEL_NAME = 'affine-ipc-event';
 export const AFFINE_EVENT_SUBSCRIBE_CHANNEL_NAME = 'affine-ipc-event-subscribe';
+
+export const LOCAL_MCP_CHANNEL = 'affine-local-mcp-request';

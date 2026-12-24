@@ -2,21 +2,13 @@ import {
   calculateSheet,
   columnName,
   coordinates,
+  hasSpreadsheetCells,
 } from '../../components/spreadsheet/model';
-import {
-  spreadsheetKey,
-  spreadsheetMap,
-} from '../../modules/doc/spreadsheet-storage';
+import { spreadsheetMap } from '../../modules/doc/spreadsheet-storage';
 import { dashboardSheet } from '../linked-data/dashboard-source';
 
 export const sheetReader = dashboardSheet({
-  available(store) {
-    const doc = store.spaceDoc;
-    if (!doc.share.has(spreadsheetKey)) return false;
-    for (const key of spreadsheetMap(doc).keys())
-      if (coordinates(key)) return true;
-    return false;
-  },
+  available: hasSpreadsheetCells,
   read(store) {
     const map = spreadsheetMap(store.spaceDoc);
     const calculate = calculateSheet(map);

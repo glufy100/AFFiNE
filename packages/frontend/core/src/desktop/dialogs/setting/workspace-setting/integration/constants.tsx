@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 
 import { WorkspaceByokSetting } from '../byok';
 import { CalendarSettingPanel } from './calendar/setting-panel';
+import { LocalMcpPanel } from './mcp-server/local-panel';
 import MCPIcon from './mcp-server/MCP.inline.svg';
 import { McpServerSettingPanel } from './mcp-server/setting-panel';
 import { ReadwiseSettingPanel } from './readwise/setting-panel';
@@ -15,6 +16,7 @@ type IntegrationCard = {
   desc: I18nString;
   icon: ReactNode;
   cloud?: boolean;
+  desktop?: boolean;
   byok?: boolean;
   copilot?: boolean;
 } & ({ setting: ReactNode } | { link: string });
@@ -34,6 +36,14 @@ const INTEGRATION_LIST = [
     icon: <TodayIcon />,
     setting: <CalendarSettingPanel />,
     cloud: true,
+  },
+  {
+    id: 'local-mcp' as const,
+    name: 'com.affine.integration.local-mcp.name',
+    desc: 'com.affine.integration.local-mcp.desc',
+    icon: <img src={MCPIcon} />,
+    setting: <LocalMcpPanel />,
+    desktop: true,
   },
   {
     id: 'mcp-server' as const,
@@ -77,6 +87,8 @@ export function getAllowedIntegrationList(
 ) {
   return INTEGRATION_LIST.filter(item => {
     if (!item) return false;
+    if ('desktop' in item && item.desktop && !BUILD_CONFIG.isElectron)
+      return false;
     if ('byok' in item && item.byok && !showByok) return false;
     if ('copilot' in item && item.copilot && !copilotEnabled) return false;
     const requiredCloud = 'cloud' in item && item.cloud;
