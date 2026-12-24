@@ -1,6 +1,6 @@
-# Editor V1
+# Editor V1 · Columns and collapsible sections
 
-Choose [Editor V1](https://github.com/glufy100/AFFiNE/tree/feat/editor-v1) for the page layout tools alone, [Spreadsheets and charts](https://github.com/glufy100/AFFiNE/tree/feat/spreadsheet-charts) for the spreadsheet tools alone, or [the combined edition](https://github.com/glufy100/AFFiNE/tree/feat/spreadsheet-editor-v1) for both.
+Arrange blocks in resizable columns and collapse sections to keep a long note easy to scan.
 
 ## Put blocks side by side
 
@@ -24,8 +24,4 @@ On narrow screens the columns stack automatically. Their saved widths return whe
 3. Click inside the second column, type `/chart` and choose **Chart from spreadsheet**. You can write your explanation in the first column.
 4. Change a value in the spreadsheet and return to the note. The chart reflects the new value. Stacking the columns keeps the chart linked.
 
-## Switching editions
-
-Use the combined edition on all devices that need to edit both layouts and spreadsheets. Clients without the matching block types may be unable to display them. Back up your workspace before switching editions. The desktop builds share the internal app channel.
-
-A successful full platform build produces a [release](https://github.com/glufy100/AFFiNE/releases) for that edition. Look for `editor-v1-` or `spreadsheet-editor-v1-` followed by the commit ID.
+Use a client that supports columns and collapsible sections on every device where you edit this note. Both AFFiNE Classic and AFFiNE Community include these blocks. Back up your workspace before switching editions.
