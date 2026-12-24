@@ -9,6 +9,7 @@ import {
   defineBlockSchema,
 } from '@blocksuite/affine/store';
 
+import type { ButtonConfig } from './actions';
 import type { Tile } from './dashboard-data';
 
 export const linkedDataFlavour = 'affine:linked-data';
@@ -54,12 +55,28 @@ const schema = defineBlockSchema({
   toModel: () => new LinkedDataModel(),
 });
 
+export const buttonFlavour = 'affine:action-button';
+type ButtonProps = { config: ButtonConfig | null };
+export class ButtonModel extends BlockModel<ButtonProps> {}
+const buttonSchema = defineBlockSchema({
+  flavour: buttonFlavour,
+  props: (): ButtonProps => ({ config: null }),
+  metadata: {
+    role: 'content',
+    version: 1,
+    parent: ['affine:note', 'affine:column'],
+    children: [],
+  },
+  toModel: () => new ButtonModel(),
+});
+
 export class LinkedDataStoreExtension extends StoreExtensionProvider {
   override name = 'affine-linked-data-store';
 
   override setup(context: StoreExtensionContext) {
     super.setup(context);
     context.register(BlockSchemaExtension(schema));
+    context.register(BlockSchemaExtension(buttonSchema));
   }
 }
 

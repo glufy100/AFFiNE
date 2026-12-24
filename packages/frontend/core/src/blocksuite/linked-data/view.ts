@@ -16,35 +16,45 @@ import {
   DatabaseTableViewIcon,
   GridIcon,
   LinkBlockIcon,
+  PlayIcon,
 } from '@blocksuite/icons/lit';
 import { FrameworkProvider } from '@toeverything/infra';
 import { literal } from 'lit/static-html.js';
 import { z } from 'zod';
 
 import { linkedConfig, LinkedDataBlock } from './block';
+import { ActionButtonBlock } from './button';
 import { label } from './labels';
-import { type Layout, linkedDataFlavour } from './model';
+import { buttonFlavour, type Layout, linkedDataFlavour } from './model';
 
-function insert({ std, model }: SlashMenuContext, layout: Layout | 'sync') {
+function insert(
+  { std, model }: SlashMenuContext,
+  layout: Layout | 'sync' | 'button'
+) {
   const { store } = std;
   const parent = model.parent;
+  const flavour = layout === 'button' ? buttonFlavour : linkedDataFlavour;
   if (
     store.readonly ||
     !parent ||
-    !store.schema.isValid(linkedDataFlavour, parent.flavour)
+    !store.schema.isValid(flavour, parent.flavour)
   )
     return;
   const index = parent.children.indexOf(model);
   if (index < 0) return;
   store.captureSync();
   store.transact(() => {
-    const sync = layout === 'sync';
-    store.addBlock(
-      linkedDataFlavour,
-      { kind: sync ? 'sync' : 'database', layout: sync ? 'table' : layout },
-      parent,
-      index + 1
-    );
+    if (layout === 'button') {
+      store.addBlock(buttonFlavour, {}, parent, index + 1);
+    } else {
+      const sync = layout === 'sync';
+      store.addBlock(
+        linkedDataFlavour,
+        { kind: sync ? 'sync' : 'database', layout: sync ? 'table' : layout },
+        parent,
+        index + 1
+      );
+    }
     // Keep an editable line after the embed and never discard typed content.
     if (index === parent.children.length - 1)
       store.addBlock('affine:paragraph', {}, parent);
@@ -100,6 +110,20 @@ const slash = SlashMenuConfigExtension('affine-linked-data', {
         action: ctx => insert(ctx, 'dashboard'),
       },
       {
+        name: label('actionButton'),
+        icon: PlayIcon(),
+        group: '3_Layout@3',
+        description: label('buttonInfo'),
+        searchAlias: [
+          'button',
+          'bouton',
+          'action',
+          'automation',
+          'automatisation',
+        ],
+        action: ctx => insert(ctx, 'button'),
+      },
+      {
         name: label('synced'),
         icon: LinkBlockIcon(),
         group: '3_Layout@2',
@@ -123,11 +147,14 @@ export class LinkedDataViewExtension extends ViewExtensionProvider<Options> {
   override effect() {
     super.effect();
     customElements.define('affine-linked-data', LinkedDataBlock);
+    customElements.define('affine-action-button', ActionButtonBlock);
   }
 
   override setup(context: ViewExtensionContext, options?: Options) {
     super.setup(context, options);
     context.register([
+      FlavourExtension(buttonFlavour),
+      BlockViewExtension(buttonFlavour, () => literal`affine-action-button`),
       FlavourExtension(linkedDataFlavour),
       BlockViewExtension(linkedDataFlavour, () => literal`affine-linked-data`),
     ]);

@@ -1236,9 +1236,25 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.appearanceSettings.menubar.windowBehavior.startMinimized.description"](): string;
     /**
+      * `Action`
+      */
+    ["com.affine.linked-data.action"](): string;
+    /**
+      * `Button`
+      */
+    ["com.affine.linked-data.actionButton"](): string;
+    /**
+      * `Up to 8 actions per button.`
+      */
+    ["com.affine.linked-data.actionLimit"](): string;
+    /**
       * `Add row`
       */
     ["com.affine.linked-data.add"](): string;
+    /**
+      * `Add action`
+      */
+    ["com.affine.linked-data.addAction"](): string;
     /**
       * `Add indicator`
       */
@@ -1268,6 +1284,18 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.blue"](): string;
     /**
+      * `Template content`
+      */
+    ["com.affine.linked-data.body"](): string;
+    /**
+      * `Run a sequence of actions from this note.`
+      */
+    ["com.affine.linked-data.buttonInfo"](): string;
+    /**
+      * `Button name`
+      */
+    ["com.affine.linked-data.buttonName"](): string;
+    /**
       * `Cancel`
       */
     ["com.affine.linked-data.cancel"](): string;
@@ -1283,6 +1311,18 @@ export function useAFFiNEI18N(): {
       * `Change source`
       */
     ["com.affine.linked-data.change"](): string;
+    /**
+      * `The button or its targets changed. Reopen it to review the changes.`
+      */
+    ["com.affine.linked-data.changed"](): string;
+    /**
+      * `Checked`
+      */
+    ["com.affine.linked-data.checked"](): string;
+    /**
+      * `Choose…`
+      */
+    ["com.affine.linked-data.choose"](): string;
     /**
       * `Choose a block`
       */
@@ -1308,9 +1348,23 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.configure"](): string;
     /**
+      * `Run actions`
+      */
+    ["com.affine.linked-data.confirmRun"](): string;
+    /**
       * `Rows`
       */
     ["com.affine.linked-data.count"](): string;
+    /**
+      * `Daily log`
+      */
+    ["com.affine.linked-data.daily"](): string;
+    /**
+      * `## Priorities
+    - [ ] First task
+    ## Notes`
+      */
+    ["com.affine.linked-data.dailyBody"](): string;
     /**
       * `Dashboard`
       */
@@ -1324,6 +1378,18 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.dataTable"](): string;
     /**
+      * `Date`
+      */
+    ["com.affine.linked-data.dateVar"](): string;
+    /**
+      * `Remove button`
+      */
+    ["com.affine.linked-data.deleteButton"](): string;
+    /**
+      * `You do not have permission to run these actions.`
+      */
+    ["com.affine.linked-data.denied"](): string;
+    /**
       * `Title Z–A`
       */
     ["com.affine.linked-data.desc"](): string;
@@ -1331,6 +1397,10 @@ export function useAFFiNEI18N(): {
       * `Unique values`
       */
     ["com.affine.linked-data.distinct"](): string;
+    /**
+      * `Edit button`
+      */
+    ["com.affine.linked-data.editButton"](): string;
     /**
       * `Edits update the original. Removing this link keeps the original.`
       */
@@ -1356,6 +1426,10 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.emptyValue"](): string;
     /**
+      * `Execution stopped. Check the note and any new pages before trying again.`
+      */
+    ["com.affine.linked-data.failedAction"](): string;
+    /**
       * `Value column`
       */
     ["com.affine.linked-data.field"](): string;
@@ -1372,6 +1446,10 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.findBlock"](): string;
     /**
+      * `Actions completed`
+      */
+    ["com.affine.linked-data.finished"](): string;
+    /**
       * `Gallery`
       */
     ["com.affine.linked-data.gallery"](): string;
@@ -1383,6 +1461,14 @@ export function useAFFiNEI18N(): {
       * `First 50 groups shown.`
       */
     ["com.affine.linked-data.groupsLimit"](): string;
+    /**
+      * `Insert text below the button`
+      */
+    ["com.affine.linked-data.insertAction"](): string;
+    /**
+      * `Complete the actions and check each target.`
+      */
+    ["com.affine.linked-data.invalidAction"](): string;
     /**
       * `Line`
       */
@@ -1407,6 +1493,17 @@ export function useAFFiNEI18N(): {
       * `Maximum`
       */
     ["com.affine.linked-data.maximum"](): string;
+    /**
+      * `Meeting notes`
+      */
+    ["com.affine.linked-data.meeting"](): string;
+    /**
+      * `## Topics
+    ## Decisions
+    ## Next steps
+    - [ ] Follow up`
+      */
+    ["com.affine.linked-data.meetingBody"](): string;
     /**
       * `Indicator`
       */
@@ -1440,6 +1537,14 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.newList"](): string;
     /**
+      * `Last row added by this button`
+      */
+    ["com.affine.linked-data.newRow"](): string;
+    /**
+      * `New value`
+      */
+    ["com.affine.linked-data.newValue"](): string;
+    /**
       * `Move later`
       */
     ["com.affine.linked-data.next"](): string;
@@ -1455,6 +1560,14 @@ export function useAFFiNEI18N(): {
       * `No data source on this page. Start with a table or database.`
       */
     ["com.affine.linked-data.noSources"](): string;
+    /**
+      * `Add a select property with options or a checkbox to this database.`
+      */
+    ["com.affine.linked-data.noStatus"](): string;
+    /**
+      * `Add a database on this page first.`
+      */
+    ["com.affine.linked-data.noTarget"](): string;
     /**
       * `No matching values`
       */
@@ -1472,6 +1585,18 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.original"](): string;
     /**
+      * `Create page from template`
+      */
+    ["com.affine.linked-data.pageAction"](): string;
+    /**
+      * `Page title`
+      */
+    ["com.affine.linked-data.pageTitle"](): string;
+    /**
+      * `Current page`
+      */
+    ["com.affine.linked-data.pageVar"](): string;
+    /**
       * `Loading source…`
       */
     ["com.affine.linked-data.pending"](): string;
@@ -1480,9 +1605,21 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.positiveOnly"](): string;
     /**
+      * `Start from a template`
+      */
+    ["com.affine.linked-data.presets"](): string;
+    /**
+      * `Review actions`
+      */
+    ["com.affine.linked-data.previewActions"](): string;
+    /**
       * `Move earlier`
       */
     ["com.affine.linked-data.previous"](): string;
+    /**
+      * `Status or checkbox`
+      */
+    ["com.affine.linked-data.property"](): string;
     /**
       * `Purple`
       */
@@ -1495,6 +1632,10 @@ export function useAFFiNEI18N(): {
       * `Remove link`
       */
     ["com.affine.linked-data.remove"](): string;
+    /**
+      * `Remove action`
+      */
+    ["com.affine.linked-data.removeAction"](): string;
     /**
       * `Remove widget`
       */
@@ -1512,6 +1653,18 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.ring"](): string;
     /**
+      * `Add database row`
+      */
+    ["com.affine.linked-data.rowAction"](): string;
+    /**
+      * `Row title`
+      */
+    ["com.affine.linked-data.rowTitle"](): string;
+    /**
+      * `Save button`
+      */
+    ["com.affine.linked-data.saveButton"](): string;
+    /**
       * `Document spreadsheet`
       */
     ["com.affine.linked-data.sheetSource"](): string;
@@ -1527,6 +1680,10 @@ export function useAFFiNEI18N(): {
       * `Simple table`
       */
     ["com.affine.linked-data.sourceTable"](): string;
+    /**
+      * `Update status`
+      */
+    ["com.affine.linked-data.statusAction"](): string;
     /**
       * `Sum`
       */
@@ -1544,9 +1701,25 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.table"](): string;
     /**
+      * `Database on this page`
+      */
+    ["com.affine.linked-data.targetDatabase"](): string;
+    /**
+      * `Row`
+      */
+    ["com.affine.linked-data.targetRow"](): string;
+    /**
+      * `New task`
+      */
+    ["com.affine.linked-data.task"](): string;
+    /**
       * `Teal`
       */
     ["com.affine.linked-data.teal"](): string;
+    /**
+      * `Use ## for a heading and - [ ] for a task.`
+      */
+    ["com.affine.linked-data.templateHint"](): string;
     /**
       * `Text`
       */
@@ -1564,9 +1737,17 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.tileType"](): string;
     /**
+      * `Time`
+      */
+    ["com.affine.linked-data.timeVar"](): string;
+    /**
       * `Title`
       */
     ["com.affine.linked-data.title"](): string;
+    /**
+      * `Unchecked`
+      */
+    ["com.affine.linked-data.unchecked"](): string;
     /**
       * `Layout`
       */

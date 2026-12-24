@@ -1,7 +1,8 @@
 import { css } from 'lit';
 
 export const styles = css`
-  affine-linked-data {
+  affine-linked-data,
+  affine-action-button {
     display: block;
     min-width: 0;
     margin: 10px 0;
