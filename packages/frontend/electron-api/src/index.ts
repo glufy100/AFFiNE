@@ -5,6 +5,7 @@ import type {
 import type {
   events as mainEvents,
   handlers as mainHandlers,
+  LocalMcpRequest,
 } from '@affine/electron/main/exposed';
 import type { AppInfo } from '@affine/electron/preload/electron-api';
 import type { SharedStorage } from '@affine/electron/preload/shared-storage';
@@ -40,7 +41,16 @@ export type ClientHandler = Omit<MainClientHandlers, 'import'> &
   HelperHandlers & {
     import: MainClientHandlers['import'] & ImportPreloadHandlers;
   };
-export type ClientEvents = MainEvents & HelperEvents;
+export type ClientEvents = MainEvents &
+  HelperEvents & {
+    localMcp: {
+      request(callback: (request: LocalMcpRequest) => void): () => void;
+    };
+  };
+export type {
+  LocalMcpCall,
+  LocalMcpRequest,
+} from '@affine/electron/main/exposed';
 
 export const appInfo = (globalThis as any).__appInfo as AppInfo | null;
 export const apis = (globalThis as any).__apis as ClientHandler | undefined;

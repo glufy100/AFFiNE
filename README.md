@@ -20,6 +20,7 @@ Open **Getting Started → Editor workshop**. Change a value in the budget sprea
 | Share data between notes without copying it | [Linked databases and synced blocks](docs/editor-v2.md) |
 | Follow live totals and filtered views | [Dashboards](docs/editor-v3.md) |
 | Turn repeated tasks into reusable actions | [Buttons and templates](docs/editor-v4.md) |
+| Connect Codex to a workspace on this computer | [Local MCP](docs/local-mcp.md) |
 
 ## What changes in this edition
 

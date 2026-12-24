@@ -27,3 +27,5 @@ export const getExposedMeta = () => {
 
 export type MainIPCHandlerMap = typeof handlers;
 export type MainIPCEventMap = typeof events;
+
+export type { LocalMcpCall, LocalMcpRequest } from './local-mcp/tools';

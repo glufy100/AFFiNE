@@ -103,6 +103,10 @@ vi.mock('./calendar/setting-panel', () => ({
   CalendarSettingPanel: () => null,
 }));
 
+vi.mock('./mcp-server/local-panel', () => ({
+  LocalMcpPanel: () => null,
+}));
+
 vi.mock('./mcp-server/setting-panel', () => ({
   McpServerSettingPanel: () => null,
 }));

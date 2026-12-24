@@ -10152,6 +10152,78 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.integration.calendar.no-calendar"](): string;
     /**
+      * `Local MCP`
+      */
+    ["com.affine.integration.local-mcp.name"](): string;
+    /**
+      * `Connect Codex to this workspace through the desktop app.`
+      */
+    ["com.affine.integration.local-mcp.desc"](): string;
+    /**
+      * `Read and search`
+      */
+    ["com.affine.integration.local-mcp.read"](): string;
+    /**
+      * `Give the local client access to readable notes and spreadsheet ranges in this workspace. Your AI client may send results to its provider. Closing this tab stops access.`
+      */
+    ["com.affine.integration.local-mcp.details"](): string;
+    /**
+      * `Allow writing`
+      */
+    ["com.affine.integration.local-mcp.write"](): string;
+    /**
+      * `Allow new pages and text appended to notes. Existing content cannot be replaced or deleted.`
+      */
+    ["com.affine.integration.local-mcp.limits"](): string;
+    /**
+      * `Connect Codex`
+      */
+    ["com.affine.integration.local-mcp.connect"](): string;
+    /**
+      * `Copy the command and run it once in Terminal. Restart Codex to refresh its tools whenever you change write access. Keep this workspace open.`
+      */
+    ["com.affine.integration.local-mcp.steps"](): string;
+    /**
+      * `Copy command`
+      */
+    ["com.affine.integration.local-mcp.command"](): string;
+    /**
+      * `Copy config.toml`
+      */
+    ["com.affine.integration.local-mcp.toml"](): string;
+    /**
+      * `Copied`
+      */
+    ["com.affine.integration.local-mcp.copied"](): string;
+    /**
+      * `Unable to start. Check whether another AFFiNE tab already has Local MCP enabled.`
+      */
+    ["com.affine.integration.local-mcp.error"](): string;
+    /**
+      * `Unable to copy. Check clipboard access.`
+      */
+    ["com.affine.integration.local-mcp.copyError"](): string;
+    /**
+      * `Off`
+      */
+    ["com.affine.integration.local-mcp.off"](): string;
+    /**
+      * `Read only`
+      */
+    ["com.affine.integration.local-mcp.enabled"](): string;
+    /**
+      * `Read and write`
+      */
+    ["com.affine.integration.local-mcp.editing"](): string;
+    /**
+      * `Other clients`
+      */
+    ["com.affine.integration.local-mcp.client"](): string;
+    /**
+      * `Copy JSON`
+      */
+    ["com.affine.integration.local-mcp.json"](): string;
+    /**
       * `MCP Server`
       */
     ["com.affine.integration.mcp-server.name"](): string;

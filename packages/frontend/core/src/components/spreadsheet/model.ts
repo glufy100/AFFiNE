@@ -1,4 +1,7 @@
-import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
+import {
+  spreadsheetKey,
+  spreadsheetMap,
+} from '@affine/core/modules/doc/spreadsheet-storage';
 import type { Editor } from '@affine/core/modules/editor';
 import { I18n } from '@affine/i18n';
 import type { Doc as YDoc, Map as YMap } from 'yjs';
@@ -27,6 +30,15 @@ const subscriptions = new WeakMap<SpreadsheetEditor, Set<() => void>>();
 // Only keys accepted by coordinates() represent cells.
 export function sheetMap(editor: SpreadsheetEditor) {
   return spreadsheetMap(editor.doc.yDoc);
+}
+
+// A document can have sheet preferences or a chart without any cells.
+export function hasSpreadsheetCells({ spaceDoc }: { spaceDoc: YDoc }) {
+  if (!spaceDoc.share.has(spreadsheetKey)) return false;
+  for (const key of spreadsheetMap(spaceDoc).keys()) {
+    if (coordinates(key)) return true;
+  }
+  return false;
 }
 
 export function sheetIsOpen(editor: SpreadsheetEditor) {

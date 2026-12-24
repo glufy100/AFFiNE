@@ -1,0 +1,87 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { type Access, executeTool } from './documents';
+
+vi.mock('@blocksuite/affine/store', () => ({ Text: class {} }));
+
+function fixture() {
+  const page = {
+    id: 'note',
+    title$: { value: 'Example' },
+    waitForSyncReady: vi.fn(async () => {}),
+    addPriorityLoad: () => vi.fn(),
+    blockSuiteDoc: {
+      readonly: false,
+      root: { children: [] },
+      addBlock: vi.fn(),
+    },
+  };
+  const release = vi.fn();
+  const ids = { value: ['note'] };
+  const docs = {
+    list: { nonTrashDocsIds$: ids },
+    open: vi.fn(() => ({ doc: page, release })),
+    createDoc: vi.fn(),
+  };
+  const guard = {
+    can: vi.fn(
+      async (permission: string, _id?: string) => permission === 'Doc_Read'
+    ),
+  };
+  const check = vi.fn();
+  const access = { docs, guard, check } as unknown as Access;
+  return { access, page, docs, ids, guard, release, check };
+}
+
+describe('local MCP workspace permissions', () => {
+  it('does not open a trashed, inaccessible or foreign note', async () => {
+    const { access, docs, ids, guard } = fixture();
+    const read = (docId: string) =>
+      executeTool(access, { name: 'read_document', args: { docId } });
+    await expect(read('foreign')).rejects.toThrow('unavailable');
+    guard.can.mockResolvedValue(false);
+    await expect(read('note')).rejects.toThrow('unavailable');
+    ids.value = [];
+    await expect(read('note')).rejects.toThrow('unavailable');
+    expect(docs.open).not.toHaveBeenCalled();
+  });
+
+  it('checks create and update rights separately, even in a writable session', async () => {
+    const { access, page, docs, guard, release } = fixture();
+    await expect(
+      executeTool(access, {
+        name: 'create_document',
+        args: { title: 'Title', text: 'hello' },
+      })
+    ).rejects.toThrow('Cannot create');
+    await expect(
+      executeTool(access, {
+        name: 'append_to_document',
+        args: { docId: 'note', text: 'hello' },
+      })
+    ).rejects.toThrow('read-only');
+    expect(guard.can).toHaveBeenCalledWith('Doc_Update', 'note');
+    expect(guard.can).toHaveBeenCalledWith('Workspace_CreateDoc');
+    expect(docs.createDoc).not.toHaveBeenCalled();
+    expect(page.blockSuiteDoc.addBlock).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it('drops a pending write if the session is revoked during loading', async () => {
+    const { access, page, guard, check, release } = fixture();
+    guard.can.mockResolvedValue(true);
+    page.waitForSyncReady.mockImplementationOnce(async () => {
+      check.mockImplementation((write: boolean) => {
+        if (write) throw new Error('revoked');
+      });
+    });
+    await expect(
+      executeTool(access, {
+        name: 'append_to_document',
+        args: { docId: 'note', text: 'hello' },
+      })
+    ).rejects.toThrow('revoked');
+    expect(page.blockSuiteDoc.addBlock).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledOnce();
+  });
+});

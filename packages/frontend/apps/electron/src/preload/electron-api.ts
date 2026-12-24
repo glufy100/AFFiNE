@@ -7,6 +7,7 @@ import { ipcRenderer, webUtils } from 'electron';
 import { Subject } from 'rxjs';
 import { z } from 'zod';
 
+import type { LocalMcpRequest } from '../main/local-mcp/tools';
 import type {
   CreateImportSessionFromSourceOptions,
   NativeImportBrowserSource,
@@ -17,6 +18,7 @@ import {
   AFFINE_EVENT_SUBSCRIBE_CHANNEL_NAME,
   type ExposedMeta,
   type HelperToRenderer,
+  LOCAL_MCP_CHANNEL,
   type RendererToHelper,
 } from '../shared/type';
 
@@ -339,4 +341,16 @@ export const apis = {
 export const events = {
   ...mainAPIs.events,
   ...helperAPIs.events,
+  localMcp: {
+    request(callback: (request: LocalMcpRequest) => void) {
+      const listener = (
+        _: Electron.IpcRendererEvent,
+        request: LocalMcpRequest
+      ) => callback(request);
+      ipcRenderer.on(LOCAL_MCP_CHANNEL, listener);
+      return () => {
+        ipcRenderer.off(LOCAL_MCP_CHANNEL, listener);
+      };
+    },
+  },
 };
