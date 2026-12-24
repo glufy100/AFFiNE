@@ -1,3 +1,4 @@
+import { LinkedDataStoreExtension } from '@affine/core/blocksuite/linked-data/model';
 import { AIStoreExtension } from '@affine/core/blocksuite/store-extensions/ai';
 import type { FeatureFlagService } from '@affine/core/modules/feature-flag';
 import { StoreExtensionManager } from '@blocksuite/affine/ext-loader';
@@ -27,6 +28,7 @@ class StoreProvider {
   constructor() {
     this._manager = new StoreExtensionManager([
       ...getInternalStoreExtensions(),
+      LinkedDataStoreExtension,
       AIStoreExtension,
       FeatureFlagStoreExtension,
     ]);

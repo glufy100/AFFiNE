@@ -1,4 +1,6 @@
 import { notify } from '@affine/component';
+import { label } from '@affine/core/blocksuite/linked-data/labels';
+import { linkDatabase } from '@affine/core/blocksuite/linked-data/model';
 import {
   generateUrl,
   type UseSharingUrl,
@@ -13,7 +15,11 @@ import {
   type MenuOptions,
 } from '@blocksuite/affine/components/context-menu';
 import type { DatabaseBlockModel } from '@blocksuite/affine/model';
-import { LinkIcon } from '@blocksuite/icons/lit';
+import {
+  DatabaseListViewIcon,
+  GridIcon,
+  LinkIcon,
+} from '@blocksuite/icons/lit';
 import type { FrameworkProvider } from '@toeverything/infra';
 
 export function createDatabaseOptionsConfig(framework: FrameworkProvider) {
@@ -21,7 +27,19 @@ export function createDatabaseOptionsConfig(framework: FrameworkProvider) {
     configure: (model: DatabaseBlockModel, options: MenuOptions) => {
       const items = options.items;
 
-      items.splice(2, 0, createCopyLinkToBlockMenuItem(framework, model));
+      items.splice(
+        2,
+        0,
+        ...(['list', 'gallery'] as const).map(layout =>
+          menu.action({
+            name: label(layout === 'list' ? 'newList' : 'newGallery'),
+            prefix: layout === 'list' ? DatabaseListViewIcon() : GridIcon(),
+            hide: () => model.store.readonly,
+            select: () => linkDatabase(model, layout),
+          })
+        ),
+        createCopyLinkToBlockMenuItem(framework, model)
+      );
 
       return options;
     },
