@@ -3,6 +3,7 @@ import { BlockSuiteError, ErrorCode } from '@blocksuite/global/exceptions';
 import { nextTick } from '@blocksuite/global/utils';
 import { Subject } from 'rxjs';
 
+import { StoreExtensionIdentifier } from '../extension/store-extension.js';
 import { BlockModel } from '../model/block/block-model.js';
 import { type DraftModel, toDraftModel } from '../model/block/draft.js';
 import type { BlockSchemaType } from '../model/block/zod.js';
@@ -120,6 +121,9 @@ export class Transformer {
         meta,
         blocks,
       };
+      doc.provider.getAll(StoreExtensionIdentifier).forEach(extension => {
+        extension.exportSnapshot?.(docSnapshot);
+      });
       this._slots.afterExport.next({
         type: 'page',
         page: doc,
@@ -209,6 +213,9 @@ export class Transformer {
         undefined,
         options.replaceExisting
       );
+      doc.provider.getAll(StoreExtensionIdentifier).forEach(extension => {
+        extension.importSnapshot?.(snapshot, options.replaceExisting ?? false);
+      });
       this._slots.afterImport.next({
         type: 'page',
         snapshot,

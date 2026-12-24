@@ -36,6 +36,46 @@ Lifecycle hook when the yjs document is disposed.
 
 ***
 
+### exportSnapshot()?
+
+> `optional` **exportSnapshot**(`snapshot`): `void`
+
+Document-level state that is not part of any block's properties.
+
+#### Parameters
+
+##### snapshot
+
+`DocSnapshot`
+
+#### Returns
+
+`void`
+
+***
+
+### importSnapshot()?
+
+> `optional` **importSnapshot**(`snapshot`, `replaceExisting`): `void`
+
+Called after restoring the block tree, never for a pasted slice.
+
+#### Parameters
+
+##### snapshot
+
+`DocSnapshot`
+
+##### replaceExisting
+
+`boolean`
+
+#### Returns
+
+`void`
+
+***
+
 ### loaded()
 
 > **loaded**(): `void`

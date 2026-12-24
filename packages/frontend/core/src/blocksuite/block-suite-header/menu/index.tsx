@@ -5,6 +5,7 @@ import {
   MenuSeparator,
   MenuSub,
 } from '@affine/component/ui/menu';
+import { placeEditorChart } from '@affine/core/blocksuite/chart/placement';
 import { PageHistoryModal } from '@affine/core/components/affine/page-history-modal';
 import { useGuard } from '@affine/core/components/guard';
 import { useBlockSuiteMetaHelper } from '@affine/core/components/hooks/affine/use-block-suite-meta-helper';
@@ -12,6 +13,9 @@ import { useEnableCloud } from '@affine/core/components/hooks/affine/use-enable-
 import { useExportPage } from '@affine/core/components/hooks/affine/use-export-page';
 import { Export, MoveToTrash } from '@affine/core/components/page-list';
 import { IsFavoriteIcon } from '@affine/core/components/pure/icons';
+import { setDefaultDocumentMode } from '@affine/core/components/spreadsheet/model';
+import { useSpreadsheetMode } from '@affine/core/components/spreadsheet/spreadsheet';
+import { useSpreadsheetCsv } from '@affine/core/components/spreadsheet/use-csv';
 import { useDetailPageHeaderResponsive } from '@affine/core/desktop/pages/workspace/detail-page/use-header-responsive';
 import { WorkspaceDialogService } from '@affine/core/modules/dialogs';
 import { EditorService } from '@affine/core/modules/editor';
@@ -25,6 +29,7 @@ import { useI18n } from '@affine/i18n';
 import { track } from '@affine/track';
 import type { Store } from '@blocksuite/affine/store';
 import {
+  ChartPanelIcon,
   DuplicateIcon,
   EdgelessIcon,
   EditIcon,
@@ -70,6 +75,13 @@ export const PageHeaderMenuButton = ({
     editorService.editor.doc.meta$.map(meta => meta.trash)
   );
 
+  // Keep the import alive while the file picker closes the dropdown.
+  const canEdit = useGuard('Doc_Update', page.id);
+  const readonly = useLiveData(editorService.editor.readOnlyMode$);
+  const csv = useSpreadsheetCsv(
+    editorService.editor,
+    !!canEdit && !readonly && !isInTrash
+  );
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [openHistoryTipsModal, setOpenHistoryTipsModal] = useState(false);
 
@@ -96,6 +108,9 @@ export const PageHeaderMenuButton = ({
       <Menu
         items={
           <PageHeaderMenuItem
+            csv={csv}
+            canEdit={!!canEdit}
+            isReadOnlyMode={!!readonly}
             page={page}
             containerWidth={containerWidth}
             rename={rename}
@@ -130,12 +145,18 @@ export const PageHeaderMenuButton = ({
 
 // fixme: refactor this file
 const PageHeaderMenuItem = ({
+  csv: { importCsv, exportCsv },
+  canEdit,
+  isReadOnlyMode,
   rename,
   page,
   isJournal,
   containerWidth,
   openHistoryModal,
 }: PageMenuProps & {
+  csv: ReturnType<typeof useSpreadsheetCsv>;
+  canEdit: boolean;
+  isReadOnlyMode: boolean;
   openHistoryModal: () => void;
 }) => {
   const pageId = page?.id;
@@ -224,8 +245,7 @@ const PageHeaderMenuItem = ({
 
   const handleSwitchMode = useCallback(() => {
     const mode = primaryMode === 'page' ? 'edgeless' : 'page';
-    editorService.editor.setMode(mode);
-    editorService.editor.doc.setPrimaryMode(mode);
+    setDefaultDocumentMode(editorService.editor, mode);
     track.$.header.docOptions.switchPageMode({
       mode,
     });
@@ -338,12 +358,9 @@ const PageHeaderMenuItem = ({
     openInAppService?.showOpenInAppPage();
   }, [openInAppService]);
 
-  const canEdit = useGuard('Doc_Update', pageId);
   const canMoveToTrash = useGuard('Doc_Trash', pageId);
-  const isReadOnlyMode = useLiveData(
-    useServiceOptional(EditorService)?.editor.readOnlyMode$
-  );
 
+  const sheetOpen = useSpreadsheetMode(editorService.editor);
   return (
     <>
       {showResponsiveMenu ? ResponsiveMenuItems : null}
@@ -443,7 +460,38 @@ const PageHeaderMenuItem = ({
       >
         {t['Import']()}
       </MenuItem>
-      <Export exportHandler={exportHandler} pageMode={currentMode} />
+      {!sheetOpen && (
+        <MenuItem
+          prefixIcon={<ChartPanelIcon />}
+          data-testid="insert-chart"
+          onSelect={() => {
+            void placeEditorChart(
+              editorService.editor,
+              editorService.editor.mode$.value
+            ).catch(() =>
+              toast(t['com.affine.spreadsheet.chart.insert-error']())
+            );
+          }}
+          disabled={!canEdit || isReadOnlyMode}
+        >
+          {t['com.affine.spreadsheet.chart.insert']()}
+        </MenuItem>
+      )}
+      {sheetOpen && (
+        <MenuItem
+          prefixIcon={<ImportIcon />}
+          data-testid="import-csv"
+          onSelect={importCsv}
+          disabled={!canEdit || isReadOnlyMode}
+        >
+          {t['com.affine.spreadsheet.csv.import']()}
+        </MenuItem>
+      )}
+      <Export
+        exportHandler={exportHandler}
+        pageMode={currentMode}
+        exportCsv={sheetOpen ? exportCsv : undefined}
+      />
       <MenuSeparator />
       <MoveToTrash
         data-testid="editor-option-menu-delete"
