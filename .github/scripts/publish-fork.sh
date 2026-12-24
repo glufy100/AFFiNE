@@ -5,8 +5,7 @@ repo="${GITHUB_REPOSITORY:?}"
 source_sha="${GITHUB_SHA:?}"
 short="${source_sha:0:12}"
 case "${GITHUB_REF_NAME:?}" in
-  feat/editor-v4) edition=editor-v4; name="Editor V4" ;;
-  feat/spreadsheet-editor-v4) edition=spreadsheet-editor-v4; name="Spreadsheet + Editor V4" ;;
+  affine-classic) edition=classic; name="Classic" ;;
   *) echo "::error::Unsupported release branch"; exit 1 ;;
 esac
 tag="$edition-$short"
@@ -52,7 +51,7 @@ url="https://github.com/$repo"
 download="$url/releases/download/$tag"
 notes="$RUNNER_TEMP/release.md"
 cat > "$notes" <<EOF
-Community build of AFFiNE $name. [Editor guide]($url/blob/$source_sha/docs/editor-v4.md) · [Source]($url/commit/$source_sha) · [Build and tests]($url/actions/runs/$BUILD_RUN) · [SHA-256 checksums]($download/SHA256SUMS)
+AFFiNE $name with spreadsheets, charts and all four editor updates. [Editor guide]($url/blob/$source_sha/docs/editor-v4.md) · [Source]($url/commit/$source_sha) · [Build and tests]($url/actions/runs/$BUILD_RUN) · [SHA-256 checksums]($download/SHA256SUMS)
 
 | System | Download | Installation |
 | --- | --- | --- |

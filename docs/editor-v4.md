@@ -1,6 +1,6 @@
 # Editor V4 · Buttons and templates
 
-[Editor V4](https://github.com/glufy100/AFFiNE/tree/feat/editor-v4) includes [page layouts](editor-v1.md), [linked data](editor-v2.md) and [dashboards](editor-v3.md). [The combined edition](https://github.com/glufy100/AFFiNE/tree/feat/spreadsheet-editor-v4) also includes spreadsheets and charts.
+Use a button to create a page from a template or add a task to a database.
 
 ## Create a meeting page and a follow-up task
 
@@ -35,4 +35,4 @@ Other lines become plain paragraphs. A button can run up to eight actions. Each 
 - Buttons run only after confirmation and require edit access. Creating a page also requires workspace permission. Public previews cannot run actions.
 - Database actions target a native database on the button's own page. They cannot change another note through a linked view or edit spreadsheet cells.
 - If a target is missing, edit the button and select a valid target. If a value changed after the preview, review the actions again. If execution stops partway through, check the note and any new pages before retrying. Changes to separate pages cannot be undone as one operation.
-- Use a compatible V4 client on each device. In [Releases](https://github.com/glufy100/AFFiNE/releases), look for `editor-v4-` or `spreadsheet-editor-v4-` after a successful build.
+- Use a compatible V4 client on each device.

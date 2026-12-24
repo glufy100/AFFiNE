@@ -1,6 +1,13 @@
 # AFFiNE Community
 
-An independent, free fork of [AFFiNE](https://github.com/toeverything/AFFiNE) by glufy100. The **affine-community** branch combines the spreadsheet and chart tools with all four editor updates. It is maintained separately from the upstream project.
+Default edition for local editing and self-hosting, with billing and checkout removed. This independent fork of [AFFiNE](https://github.com/toeverything/AFFiNE) by glufy100 includes the spreadsheet, live charts and all four editor updates.
+
+## Choose a full edition
+
+- [Community](https://github.com/glufy100/AFFiNE/tree/affine-community) is the default branch. It omits the payment services and purchase screens.
+- [Classic](https://github.com/glufy100/AFFiNE/tree/affine-classic) keeps the upstream services and their access controls.
+
+Both editions include the same editing tools. New shared features go into these two branches. The five branches below are for reviewing specific contributions.
 
 ## Try it in a new workspace
 
@@ -24,7 +31,21 @@ Open **Getting Started → Editor workshop**. Change a value in the budget sprea
 
 See the [build guide](docs/BUILDING.md). Use a separate test profile and a fresh test database when trying this branch. Older clients that call billing or license-management APIs need their matching server.
 
-[Build & Test](https://github.com/glufy100/AFFiNE/actions/workflows/build-test.yml) runs the full platform matrix on pushes to this branch. Community builds are for testing. Automatic publication of installers and server images remains off for this branch. Older V4 releases are separate editions.
+[Build & Test](https://github.com/glufy100/AFFiNE/actions/workflows/build-test.yml) runs the full platform matrix on pushes to this branch. Community builds are for testing. Automatic publication of installers and server images remains off for this branch.
+
+## Review one feature at a time
+
+The spreadsheet and V1 start independently from [the same upstream commit](https://github.com/glufy100/AFFiNE/commit/93d43f3c0c99a4f7be8861c3c5421667548abfbb). V2 through V4 build on the previous editor version. None of the four editor branches includes the spreadsheet app. Each comparison below shows one change, its guide and its tests.
+
+| Contribution | Branch | Review only this change |
+| --- | --- | --- |
+| Spreadsheet and live charts | [affine-spreadsheet](https://github.com/glufy100/AFFiNE/tree/affine-spreadsheet) | [From upstream base](https://github.com/glufy100/AFFiNE/compare/93d43f3c0c99a4f7be8861c3c5421667548abfbb...affine-spreadsheet) |
+| V1 · Columns and collapsible sections | [affine-v1-columns-and-toggles](https://github.com/glufy100/AFFiNE/tree/affine-v1-columns-and-toggles) | [From upstream base](https://github.com/glufy100/AFFiNE/compare/93d43f3c0c99a4f7be8861c3c5421667548abfbb...affine-v1-columns-and-toggles) |
+| V2 · Linked databases and synced blocks | [affine-v2-linked-databases-and-synced-blocks](https://github.com/glufy100/AFFiNE/tree/affine-v2-linked-databases-and-synced-blocks) | [From V1](https://github.com/glufy100/AFFiNE/compare/affine-v1-columns-and-toggles...affine-v2-linked-databases-and-synced-blocks) |
+| V3 · Live dashboards | [affine-v3-dashboards](https://github.com/glufy100/AFFiNE/tree/affine-v3-dashboards) | [From V2](https://github.com/glufy100/AFFiNE/compare/affine-v2-linked-databases-and-synced-blocks...affine-v3-dashboards) |
+| V4 · Buttons and page templates | [affine-v4-buttons-and-templates](https://github.com/glufy100/AFFiNE/tree/affine-v4-buttons-and-templates) | [From V3](https://github.com/glufy100/AFFiNE/compare/affine-v3-dashboards...affine-v4-buttons-and-templates) |
+
+For a pull request within the fork, use the previous editor branch as the base for V2, V3 or V4. For an upstream pull request, wait until the prerequisite changes are merged, then rebase the individual change onto the target branch. Otherwise GitHub will include the earlier changes too. Review the diff before submitting.
 
 ## Licensing and attribution
 

@@ -1,6 +1,6 @@
 # Editor V2 · Linked data
 
-V2 keeps [columns and foldable sections](editor-v1.md) and adds live references between notes in the same workspace. Choose [Editor V2](https://github.com/glufy100/AFFiNE/tree/feat/editor-v2) for the editor or [the combined edition](https://github.com/glufy100/AFFiNE/tree/feat/spreadsheet-editor-v2) to include spreadsheets and charts.
+Show a database or a block on another page in the same workspace. Changes to the original appear everywhere you use it.
 
 ## Show one database on several pages
 
@@ -27,4 +27,4 @@ The commands also work inside a [column](editor-v1.md). In Edgeless, open a note
 
 Readers need access to the source page. Editing requires both a writable destination and permission to update the original. Public previews do not load linked content. If the source disappears, restore it or choose another block. Copying the link into a different workspace does not transfer its contents.
 
-Use a V2 client on each device that edits these notes. Back up your workspace before switching editions. Desktop builds share the internal app channel. After all required checks pass, look for `editor-v2-` or `spreadsheet-editor-v2-` in [Releases](https://github.com/glufy100/AFFiNE/releases). On an Apple Silicon Mac, select `AFFiNE-macOS-arm64.dmg` in the matching release.
+Use a client that supports linked databases and synced blocks on all devices where you edit these notes.
