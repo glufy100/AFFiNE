@@ -111,7 +111,7 @@ export class BackendRuntimeProvider
     await this.runtime.start();
     if (!env.flavors.script) this.startWorkspaceLifecycleMigrations();
     await this.event?.emitAsync('backendRuntime.configApplied', {
-      updates: { payment: {}, indexer: {}, copilot: {}, crypto: {}, oauth: {} },
+      updates: { indexer: {}, copilot: {}, crypto: {}, oauth: {} },
     });
     const health = await this.health();
     this.logger.log(
@@ -147,7 +147,6 @@ export class BackendRuntimeProvider
       !updates.db &&
       !updates.auth &&
       !updates.oauth &&
-      !updates.payment &&
       !updates.indexer &&
       !updates.storages
     ) {

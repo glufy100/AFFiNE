@@ -62,9 +62,7 @@ import { CaptchaModule } from './plugins/captcha';
 import { CopilotModule, CopilotWorkerModule } from './plugins/copilot';
 import { GCloudModule } from './plugins/gcloud';
 import { IndexerModule } from './plugins/indexer';
-import { LicenseModule } from './plugins/license';
 import { OAuthModule } from './plugins/oauth';
-import { PaymentModule } from './plugins/payment';
 import { WorkerModule } from './plugins/worker';
 import { ServerRealtimeHandlersModule } from './realtime-handlers.module';
 
@@ -210,8 +208,6 @@ export function buildAppModule(env: Env) {
       StorageApiModule,
       ServerConfigResolverModule,
       WorkspaceModule,
-      LicenseModule,
-      PaymentModule,
       CopilotModule,
       CaptchaModule,
       OAuthModule,

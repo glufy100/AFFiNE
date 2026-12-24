@@ -107,9 +107,6 @@ export class ChatInputPreference extends SignalWatcher(
   @property({ attribute: false })
   accessor notificationService!: NotificationService;
 
-  @property({ attribute: false })
-  accessor onAISubscribe!: () => Promise<void>;
-
   private readonly model = computed(() =>
     this.aiModelService.models.value.find(
       model => model.id === this.aiModelService.modelId.value
@@ -169,9 +166,8 @@ export class ChatInputPreference extends SignalWatcher(
                   select: () => {
                     if (!model.available) {
                       this.notificationService.toast(
-                        'This model requires an AFFiNE AI subscription.'
+                        'This model is unavailable for this account.'
                       );
-                      this.onAISubscribe().catch(console.error);
                       return;
                     }
                     this.aiModelService.setModel(model.id);

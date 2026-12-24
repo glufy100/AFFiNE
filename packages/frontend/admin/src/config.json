@@ -383,24 +383,6 @@
       "link": "https://developer.apple.com/documentation/sign_in_with_apple/sign_in_with_apple_js/implementing_sign_in_with_apple_in_your_app"
     }
   },
-  "payment": {
-    "showLifetimePrice": {
-      "type": "Boolean",
-      "desc": "Whether enable lifetime price and allow user to pay for it."
-    },
-    "enabled": {
-      "type": "Boolean",
-      "desc": "Whether to enable payment integration."
-    },
-    "stripe": {
-      "type": "Object",
-      "desc": "Stripe SDK options and credentials."
-    },
-    "revenuecat": {
-      "type": "Object",
-      "desc": "RevenueCat integration configuration."
-    }
-  },
   "worker": {
     "allowedOrigin": {
       "type": "Array",

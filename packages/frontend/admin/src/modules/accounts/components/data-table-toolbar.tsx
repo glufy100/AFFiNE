@@ -20,7 +20,6 @@ import { useRightPanel } from '../../panel/context';
 import type { UserType } from '../schema';
 import { ExportUsersDialog } from './export-users-dialog';
 import { ImportUsersDialog } from './import-users';
-import { PaymentReviewPanel } from './payment-review';
 import { CreateUserForm } from './user-form';
 
 interface DataTableToolbarProps<TData> {
@@ -41,7 +40,7 @@ export function DataTableToolbar<TData>({
   onFeaturesChange,
 }: DataTableToolbarProps<TData>) {
   const [value, setValue] = useState(keyword);
-  const [pendingPanel, setPendingPanel] = useState<'create' | 'payment'>();
+  const [pendingPanel, setPendingPanel] = useState<'create'>();
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const debouncedValue = useDebouncedValue(value, 500);
@@ -87,23 +86,16 @@ export function DataTableToolbar<TData>({
     [onFeaturesChange]
   );
 
-  const openPaymentReview = () => {
-    setPanelContent(<PaymentReviewPanel key={crypto.randomUUID()} />);
-    openPanel();
-  };
-  const openAccountPanel = (panel: 'create' | 'payment') => {
+  const openAccountPanel = (panel: 'create') => {
     if (hasDirtyChanges) {
       setPendingPanel(panel);
-    } else if (panel === 'create') {
-      openCreateUser();
     } else {
-      openPaymentReview();
+      openCreateUser();
     }
   };
   const handleDiscardConfirm = () => {
     setPendingPanel(undefined);
     if (pendingPanel === 'create') openCreateUser();
-    if (pendingPanel === 'payment') openPaymentReview();
   };
 
   const handleExportUsers = useCallback(() => {
@@ -161,15 +153,6 @@ export function DataTableToolbar<TData>({
           open={importDialogOpen}
           onOpenChange={setImportDialogOpen}
         />
-        {!environment.isSelfHosted && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => openAccountPanel('payment')}
-          >
-            Payment review
-          </Button>
-        )}
       </div>
 
       <div className="flex items-center gap-y-2 flex-wrap justify-end gap-2">

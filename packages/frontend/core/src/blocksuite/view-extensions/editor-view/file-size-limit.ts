@@ -1,16 +1,13 @@
-import { WorkspaceDialogService } from '@affine/core/modules/dialogs';
-import track from '@affine/track';
+import { notify } from '@affine/component';
+import { I18n } from '@affine/i18n';
 import type { Container } from '@blocksuite/affine/global/di';
 import {
   FileSizeLimitProvider,
   type IFileSizeLimitService,
 } from '@blocksuite/affine/shared/services';
 import { Extension } from '@blocksuite/affine/store';
-import type { FrameworkProvider } from '@toeverything/infra';
 
-export function patchFileSizeLimitExtension(framework: FrameworkProvider) {
-  const workspaceDialogService = framework.get(WorkspaceDialogService);
-
+export function patchFileSizeLimitExtension() {
   class AffineFileSizeLimitService
     extends Extension
     implements IFileSizeLimitService
@@ -19,11 +16,7 @@ export function patchFileSizeLimitExtension(framework: FrameworkProvider) {
     maxFileSize = 2 * 1024 * 1024 * 1024;
 
     onOverFileSize() {
-      workspaceDialogService.open('setting', {
-        activeTab: 'plans',
-        scrollAnchor: 'cloudPricingPlan',
-      });
-      track.$.paywall.storage.viewPlans();
+      notify.warning({ title: I18n.t('error.BLOB_QUOTA_EXCEEDED') });
     }
 
     static override setup(di: Container) {

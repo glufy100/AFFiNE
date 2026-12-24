@@ -1,5 +1,4 @@
 import { Framework } from '@toeverything/infra';
-import { EMPTY } from 'rxjs';
 import { describe, expect, test, vi } from 'vitest';
 
 import { AIModelService } from './models';
@@ -42,10 +41,7 @@ describe('AIModelService', () => {
               set: (key: string, value: unknown) => stored.set(key, value),
             },
           } as never,
-          { gql } as never,
-          {
-            subscription: { ai$: EMPTY },
-          } as never
+          { gql } as never
         )
     );
     const service = framework.provider().get(AIModelService);
@@ -111,10 +107,7 @@ describe('AIModelService', () => {
               set: () => {},
             },
           } as never,
-          { gql } as never,
-          {
-            subscription: { ai$: EMPTY },
-          } as never
+          { gql } as never
         )
     );
     const service = framework.provider().get(AIModelService);

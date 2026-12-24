@@ -44,7 +44,6 @@ export const BUILD_IN_SERVERS: (ServerMetadata & { config: ServerConfig })[] =
                 ServerFeature.Copilot,
                 ServerFeature.CopilotEmbedding,
                 ServerFeature.OAuth,
-                ServerFeature.Payment,
                 ServerFeature.LocalWorkspace,
               ],
               oauthProviders: [
@@ -77,7 +76,6 @@ export const BUILD_IN_SERVERS: (ServerMetadata & { config: ServerConfig })[] =
                   ServerFeature.Copilot,
                   ServerFeature.CopilotEmbedding,
                   ServerFeature.OAuth,
-                  ServerFeature.Payment,
                   ServerFeature.LocalWorkspace,
                 ],
                 oauthProviders: [
@@ -108,7 +106,6 @@ export const BUILD_IN_SERVERS: (ServerMetadata & { config: ServerConfig })[] =
                     ServerFeature.Copilot,
                     ServerFeature.CopilotEmbedding,
                     ServerFeature.OAuth,
-                    ServerFeature.Payment,
                     ServerFeature.LocalWorkspace,
                   ],
                   oauthProviders: [
@@ -137,7 +134,6 @@ export const BUILD_IN_SERVERS: (ServerMetadata & { config: ServerConfig })[] =
                       ServerFeature.Copilot,
                       ServerFeature.CopilotEmbedding,
                       ServerFeature.OAuth,
-                      ServerFeature.Payment,
                       ServerFeature.LocalWorkspace,
                     ],
                     oauthProviders: [
@@ -168,7 +164,6 @@ export const BUILD_IN_SERVERS: (ServerMetadata & { config: ServerConfig })[] =
                         ServerFeature.Copilot,
                         ServerFeature.CopilotEmbedding,
                         ServerFeature.OAuth,
-                        ServerFeature.Payment,
                         ServerFeature.LocalWorkspace,
                       ],
                       oauthProviders: [

@@ -10,10 +10,6 @@ import { BackendRuntimeProvider } from '../../../core/backend-runtime';
 import { EntitlementService } from '../../../core/entitlement';
 import { QuotaService } from '../../../core/quota/service';
 import { WorkspaceRole } from '../../../models';
-import {
-  SubscriptionPlan,
-  SubscriptionRecurring,
-} from '../../../plugins/payment/types';
 import { Mockers } from '../../mocks';
 import { app, e2e } from '../test';
 
@@ -91,13 +87,8 @@ const revokeMember = async (workspaceId: string, userId: string) => {
   return revokeMember;
 };
 
-const cancelTeamWorkspace = async (workspaceId: string) => {
+const revokeTeamGrant = async (workspaceId: string) => {
   await app.get(EntitlementService).revokeAdminGrant('workspace', workspaceId);
-  await app.eventBus.emitAsync('workspace.subscription.canceled', {
-    workspaceId,
-    plan: SubscriptionPlan.Team,
-    recurring: SubscriptionRecurring.Monthly,
-  });
 };
 
 teamE2E('should reject invitations beyond the charged seat limit', async t => {
@@ -144,7 +135,7 @@ teamE2E(
       status: WorkspaceMemberStatus.UnderReview,
     });
 
-    await cancelTeamWorkspace(workspace.id);
+    await revokeTeamGrant(workspace.id);
 
     const [members] = await app.models.workspaceUser.paginate(workspace.id, {
       first: 20,
@@ -168,7 +159,7 @@ teamE2E(
   async t => {
     const { workspace, owner, admin } = await createTeamWorkspace();
 
-    await cancelTeamWorkspace(workspace.id);
+    await revokeTeamGrant(workspace.id);
 
     t.false(await app.models.workspace.isTeamWorkspace(workspace.id));
     t.false(
@@ -220,7 +211,7 @@ teamE2E(
     );
     await publishDoc(workspace.id, 'published-doc');
 
-    await cancelTeamWorkspace(workspace.id);
+    await revokeTeamGrant(workspace.id);
 
     t.false(await app.models.workspace.isTeamWorkspace(workspace.id));
     t.true(

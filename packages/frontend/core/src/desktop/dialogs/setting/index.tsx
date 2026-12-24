@@ -14,7 +14,6 @@ import type {
 } from '@affine/core/modules/dialogs/constant';
 import { GlobalContextService } from '@affine/core/modules/global-context';
 import { createIsland, type Island } from '@affine/core/utils/island';
-import { ServerDeploymentType } from '@affine/graphql';
 import { Trans, useTranslation } from '@affine/i18n';
 import { ContactWithUsIcon } from '@blocksuite/icons/rc';
 import { FrameworkScope, useLiveData, useService } from '@toeverything/infra';
@@ -86,11 +85,6 @@ const SettingModalInner = ({
     ) ?? defaultServerService.server;
   const loginStatus = useLiveData(
     currentServer.scope.get(AuthService).session.status$
-  );
-  const isSelfhosted = useLiveData(
-    currentServer.config$.selector(
-      c => c.type === ServerDeploymentType.Selfhosted
-    )
   );
 
   const modalContentRef = useRef<HTMLDivElement>(null);
@@ -172,16 +166,6 @@ const SettingModalInner = ({
   );
 
   useEffect(() => {
-    if (
-      isSelfhosted &&
-      (settingState.activeTab === 'plans' ||
-        settingState.activeTab === 'workspace:billing')
-    ) {
-      setSettingState({ activeTab: 'workspace:license' });
-    }
-  }, [isSelfhosted, settingState.activeTab]);
-
-  useEffect(() => {
     if (settingState.scrollAnchor) {
       flushSync(() => {
         const target = modalContentRef.current?.querySelector(
@@ -223,13 +207,9 @@ const SettingModalInner = ({
                       activeTab={settingState.activeTab}
                       scrollAnchor={settingState.scrollAnchor}
                       onCloseSetting={onCloseSetting}
-                      onChangeSettingState={setSettingState}
                     />
                   ) : !isWorkspaceSetting(settingState.activeTab) ? (
-                    <GeneralSetting
-                      activeTab={settingState.activeTab}
-                      onChangeSettingState={setSettingState}
-                    />
+                    <GeneralSetting activeTab={settingState.activeTab} />
                   ) : null}
                 </Suspense>
               </div>

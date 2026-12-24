@@ -311,27 +311,3 @@ export const collapsedIconContainer = style({
   transition: 'transform 0.2s',
   color: 'inherit',
 });
-export const planPromptWrapper = style({
-  padding: '4px 8px',
-});
-export const planPrompt = style({
-  gap: 6,
-  borderRadius: 8,
-  flexDirection: 'column',
-  padding: 10,
-  fontSize: cssVar('fontXs'),
-  backgroundColor: cssVar('backgroundSecondaryColor'),
-});
-export const planPromptTitle = style({
-  fontWeight: 600,
-  marginBottom: 14,
-  display: 'flex',
-  justifyContent: 'space-between',
-  alignItems: 'center',
-  color: cssVar('textSecondaryColor'),
-});
-export const planPromptUpdateButton = style({
-  textDecoration: 'underline',
-  cursor: 'pointer',
-  marginLeft: 4,
-});

@@ -107,18 +107,6 @@ function buildProgram(logger: Logger) {
     });
 
   program
-    .command('provision-stripe-catalog')
-    .description('explicitly provision the development Stripe price catalog')
-    .action(async () => {
-      await withCliApp(logger, async app => {
-        const result = await app
-          .get(BackendRuntimeProvider)
-          .executePaymentCommandV1({ action: 'provision_stripe_catalog' });
-        logger.log(JSON.stringify(result));
-      });
-    });
-
-  program
     .command('import-config [path]')
     .description(
       'import config from a file; changes take effect on the next server start'

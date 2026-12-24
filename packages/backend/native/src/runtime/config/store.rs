@@ -47,9 +47,6 @@ pub(super) const NATIVE_APP_CONFIG_KEYS: &[&str] = &[
   "oauth.providers.github",
   "oauth.providers.google",
   "oauth.providers.oidc",
-  "payment.enabled",
-  "payment.revenuecat",
-  "payment.stripe",
   // TODO(0.27.5): Remove legacy Redis DB override loading after old instances
   // exit and existing rows are cleared.
   "redis.db",
@@ -62,6 +59,7 @@ pub(super) const NATIVE_APP_CONFIG_KEYS: &[&str] = &[
   "storages.blob.storage",
 ];
 
+// Keep legacy provider keys redacted when reading databases from earlier builds.
 pub(super) fn is_secret_native_app_config_key(key: &str) -> bool {
   matches!(
     key,

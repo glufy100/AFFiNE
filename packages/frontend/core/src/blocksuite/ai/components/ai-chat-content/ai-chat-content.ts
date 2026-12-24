@@ -4,10 +4,7 @@ import type {
   AIToolsConfigService,
 } from '@affine/core/modules/ai-button';
 import type { AIDraftState } from '@affine/core/modules/ai-button/services/ai-draft';
-import type {
-  ServerService,
-  SubscriptionService,
-} from '@affine/core/modules/cloud';
+import type { ServerService } from '@affine/core/modules/cloud';
 import type { WorkspaceDialogService } from '@affine/core/modules/dialogs';
 import type { FeatureFlagService } from '@affine/core/modules/feature-flag';
 import type { PeekViewService } from '@affine/core/modules/peek-view';
@@ -179,12 +176,6 @@ export class AIChatContent extends SignalWatcher(
   @property({ attribute: false })
   accessor peekViewService!: PeekViewService;
 
-  @property({ attribute: false })
-  accessor subscriptionService!: SubscriptionService;
-
-  @property({ attribute: false })
-  accessor onAISubscribe!: () => Promise<void>;
-
   @state()
   accessor chatContextValue: ChatContextValue = DEFAULT_CHAT_CONTEXT_VALUE;
 
@@ -325,7 +316,6 @@ export class AIChatContent extends SignalWatcher(
     }
 
     // revalidate subscription to get the latest status
-    this.subscriptionService.subscription.revalidate();
 
     this._disposables.add(
       AIAppEvents.requestOpenWithChat.subscribe(
@@ -405,8 +395,6 @@ export class AIChatContent extends SignalWatcher(
         .aiDraftService=${this.aiDraftService}
         .aiToolsConfigService=${this.aiToolsConfigService}
         .aiModelService=${this.aiModelService}
-        .subscriptionService=${this.subscriptionService}
-        .onAISubscribe=${this.onAISubscribe}
         .trackOptions=${{
           where: 'chat-panel',
           control: 'chat-send',

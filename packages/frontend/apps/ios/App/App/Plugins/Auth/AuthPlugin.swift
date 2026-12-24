@@ -39,7 +39,7 @@ public class AuthPlugin: CAPPlugin, CAPBridgedPlugin {
         self.isNativeSignInPresented = true
         defer { self.isNativeSignInPresented = false }
 
-        let isSignedIn = try await PaywallAuthGuard.ensureSignedIn(using: webView)
+        let isSignedIn = try await NativeAuthGuard.ensureSignedIn(using: webView)
         call.resolve(["success": isSignedIn])
       } catch {
         call.reject("Failed to show native sign-in", nil, error)

@@ -6,16 +6,15 @@ import {
   ChevronRightIcon,
   GithubIcon,
   MailWarningIcon,
-  UploadCloudIcon,
 } from 'lucide-react';
 
 type Channel = 'stable' | 'canary' | 'beta' | 'internal';
 
 const appNames = {
-  stable: 'AFFiNE',
-  canary: 'AFFiNE Canary',
-  beta: 'AFFiNE Beta',
-  internal: 'AFFiNE Internal',
+  stable: 'AFFiNE Community',
+  canary: 'AFFiNE Community Canary',
+  beta: 'AFFiNE Community Beta',
+  internal: 'AFFiNE Community Internal',
 } satisfies Record<Channel, string>;
 const appName = appNames[BUILD_CONFIG.appBuildType];
 
@@ -23,7 +22,7 @@ const links = [
   {
     href: BUILD_CONFIG.githubUrl,
     icon: <GithubIcon size={20} />,
-    label: 'Star AFFiNE on GitHub',
+    label: 'AFFiNE Community on GitHub',
   },
   {
     href: BUILD_CONFIG.githubUrl,
@@ -35,18 +34,13 @@ const links = [
     icon: <AlbumIcon size={20} />,
     label: 'Self-host Document',
   },
-  {
-    href: 'https://affine.pro/pricing/?type=selfhost#table',
-    icon: <UploadCloudIcon size={20} />,
-    label: 'Upgrade to Team',
-  },
 ];
 
 export function AboutAFFiNE() {
   return (
     <div className="flex flex-col h-full gap-3 py-5 px-6 w-full">
       <div className="flex items-center">
-        <span className="text-xl font-semibold">About AFFiNE</span>
+        <span className="text-xl font-semibold">About AFFiNE Community</span>
       </div>
       <div className="overflow-y-auto space-y-[10px]">
         <div className="flex flex-col rounded-md border">

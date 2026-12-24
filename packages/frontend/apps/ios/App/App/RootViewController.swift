@@ -74,7 +74,7 @@ class RootViewController: UINavigationController {
 
       let isSignedIn: Bool
       do {
-        isSignedIn = try await PaywallAuthGuard.ensureSignedIn(
+        isSignedIn = try await NativeAuthGuard.ensureSignedIn(
           using: webView,
           dismissing: onboardingController
         )
@@ -87,48 +87,8 @@ class RootViewController: UINavigationController {
         return
       }
       await dismissOnboardingIfNeeded(onboardingController)
-
-      do {
-        if try await PaywallAuthGuard.hasProSubscription(in: webView) {
-          finishOnboarding(from: nil)
-          return
-        }
-      } catch {
-        showOnboardingAlert(message: error.localizedDescription)
-        finishOnboarding(from: nil)
-        return
-      }
-
-      presentSharedPaywall(
-        initialPlan: .pro,
-        bindWebView: webView,
-        onClose: { [weak self] in
-          self?.finishOnboarding(from: nil)
-        },
-        onPurchaseCompleted: { [weak self] in
-          self?.finishOnboarding(from: nil)
-        }
-      )
+      finishOnboarding(from: nil)
     }
-  }
-
-  @MainActor
-  private func presentSharedPaywall(
-    initialPlan: AppPaywallPlan,
-    bindWebView webView: WKWebView,
-    onClose: (() -> Void)? = nil,
-    onPurchaseCompleted: (() -> Void)? = nil
-  ) {
-    guard presentedViewController == nil else { return }
-
-    let paywallController = AppPaywallViewController()
-    paywallController.initialPlan = initialPlan
-    paywallController.bindWebView = webView
-    paywallController.modalPresentationStyle = .fullScreen
-    paywallController.modalTransitionStyle = .coverVertical
-    paywallController.onClose = onClose
-    paywallController.onPurchaseCompleted = onPurchaseCompleted
-    present(paywallController, animated: true)
   }
 
   private func finishOnboarding(from controller: UIViewController?) {

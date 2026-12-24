@@ -27,10 +27,8 @@ declare interface BUILD_CONFIG_TYPE {
 
   githubUrl: string;
   changelogUrl: string;
-  pricingUrl: string;
   downloadUrl: string;
   discordUrl: string;
-  requestLicenseUrl: string;
   // see: tools/workers
   imageProxyUrl: string;
   linkPreviewUrl: string;

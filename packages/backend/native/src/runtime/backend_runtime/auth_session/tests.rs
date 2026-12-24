@@ -14,7 +14,7 @@ use super::{
 };
 use crate::runtime::{
   AuthRuntimeConfig, BackendRuntimeConfig, Deployment, InviteQuotaConfig, OAuthProviderRuntimeConfig,
-  PaymentRuntimeConfig, RedisRuntimeConfig,
+  RedisRuntimeConfig,
   config::{CopilotRuntimeConfig, SearchRuntimeConfig},
 };
 
@@ -39,7 +39,6 @@ fn config(database_url: String) -> BackendRuntimeConfig {
     copilot: CopilotRuntimeConfig::default(),
     search: SearchRuntimeConfig::default(),
     redis: RedisRuntimeConfig::default(),
-    payment: PaymentRuntimeConfig::default(),
   }
 }
 

@@ -74,9 +74,6 @@ export declare class BackendRuntime {
   installTeamLicenseFileV1(workspaceId: string, license: Buffer): Promise<RuntimeInstalledLicense>
   activateTeamLicenseV1(workspaceId: string, licenseKey: string): Promise<RuntimeInstalledLicense>
   removeTeamLicenseV1(workspaceId: string): Promise<RuntimeLicenseChange | null>
-  updateTeamLicenseRecurringV1(key: string, recurring: string): Promise<void>
-  createTeamLicensePortalV1(workspaceId: string): Promise<string>
-  updateTeamLicenseSeatsV1(workspaceId: string): Promise<RuntimeLicenseSeatUpdateResult>
   checkLicensesV1(): Promise<RuntimeLicenseHealthResult>
   upsertAdminGrantV1(input: RuntimeAdminGrantInput): Promise<void>
   revokeAdminGrantV1(targetType: string, targetId: string): Promise<void>
@@ -88,14 +85,6 @@ export declare class BackendRuntime {
   stop(): Promise<void>
   reloadConfig(): Promise<void>
   health(): Promise<BackendRuntimeHealth>
-  paymentEnabled(): boolean
-  stripeEnabled(): boolean
-  listPaymentSubscriptionsV1(targetType: string, targetId: string): Promise<any>
-  executePaymentCommandV1(input: any): Promise<any>
-  createPaymentCustomerPortalV1(actorUserId: string): Promise<string>
-  createLicenseCustomerPortalV1(licenseKey: string, validateKey?: string | undefined | null): Promise<string>
-  capturePaymentWebhookV1(provider: string, rawBody: Buffer, authorization: string): Promise<any>
-  paymentProviderNamespacesV1(): Promise<any>
   isInviteAbuseUserQuarantinedOrBanned(userId: string): Promise<boolean>
   isInviteAbuseWorkspaceQuarantined(workspaceId: string): Promise<boolean>
   claimInviteAbuseAction(actionId: string, workerId: string): Promise<boolean>
@@ -1448,11 +1437,6 @@ export interface RuntimeLicenseChange {
 export interface RuntimeLicenseHealthResult {
   changes: Array<RuntimeLicenseChange>
   transientFailure: boolean
-}
-
-export interface RuntimeLicenseSeatUpdateResult {
-  status: string
-  license?: RuntimeInstalledLicense
 }
 
 export interface RuntimeMailDeliveryQuotaDecision {

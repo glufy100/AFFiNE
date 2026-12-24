@@ -3,10 +3,7 @@ import type {
   AIModelService,
   AIToolsConfigService,
 } from '@affine/core/modules/ai-button';
-import type {
-  ServerService,
-  SubscriptionService,
-} from '@affine/core/modules/cloud';
+import type { ServerService } from '@affine/core/modules/cloud';
 import type { WorkspaceDialogService } from '@affine/core/modules/dialogs';
 import type { FeatureFlagService } from '@affine/core/modules/feature-flag';
 import type { CopilotChatHistoryFragment } from '@affine/graphql';
@@ -598,8 +595,6 @@ export class AIChatBlockPeekView extends LitElement {
         .portalContainer=${this.parentElement}
         .reasoningConfig=${this.reasoningConfig}
         .serverService=${this.serverService}
-        .subscriptionService=${this.subscriptionService}
-        .onAISubscribe=${this.onAISubscribe}
       ></ai-chat-composer>
     </div> `;
   }
@@ -640,12 +635,6 @@ export class AIChatBlockPeekView extends LitElement {
   @property({ attribute: false })
   accessor aiModelService!: AIModelService;
 
-  @property({ attribute: false })
-  accessor subscriptionService!: SubscriptionService;
-
-  @property({ attribute: false })
-  accessor onAISubscribe!: () => Promise<void>;
-
   @state()
   accessor _historyMessages: ChatMessage[] = [];
 
@@ -685,9 +674,7 @@ export const AIChatBlockPeekViewTemplate = (
   affineWorkspaceDialogService: WorkspaceDialogService,
   aiDraftService: AIDraftService,
   aiToolsConfigService: AIToolsConfigService,
-  aiModelService: AIModelService,
-  subscriptionService: SubscriptionService,
-  onAISubscribe: (() => Promise<void>) | undefined
+  aiModelService: AIModelService
 ) => {
   return html`<ai-chat-block-peek-view
     .blockModel=${blockModel}
@@ -701,7 +688,5 @@ export const AIChatBlockPeekViewTemplate = (
     .aiDraftService=${aiDraftService}
     .aiToolsConfigService=${aiToolsConfigService}
     .aiModelService=${aiModelService}
-    .subscriptionService=${subscriptionService}
-    .onAISubscribe=${onAISubscribe}
   ></ai-chat-block-peek-view>`;
 };

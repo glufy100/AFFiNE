@@ -20,7 +20,6 @@ mod housekeeping;
 mod invalidation;
 mod legacy_workspace;
 mod lifecycle;
-mod payment;
 mod permission;
 mod quota_read_cache;
 mod role;
@@ -137,7 +136,6 @@ pub struct BackendRuntime {
   invalidation: Arc<Mutex<Option<Arc<invalidation::InvalidationRuntime>>>>,
   invalidation_events: invalidation::InvalidationEvents,
   quota_read_cache: Arc<Mutex<Option<Arc<quota_read_cache::QuotaReadCache>>>>,
-  payment: Arc<Mutex<Option<Arc<payment::PaymentRuntime>>>>,
   license_health_worker: Arc<Mutex<Option<entitlement::LicenseHealthWorker>>>,
 }
 
@@ -173,7 +171,6 @@ impl BackendRuntime {
       invalidation: Arc::new(Mutex::new(None)),
       invalidation_events: invalidation::InvalidationEvents::from_threadsafe_function(invalidation_events),
       quota_read_cache: Arc::new(Mutex::new(None)),
-      payment: Arc::new(Mutex::new(None)),
       license_health_worker: Arc::new(Mutex::new(None)),
     })
   }
@@ -263,16 +260,6 @@ impl BackendRuntime {
       .write()
       .map_err(|_| RuntimeError::invalid_state("BackendRuntime config lock poisoned"))? = Arc::new(config);
     Ok(())
-  }
-
-  async fn payment_runtime(&self) -> Result<Arc<payment::PaymentRuntime>> {
-    self
-      .payment
-      .lock()
-      .await
-      .as_ref()
-      .cloned()
-      .ok_or_else(|| napi_error("payment_runtime_not_ready"))
   }
 }
 

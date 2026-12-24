@@ -21,7 +21,6 @@ import type { AffineEditorContainer } from '@affine/core/blocksuite/block-suite-
 import { NotificationServiceImpl } from '@affine/core/blocksuite/view-extensions/editor-view/notification-service';
 import { useAIChatConfig } from '@affine/core/components/hooks/affine/use-ai-chat-config';
 import { useAISpecs } from '@affine/core/components/hooks/affine/use-ai-specs';
-import { useAISubscribe } from '@affine/core/components/hooks/affine/use-ai-subscribe';
 import {
   AIDraftService,
   AIModelService,
@@ -32,7 +31,6 @@ import {
   GraphQLService,
   ServerRealtimeService,
   ServerService,
-  SubscriptionService,
 } from '@affine/core/modules/cloud';
 import { WorkspaceDialogService } from '@affine/core/modules/dialogs';
 import { useSignalValue } from '@affine/core/modules/doc-info/utils';
@@ -89,7 +87,6 @@ export const EditorChatPanel = ({
     [closeConfirmModal, openConfirmModal]
   );
   const specs = useAISpecs();
-  const handleAISubscribe = useAISubscribe();
 
   const {
     docDisplayConfig,
@@ -326,8 +323,6 @@ export const EditorChatPanel = ({
       content.aiToolsConfigService = framework.get(AIToolsConfigService);
       content.aiModelService = framework.get(AIModelService);
       content.peekViewService = framework.get(PeekViewService);
-      content.subscriptionService = framework.get(SubscriptionService);
-      content.onAISubscribe = handleAISubscribe;
       content.width = sidebarWidthSignal;
       content.onOpenDoc = (docId: string, sessionId?: string) => {
         openDoc(docId, sessionId).catch(console.error);
@@ -441,7 +436,6 @@ export const EditorChatPanel = ({
         .affineWorkspaceDialogService=${framework.get(WorkspaceDialogService)}
         .aiToolsConfigService=${framework.get(AIToolsConfigService)}
         .aiModelService=${framework.get(AIModelService)}
-        .subscriptionService=${framework.get(SubscriptionService)}
       ></playground-content>
     `;
 

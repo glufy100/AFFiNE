@@ -15,7 +15,6 @@ import {
   MULTIPART_THRESHOLD,
 } from '../../../core/storage/constants';
 import { StorageRuntimeProvider } from '../../../core/storage-runtime';
-import { SubscriptionPlan } from '../../../plugins/payment/types';
 import { app, e2e, Mockers } from '../test';
 
 class MockStorageRuntime {
@@ -346,7 +345,7 @@ async function setupWorkspace() {
   await app.get(EntitlementService).upsertAdminGrant({
     targetType: 'user',
     targetId: owner.id,
-    plan: SubscriptionPlan.Pro,
+    plan: 'pro',
   });
   const workspace = await app.create(Mockers.Workspace, { owner });
   return { owner, workspace };

@@ -128,17 +128,6 @@ type AuthEvents =
   | 'signOut'
   | 'deleteAccount';
 type AccountEvents = 'uploadAvatar' | 'removeAvatar' | 'updateUserName';
-type PaymentEvents =
-  | 'viewPlans'
-  | 'bookDemo'
-  | 'checkout'
-  | 'subscribe'
-  | 'changeSubscriptionRecurring'
-  | 'confirmChangingSubscriptionRecurring'
-  | 'cancelSubscription'
-  | 'confirmCancelingSubscription'
-  | 'resumeSubscription'
-  | 'confirmResumingSubscription';
 // END SECTION
 
 // SECTION: ai
@@ -231,7 +220,6 @@ type UserEvents =
   | DocRoleEvents
   | AuthEvents
   | AccountEvents
-  | PaymentEvents
   | DNDEvents
   | AIEvents
   | CommentEvents
@@ -263,7 +251,7 @@ interface PageEvents extends PageDivision {
   // to: page.$.segment.module.event1()
   $: {
     $: {
-      $: ['createWorkspace', 'checkout'];
+      $: ['createWorkspace'];
       auth: [
         'requestSignIn',
         'signIn',
@@ -292,7 +280,6 @@ interface PageEvents extends PageDivision {
     settingsPanel: {
       menu: ['openSettings'];
       workspace: [
-        'viewPlans',
         'export',
         'addProperty',
         'editPropertyMeta',
@@ -302,20 +289,7 @@ interface PageEvents extends PageDivision {
         'recoverArchivedWorkspace',
         'deleteArchivedWorkspace',
       ];
-      profileAndBadge: ['viewPlans'];
-      accountUsage: ['viewPlans'];
       accountSettings: ['uploadAvatar', 'removeAvatar', 'updateUserName'];
-      plans: [
-        'checkout',
-        'subscribe',
-        'changeSubscriptionRecurring',
-        'confirmChangingSubscriptionRecurring',
-        'cancelSubscription',
-        'confirmCancelingSubscription',
-        'resumeSubscription',
-        'confirmResumingSubscription',
-      ];
-      billing: ['viewPlans', 'bookDemo'];
       about: ['checkUpdates', 'downloadUpdate', 'changeAppSetting'];
       integrationList: [
         'connectIntegration',
@@ -398,18 +372,11 @@ interface PageEvents extends PageDivision {
       profileAndBadge: ['openSettings'];
       journal: ['navigate'];
     };
-    aiOnboarding: {
-      dialog: ['viewPlans'];
-    };
     docHistory: {
-      $: ['open', 'close', 'switchPageMode', 'viewPlans'];
+      $: ['open', 'close', 'switchPageMode'];
     };
     importModal: {
       $: ['open', 'import', 'createDoc'];
-    };
-    paywall: {
-      storage: ['viewPlans'];
-      aiAction: ['viewPlans'];
     };
     appTabsHeader: {
       $: ['tabAction', 'dragStart'];
@@ -554,11 +521,6 @@ interface PageEvents extends PageDivision {
   };
   tag: {};
   trash: {};
-  subscriptionLanding: {
-    $: {
-      $: ['checkout'];
-    };
-  };
   menubarApp: {
     menubarActionsMenu: {
       menubarActionsList: ['activeMenubarAppItem', 'startRecording'];
@@ -599,11 +561,6 @@ type OrganizeItemArgs =
   | {
       type: OrganizeItemType;
     };
-
-type PaymentEventArgs = {
-  plan: string;
-  recurring: string;
-};
 
 type AttachmentEventArgs = {
   type: string; // file type
@@ -671,15 +628,6 @@ export type EventArgs = {
   signIn: AuthArgs;
   signedIn: AuthArgs;
   signInFail: AuthArgs & { reason: string };
-  viewPlans: PaymentEventArgs;
-  checkout: PaymentEventArgs;
-  subscribe: PaymentEventArgs;
-  cancelSubscription: PaymentEventArgs;
-  confirmCancelingSubscription: PaymentEventArgs;
-  resumeSubscription: PaymentEventArgs;
-  confirmResumingSubscription: PaymentEventArgs;
-  changeSubscriptionRecurring: PaymentEventArgs;
-  confirmChangingSubscriptionRecurring: PaymentEventArgs;
   navigate: { to: string };
   openSettings: { to: string };
   changeAppSetting: { key: string; value: string | boolean | number };

@@ -579,7 +579,6 @@ mod tests {
       copilot,
       search: Default::default(),
       redis: Default::default(),
-      payment: Default::default(),
     };
     let (slot, request) = request_and_slot(
       slot("chat.default").unwrap(),
@@ -888,7 +887,6 @@ mod tests {
       copilot: Default::default(),
       search: Default::default(),
       redis: Default::default(),
-      payment: Default::default(),
     };
     let key = config.byok_envelope_key().unwrap();
     let credential_ref = CredentialRef {

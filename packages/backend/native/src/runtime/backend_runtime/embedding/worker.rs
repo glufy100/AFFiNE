@@ -1071,7 +1071,6 @@ mod tests {
       },
       search: Default::default(),
       redis: Default::default(),
-      payment: Default::default(),
     };
     let provider = BackgroundEmbeddingProvider::new(
       pool.clone(),

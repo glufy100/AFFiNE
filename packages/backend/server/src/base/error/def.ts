@@ -883,8 +883,7 @@ export const USER_FRIENDLY_ERRORS = {
   },
   copilot_quota_exceeded: {
     type: 'quota_exceeded',
-    message:
-      'You have reached the limit of actions in this workspace, please upgrade your plan.',
+    message: 'This workspace has reached its AI usage limit.',
   },
 
   // Config errors

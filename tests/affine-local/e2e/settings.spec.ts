@@ -19,6 +19,18 @@ test('Open settings modal', async ({ page }) => {
 
   const modal = page.getByTestId('setting-modal');
   await expect(modal).toBeVisible();
+
+  // A local workspace must never advertise an upgrade, even when the
+  // default cloud endpoint is configured by the development server.
+  await expect(modal.getByTestId('appearance-panel-trigger')).toBeVisible();
+  for (const testId of [
+    'plans-panel-trigger',
+    'billing-panel-trigger',
+    'workspace-setting:billing',
+    'workspace-setting:license',
+  ]) {
+    await expect(modal.getByTestId(testId)).toHaveCount(0);
+  }
 });
 
 test('change language using keyboard', async ({ page }) => {

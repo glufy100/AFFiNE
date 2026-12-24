@@ -105,7 +105,7 @@ export class AffineEditorViewExtension extends ViewExtensionProvider<AffineEdito
         patchNotificationService(confirmModal),
         patchOpenDocExtension(),
         patchSideBarService(framework),
-        patchFileSizeLimitExtension(framework),
+        patchFileSizeLimitExtension(),
         buildDocDisplayMetaExtension(framework),
         patchForAudioEmbedView(reactToLit),
       ])

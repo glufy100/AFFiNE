@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use serde::Deserialize;
 use zeroize::Zeroizing;
 
 use super::CopilotRuntimeConfig;
@@ -20,7 +19,6 @@ pub(crate) struct BackendRuntimeConfig {
   pub(crate) copilot: CopilotRuntimeConfig,
   pub(crate) search: SearchRuntimeConfig,
   pub(crate) redis: RedisRuntimeConfig,
-  pub(crate) payment: PaymentRuntimeConfig,
 }
 
 #[derive(Clone)]
@@ -71,37 +69,6 @@ pub(crate) struct OAuthProviderRuntimeConfig {
   pub(crate) apple_private_key: Option<Arc<Zeroizing<String>>>,
   pub(crate) apple_key_id: Option<String>,
   pub(crate) apple_team_id: Option<String>,
-}
-
-#[derive(Clone, Default)]
-pub(crate) struct PaymentRuntimeConfig {
-  pub(crate) enabled: bool,
-  pub(crate) stripe: Option<StripeRuntimeConfig>,
-  pub(crate) revenuecat: Option<RevenueCatRuntimeConfig>,
-}
-
-#[derive(Clone)]
-pub(crate) struct StripeRuntimeConfig {
-  pub(crate) api_key: Arc<Zeroizing<String>>,
-  pub(crate) webhook_key: Arc<Zeroizing<String>>,
-  pub(crate) account_id: String,
-  pub(crate) live: bool,
-}
-
-#[derive(Clone)]
-pub(crate) struct RevenueCatRuntimeConfig {
-  pub(crate) api_key: Arc<Zeroizing<String>>,
-  pub(crate) webhook_auth: Arc<Zeroizing<String>>,
-  pub(crate) project_id: String,
-  pub(crate) production: bool,
-  pub(crate) product_map: std::collections::BTreeMap<String, PaymentProductConfig>,
-}
-
-#[derive(Clone, Deserialize, serde::Serialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct PaymentProductConfig {
-  pub(crate) plan: String,
-  pub(crate) recurring: String,
 }
 
 #[derive(Clone, Debug, Default)]

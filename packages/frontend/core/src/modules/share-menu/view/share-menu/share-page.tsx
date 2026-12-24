@@ -101,8 +101,8 @@ export const AFFiNESharePage = (
           {t['com.affine.share-menu.generalAccess']()}
         </div>
         <MembersPermission
-          openPaywallModal={props.openPaywallModal}
-          hittingPaywall={!!props.hittingPaywall}
+          showPermissionNotice={props.showPermissionNotice}
+          rolesRestricted={!!props.rolesRestricted}
           disabled={!canManageUsers}
         />
         <PublicDoc disabled={!canPublish} />

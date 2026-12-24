@@ -406,7 +406,6 @@ pub(super) async fn runtime_from_database_url() -> AnyResult<Option<BackendRunti
       copilot: Default::default(),
       search: Default::default(),
       redis: Default::default(),
-      payment: Default::default(),
     }))),
     config_reload: Arc::new(Mutex::new(())),
     pool: Arc::new(Mutex::new(Some(pool))),
@@ -421,7 +420,6 @@ pub(super) async fn runtime_from_database_url() -> AnyResult<Option<BackendRunti
     blob_access: Arc::new(Mutex::new(None)),
     invalidation: Arc::new(Mutex::new(None)),
     quota_read_cache: Arc::new(Mutex::new(None)),
-    payment: Arc::new(Mutex::new(None)),
     license_health_worker: Arc::new(Mutex::new(None)),
   }))
 }
@@ -702,7 +700,6 @@ async fn runtime_gate_sql_semantics_are_atomic_and_ttl_bound() {
       blob_access: Arc::new(Mutex::new(None)),
       invalidation: Arc::new(Mutex::new(None)),
       quota_read_cache: Arc::new(Mutex::new(None)),
-      payment: Arc::new(Mutex::new(None)),
       license_health_worker: Arc::new(Mutex::new(None)),
     };
     tasks.push(tokio::spawn(async move {

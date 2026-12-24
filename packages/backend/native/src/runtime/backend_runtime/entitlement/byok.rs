@@ -1,11 +1,31 @@
-use affine_core::access_control::{ByokAccessContext, ByokExecution, evaluate_byok_access};
+use affine_core::access_control::{ByokAccessContext, ByokExecution, EntitlementStatus, Plan, evaluate_byok_access};
 use napi::Result;
 use sqlx::PgPool;
 
 use super::{
-  BackendRuntime, CoreDeployment, Deployment, RuntimeError, RuntimeResult, has_paid_ai_subscription,
-  load_decision_time, resolve_user_entitlement,
+  BackendRuntime, CoreDeployment, Deployment, RuntimeError, RuntimeResult, load_decision_time,
+  resolve_user_entitlement,
 };
+
+// Existing cloud grants are read-only. Changing clients must never grant access to paid models.
+async fn has_paid_ai_subscription(pool: &PgPool, user_id: &str) -> RuntimeResult<bool> {
+  sqlx::query_scalar(
+    r#"SELECT EXISTS (
+         SELECT 1 FROM entitlements
+         WHERE target_type='user' AND target_id=$1 AND plan=$2
+           AND source='cloud_subscription' AND status=$3
+           AND (metadata->>'paidFrom')::timestamptz <= statement_timestamp()
+           AND (starts_at IS NULL OR starts_at <= statement_timestamp())
+           AND (expires_at IS NULL OR expires_at > statement_timestamp())
+       )"#,
+  )
+  .bind(user_id)
+  .bind(Plan::Ai.as_str())
+  .bind(EntitlementStatus::Active.as_str())
+  .fetch_one(pool)
+  .await
+  .map_err(|error| RuntimeError::database("load paid AI subscription", error))
+}
 
 #[derive(Debug)]
 #[napi_derive::napi(object)]

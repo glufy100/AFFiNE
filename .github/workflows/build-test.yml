@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
+      - affine-community
       - feat/editor-v4
       - feat/spreadsheet-editor-v4
       - canary
@@ -212,7 +213,7 @@ jobs:
             matrix="[$linux]"
           fi
           full=false
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" || "$FORK_RELEASE" == "true" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" || "$FORK_RELEASE" == "true" || "$GITHUB_REF_NAME" == "affine-community" ]]; then
             full=true
             matrix="$(jq -c '. + [
               {"os":"ubuntu-24.04-arm","platform":"linux","arch":"arm64","target":"aarch64-unknown-linux-gnu","test":false},
@@ -1553,14 +1554,13 @@ jobs:
       - name: Run native storage cleanup integration tests
         run: cargo test -p affine_server_native blob_cleanup_projection_ -- --ignored --nocapture
 
-      - name: Run entitlement invalidation and receipt fencing integration tests
+      - name: Run entitlement invalidation integration tests
         env:
           AFFINE_W0A_REQUIRE_SERVICES: '1'
           AFFINE_COMMUNITY_DEFAULT_PUBLIC_KEY: ${{ secrets.AFFINE_COMMUNITY_DEFAULT_PUBLIC_KEY_V2 }}
         run: >-
           cargo test -p affine_server_native --
           runtime::backend_runtime::invalidation::tests
-          runtime::backend_runtime::payment::worker::tests
           --ignored --test-threads=1
 
   copilot-test-filter:

@@ -2,10 +2,7 @@ import type {
   AIModelService,
   AIToolsConfigService,
 } from '@affine/core/modules/ai-button';
-import type {
-  ServerService,
-  SubscriptionService,
-} from '@affine/core/modules/cloud';
+import type { ServerService } from '@affine/core/modules/cloud';
 import type { WorkspaceDialogService } from '@affine/core/modules/dialogs';
 import type { FeatureFlagService } from '@affine/core/modules/feature-flag';
 import type { AppThemeService } from '@affine/core/modules/theme';
@@ -188,12 +185,6 @@ export class PlaygroundChat extends SignalWatcher(
 
   @property({ attribute: false })
   accessor aiModelService!: AIModelService;
-
-  @property({ attribute: false })
-  accessor subscriptionService!: SubscriptionService;
-
-  @property({ attribute: false })
-  accessor onAISubscribe: (() => Promise<void>) | undefined;
 
   @property({ attribute: false })
   accessor addChat!: () => Promise<void>;
@@ -405,9 +396,7 @@ export class PlaygroundChat extends SignalWatcher(
         .aiToolsConfigService=${this.aiToolsConfigService}
         .affineWorkspaceDialogService=${this.affineWorkspaceDialogService}
         .affineFeatureFlagService=${this.affineFeatureFlagService}
-        .subscriptionService=${this.subscriptionService}
         .aiModelService=${this.aiModelService}
-        .onAISubscribe=${this.onAISubscribe}
       ></ai-chat-composer>
     </div>`;
   }

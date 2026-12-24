@@ -31,18 +31,6 @@ pub(crate) struct LicenseHealthRequest {
   pub workspace_id: String,
 }
 
-pub(crate) struct LicenseRecurringRequest {
-  pub license_key: String,
-  pub validate_key: String,
-  pub recurring: String,
-}
-
-pub(crate) struct LicenseSeatsRequest {
-  pub license_key: String,
-  pub validate_key: String,
-  pub seats: u32,
-}
-
 pub(crate) struct LicenseInfo {
   pub recurring: String,
   pub validate_key: String,
@@ -60,11 +48,6 @@ pub(crate) struct LicenseResponse {
 }
 
 pub(crate) struct CommandResponse {
-  pub error: Option<LicenseError>,
-}
-
-pub(crate) struct PortalResponse {
-  pub url: Option<String>,
   pub error: Option<LicenseError>,
 }
 
@@ -104,75 +87,6 @@ pub(crate) fn check_license_health_request(request: &LicenseHealthRequest) -> An
       &serde_json::json!({ "workspaceId": request.workspace_id }),
     )?),
   )
-}
-
-pub(crate) fn update_license_recurring_request(request: &LicenseRecurringRequest) -> AnyResult<CommandResponse> {
-  let body = serde_json::to_vec(&serde_json::json!({ "recurring": request.recurring }))?;
-  command(
-    &format!("/api/team/v1/licenses/{}/recurring", request.license_key),
-    safefetch::SafeFetchMethod::Post,
-    Some(HashMap::from([(
-      "x-validate-key".to_string(),
-      request.validate_key.clone(),
-    )])),
-    Some(body),
-  )
-}
-
-pub(crate) fn update_license_seats_request(request: &LicenseSeatsRequest) -> AnyResult<CommandResponse> {
-  let body = serde_json::to_vec(&serde_json::json!({ "seats": request.seats }))?;
-  command(
-    &format!("/api/team/v1/licenses/{}/seats", request.license_key),
-    safefetch::SafeFetchMethod::Post,
-    Some(HashMap::from([(
-      "x-validate-key".to_string(),
-      request.validate_key.clone(),
-    )])),
-    Some(body),
-  )
-}
-
-pub(crate) fn create_license_customer_portal_request(request: &LicenseKeyRequest) -> AnyResult<PortalResponse> {
-  let validate_key = request.validate_key.clone().context("validateKey is required")?;
-  let response = match affine_pro_request(
-    &format!("/api/team/v1/licenses/{}/create-customer-portal", request.license_key),
-    safefetch::SafeFetchMethod::Post,
-    Some(HashMap::from([("x-validate-key".to_string(), validate_key)])),
-    None,
-  ) {
-    Ok(response) => response,
-    Err(_) => {
-      return Ok(PortalResponse {
-        url: None,
-        error: Some(internal_affine_pro_error()),
-      });
-    }
-  };
-  if let Some(error) = affine_pro_error(&response) {
-    return Ok(PortalResponse {
-      url: None,
-      error: Some(error),
-    });
-  }
-  let body: PortalPayload = match parse_body(&response) {
-    Ok(body) => body,
-    Err(_) => {
-      return Ok(PortalResponse {
-        url: None,
-        error: Some(internal_affine_pro_error()),
-      });
-    }
-  };
-  if body.url.is_empty() {
-    return Ok(PortalResponse {
-      url: None,
-      error: Some(internal_affine_pro_error()),
-    });
-  }
-  Ok(PortalResponse {
-    url: Some(body.url),
-    error: None,
-  })
 }
 
 fn license_info(
@@ -372,11 +286,6 @@ struct LicenseEnvelope {
   signature: Option<String>,
   #[serde(default)]
   signatures: Option<LicenseSignaturesProbe>,
-}
-
-#[derive(serde::Deserialize)]
-struct PortalPayload {
-  url: String,
 }
 
 #[cfg(test)]

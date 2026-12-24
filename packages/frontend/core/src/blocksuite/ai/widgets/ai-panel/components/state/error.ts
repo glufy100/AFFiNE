@@ -161,19 +161,11 @@ export class AIPanelError extends WithDisposable(LitElement) {
           AIErrorType.PaymentRequired,
           () =>
             html` <div class="error-info">
-                You've reached the current usage cap for AFFiNE AI. You can
-                subscribe to AFFiNE AI(with free 7-day-trial) to continue the AI
-                experience!
+                The AI usage limit for this account has been reached.
               </div>
               <div class="action-button-group">
                 <div @click=${this.config.cancel} class="action-button">
                   <span>Cancel</span>
-                </div>
-                <div
-                  @click=${this.config.upgrade}
-                  class="action-button primary"
-                >
-                  <span>Upgrade</span>
                 </div>
               </div>`,
         ],

@@ -2,7 +2,7 @@ import { getCopilotRouteOptionsQuery } from '@affine/graphql';
 import { signal } from '@preact/signals-core';
 import { Service } from '@toeverything/infra';
 
-import type { GraphQLService, SubscriptionService } from '../../cloud';
+import type { GraphQLService } from '../../cloud';
 import type { GlobalStateService } from '../../storage';
 
 const ROUTE_TARGET_KEY = 'AIManagedRouteTarget';
@@ -25,16 +25,9 @@ export class AIModelService extends Service {
 
   constructor(
     private readonly globalStateService: GlobalStateService,
-    private readonly gqlService: GraphQLService,
-    subscriptionService: SubscriptionService
+    private readonly gqlService: GraphQLService
   ) {
     super();
-    const subscription = subscriptionService.subscription.ai$.subscribe(() => {
-      if (this.workspaceId && this.routeId) {
-        this.load(this.workspaceId, this.routeId).catch(console.error);
-      }
-    });
-    this.disposables.push(() => subscription.unsubscribe());
   }
 
   setScope(workspaceId: string, routeId: string) {

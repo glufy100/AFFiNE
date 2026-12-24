@@ -16,7 +16,6 @@ import { OnEvent } from '../event';
 // Keep in sync with frontend /redirect-proxy allowlist.
 const TRUSTED_REDIRECT_DOMAINS = [
   'google.com',
-  'stripe.com',
   'github.com',
   'twitter.com',
   'discord.gg',

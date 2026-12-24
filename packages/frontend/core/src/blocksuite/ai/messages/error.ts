@@ -206,11 +206,10 @@ export class AIErrorWrapper extends SignalWatcher(WithDisposable(LitElement)) {
   accessor testId = 'ai-error';
 }
 
-const PaymentRequiredErrorRenderer = (host?: EditorHost | null) => html`
+const PaymentRequiredErrorRenderer = () => html`
   <ai-error-wrapper
-    .text=${"You've reached the current usage cap for AFFiNE AI. You can subscribe to AFFiNE AI(with free 7-day-trial) to continue the AI experience!"}
-    .actionText=${'Upgrade'}
-    .onClick=${() => AIAppEvents.requestUpgradePlan.next({ host })}
+    .showAction=${false}
+    text="The AI usage limit for this account has been reached."
   ></ai-error-wrapper>
 `;
 
@@ -256,7 +255,7 @@ export function AIChatErrorRenderer(
   retry?: () => void
 ) {
   if (error instanceof PaymentRequiredError) {
-    return PaymentRequiredErrorRenderer(host);
+    return PaymentRequiredErrorRenderer();
   } else if (error instanceof UnauthorizedError) {
     return LoginRequiredErrorRenderer(host);
   } else if (error instanceof SelectedSourcesProcessingError) {

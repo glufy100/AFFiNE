@@ -46,10 +46,6 @@ export const usageBlock = style({
   gap: 4,
   borderRadius: 4,
 });
-export const aiUsageBlock = style({
-  padding: '0px 6px 12px',
-  cursor: 'pointer',
-});
 export const cloudUsageBlock = style({
   padding: '0px 6px 12px',
 });
@@ -87,17 +83,6 @@ export const cloudUsageBarInner = style({
   borderRadius: 'inherit',
   backgroundColor: progressColorVar,
 });
-export const freeTag = style({
-  height: 16,
-  padding: '0px 4px',
-  borderRadius: 2,
-  fontWeight: 400,
-  fontSize: '10px',
-  lineHeight: '16px',
-  color: cssVarV2('button/pureWhiteText'),
-  background: cssVarV2('badge/free'),
-});
-
 export const teamWorkspace = style({
   display: 'flex',
   alignItems: 'center',

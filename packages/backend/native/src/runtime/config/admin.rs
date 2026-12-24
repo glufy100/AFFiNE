@@ -5,7 +5,7 @@ use serde_json::{Value, from_value, json, to_value};
 
 use super::{
   AuthConfigFile, CopilotRuntimeConfig, CopilotRuntimeConfigFile, CryptoConfigFile, OAuthProviderConfigFile,
-  PaymentRuntimeConfigFile, RedisRuntimeConfigFile, RuntimeError, SUPPORTED_BYOK_PROVIDERS, SearchRuntimeConfigFile,
+  RedisRuntimeConfigFile, RuntimeError, SUPPORTED_BYOK_PROVIDERS, SearchRuntimeConfigFile,
   auth_limit, insert_flat_override, valid_search_endpoint, validate_copilot_config,
 };
 use crate::runtime::object_storage::{
@@ -17,7 +17,6 @@ const COPILOT_MODULE: &str = "copilot";
 const CRYPTO_MODULE: &str = "crypto";
 const INDEXER_MODULE: &str = "indexer";
 const OAUTH_MODULE: &str = "oauth";
-const PAYMENT_MODULE: &str = "payment";
 const REDIS_MODULE: &str = "redis";
 const STORAGES_MODULE: &str = "storages";
 
@@ -153,45 +152,6 @@ fn storage_descriptors() -> Vec<AppConfigDescriptor> {
       "The config of storage for all uploaded blobs(images, videos, etc.).",
     ),
   ]
-}
-
-fn payment_descriptors() -> Vec<AppConfigDescriptor> {
-  let defaults = to_value(PaymentRuntimeConfigFile::default()).expect("payment defaults should serialize");
-  let root = to_value(
-    SchemaSettings::draft07()
-      .into_generator()
-      .into_root_schema_for::<PaymentRuntimeConfigFile>(),
-  )
-  .expect("payment schema should serialize");
-  let definitions = root.get("$defs").or_else(|| root.get("definitions"));
-  [
-    ("enabled", "Whether to enable payment integration."),
-    ("stripe", "Stripe SDK options and credentials."),
-    ("revenuecat", "RevenueCat integration configuration."),
-  ]
-  .into_iter()
-  .map(|(key, description)| {
-    let mut schema = field(&root, key).clone();
-    if let Some(definitions) = definitions {
-      let name = if root.get("$defs").is_some() {
-        "$defs"
-      } else {
-        "definitions"
-      };
-      schema[name] = definitions.clone();
-    }
-    AppConfigDescriptor {
-      key: key.to_string(),
-      description: description.to_string(),
-      default_value: defaults.get(key).expect("payment default field").clone(),
-      schema,
-      internal: false,
-      env_name: None,
-      env_type: None,
-      link: None,
-    }
-  })
-  .collect()
 }
 
 fn auth_descriptors() -> Vec<AppConfigDescriptor> {
@@ -463,7 +423,6 @@ pub fn app_config_descriptors(module: String) -> Result<Vec<AppConfigDescriptor>
     CRYPTO_MODULE => Ok(crypto_descriptors()),
     INDEXER_MODULE => Ok(indexer_descriptors()),
     OAUTH_MODULE => Ok(oauth_descriptors()),
-    PAYMENT_MODULE => Ok(payment_descriptors()),
     REDIS_MODULE => Ok(redis_descriptors()),
     STORAGES_MODULE => Ok(storage_descriptors()),
     _ => Err(invalid_config(format!("unknown native app config module: {module}"))),
@@ -775,41 +734,6 @@ mod tests {
       )
       .unwrap()
       .is_empty()
-    );
-
-    let payment = app_config_descriptors("payment".to_string()).unwrap();
-    assert_eq!(
-      payment
-        .iter()
-        .map(|descriptor| descriptor.key.as_str())
-        .collect::<Vec<_>>(),
-      ["enabled", "stripe", "revenuecat"]
-    );
-    assert_eq!(payment[0].default_value, json!(false));
-    assert_eq!(payment[1].default_value["environment"], "test");
-    assert_eq!(payment[2].default_value["environment"], "production");
-    for descriptor in &payment {
-      assert!(
-        validate_app_config_value(
-          "payment".to_string(),
-          descriptor.key.clone(),
-          descriptor.default_value.clone()
-        )
-        .unwrap()
-        .is_empty(),
-        "{}",
-        descriptor.key
-      );
-    }
-    assert!(
-      !validate_app_config_value("payment".to_string(), "enabled".to_string(), json!("true"))
-        .unwrap()
-        .is_empty()
-    );
-    assert!(
-      !validate_app_config_value("payment".to_string(), "stripe".to_string(), json!("invalid"))
-        .unwrap()
-        .is_empty()
     );
 
     let indexer = app_config_descriptors("indexer".to_string()).unwrap();

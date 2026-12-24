@@ -126,7 +126,6 @@ impl ServerConfig {
       ("copilot", "exa"),
       ("copilot", "unsplash"),
       ("db", "prisma"),
-      ("payment", "showLifetimePrice"),
       ("storages", "avatar.publicPath"),
     ] {
       if let Some(value) = baseline.pointer(&format!("/{}/{}", module, key.replace('.', "/"))) {

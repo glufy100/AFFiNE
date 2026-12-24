@@ -16,13 +16,13 @@ import { MemberItem } from './member-item';
 import * as styles from './member-management.css';
 
 export const MemberManagement = ({
-  openPaywallModal,
-  hittingPaywall,
+  showPermissionNotice,
+  rolesRestricted,
   onClickBack,
   onClickInvite,
 }: {
-  hittingPaywall: boolean;
-  openPaywallModal: () => void;
+  rolesRestricted: boolean;
+  showPermissionNotice: () => void;
   onClickBack: () => void;
   onClickInvite: () => void;
 }) => {
@@ -58,8 +58,8 @@ export const MemberManagement = ({
       </div>
       {grantedUserList ? (
         <MemberList
-          openPaywallModal={openPaywallModal}
-          hittingPaywall={hittingPaywall}
+          showPermissionNotice={showPermissionNotice}
+          rolesRestricted={rolesRestricted}
           grantedUserList={grantedUserList}
           grantedUserCount={grantedUserCount}
           loadMore={loadMore}
@@ -83,18 +83,18 @@ export const MemberManagement = ({
 };
 
 const MemberList = ({
-  openPaywallModal,
-  hittingPaywall,
+  showPermissionNotice,
+  rolesRestricted,
   grantedUserList,
   grantedUserCount,
   loadMore,
   canManageUsers,
 }: {
-  hittingPaywall: boolean;
+  rolesRestricted: boolean;
   canManageUsers: boolean;
   grantedUserList: GrantedUser[];
   grantedUserCount?: number;
-  openPaywallModal: () => void;
+  showPermissionNotice: () => void;
   loadMore: () => void;
 }) => {
   const itemContentRenderer = useCallback(
@@ -103,13 +103,13 @@ const MemberList = ({
         <MemberItem
           key={data.user.id}
           grantedUser={data}
-          openPaywallModal={openPaywallModal}
-          hittingPaywall={hittingPaywall}
+          showPermissionNotice={showPermissionNotice}
+          rolesRestricted={rolesRestricted}
           canManageUsers={canManageUsers}
         />
       );
     },
-    [canManageUsers, hittingPaywall, openPaywallModal]
+    [canManageUsers, rolesRestricted, showPermissionNotice]
   );
   return (
     <div className={styles.memberListStyle}>
@@ -118,8 +118,8 @@ const MemberList = ({
           <MemberItem
             key={item.user.id}
             grantedUser={item}
-            openPaywallModal={openPaywallModal}
-            hittingPaywall={hittingPaywall}
+            showPermissionNotice={showPermissionNotice}
+            rolesRestricted={rolesRestricted}
             canManageUsers={canManageUsers}
           />
         ))

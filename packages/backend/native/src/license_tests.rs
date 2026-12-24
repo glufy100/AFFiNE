@@ -118,51 +118,18 @@ fn signed_protocol_serializes_requests_and_classifies_responses() {
   );
   assert_eq!(request.headers.as_ref().unwrap()["x-validate-key"], generation);
 
-  for endpoint in ["recurring", "seats", "create-customer-portal", "deactivate"] {
-    server.push(
-      200,
-      br#"{"url":"https://billing.example/portal"}"#.to_vec(),
-      &generation,
-    );
-    match endpoint {
-      "recurring" => {
-        update_license_recurring_request(&LicenseRecurringRequest {
-          license_key: key.into(),
-          validate_key: generation.clone(),
-          recurring: "yearly".into(),
-        })
-        .unwrap();
-      }
-      "seats" => {
-        update_license_seats_request(&LicenseSeatsRequest {
-          license_key: key.into(),
-          validate_key: generation.clone(),
-          seats: 12,
-        })
-        .unwrap();
-      }
-      "create-customer-portal" => {
-        create_license_customer_portal_request(&LicenseKeyRequest {
-          license_key: key.into(),
-          validate_key: Some(generation.clone()),
-          workspace_id: None,
-        })
-        .unwrap();
-      }
-      _ => {
-        deactivate_license_request(&LicenseKeyRequest {
-          license_key: key.into(),
-          validate_key: Some(generation.clone()),
-          workspace_id: None,
-        })
-        .unwrap();
-      }
-    }
-    let requests = server.requests();
-    let request = requests.last().unwrap();
-    assert!(request.url.ends_with(&format!("/{endpoint}")));
-    assert_eq!(request.headers.as_ref().unwrap()["x-validate-key"], generation);
-  }
+  server.push(200, b"{}".to_vec(), &generation);
+  deactivate_license_request(&LicenseKeyRequest {
+    license_key: key.into(),
+    validate_key: Some(generation.clone()),
+    workspace_id: None,
+  })
+  .unwrap();
+  let requests = server.requests();
+  let request = requests.last().unwrap();
+  assert!(request.url.ends_with("/deactivate"));
+  assert_eq!(request.headers.as_ref().unwrap()["x-validate-key"], generation);
+
   for (status, body, expected) in [
     (200, br#"{"plan":"selfhostedteam","quantity":10}"#.as_slice(), 500),
     (

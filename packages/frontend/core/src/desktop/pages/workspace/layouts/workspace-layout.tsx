@@ -33,7 +33,6 @@ export const WorkspaceLayout = function WorkspaceLayout({
 
       <WorkspaceLayoutInner>{children}</WorkspaceLayoutInner>
       {/* should show after workspace loaded */}
-      {/* FIXME: wait for better ai, <WorkspaceAIOnboarding /> */}
       <AIIsland />
       <uniReactRoot.Root />
     </SWRConfigProvider>

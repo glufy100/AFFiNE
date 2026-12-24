@@ -8,16 +8,15 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 
 const tokens = vi.hoisted(() => ({
   WorkspaceShareSettingService: class {},
-  WorkspaceSubscriptionService: class {},
-  SubscriptionService: class {},
   ServerService: class {},
   WorkspaceMembersService: class {},
   WorkspacePermissionService: class {},
   WorkspaceQuotaService: class {},
 }));
 
-const { notify, inviteMembers } = vi.hoisted(() => ({
-  notify: Object.assign(vi.fn(), { error: vi.fn() }),
+const { notify, inviteMembers, quota } = vi.hoisted(() => ({
+  notify: Object.assign(vi.fn(), { error: vi.fn(), warning: vi.fn() }),
+  quota: { memberCount: 1, memberLimit: 3 },
   inviteMembers: vi.fn(),
 }));
 
@@ -43,11 +42,6 @@ vi.mock('@toeverything/infra', () => {
       },
     ],
     [
-      tokens.WorkspaceSubscriptionService,
-      { subscription: { subscription$: live(null) } },
-    ],
-    [tokens.SubscriptionService, { subscription: { pro$: live(null) } }],
-    [
       tokens.ServerService,
       { server: { features$: live({}), config$: live({}) } },
     ],
@@ -72,11 +66,7 @@ vi.mock('@toeverything/infra', () => {
           revalidate: vi.fn(),
           isRevalidating$: live(false),
           error$: live(null),
-          quota$: live({
-            memberCount: 1,
-            memberLimit: 3,
-            humanReadable: { name: 'Free', memberLimit: '3' },
-          }),
+          quota$: live(quota),
         },
       },
     ],
@@ -89,8 +79,6 @@ vi.mock('@toeverything/infra', () => {
 
 vi.mock('@affine/core/modules/cloud', () => ({
   ServerService: tokens.ServerService,
-  SubscriptionService: tokens.SubscriptionService,
-  WorkspaceSubscriptionService: tokens.WorkspaceSubscriptionService,
 }));
 vi.mock('@affine/core/modules/permissions', () => ({
   WorkspaceMembersService: tokens.WorkspaceMembersService,
@@ -132,7 +120,6 @@ vi.mock('@affine/component/member-components', () => ({
       onClick={() => onConfirm({ emails: ['member@example.com'] })}
     />
   ),
-  MemberLimitModal: () => null,
 }));
 
 vi.mock('@affine/component/setting-components', () => ({
@@ -158,7 +145,18 @@ import { CloudWorkspaceMembersPanel } from './cloud-members-panel';
 describe('CloudWorkspaceMembersPanel invite', () => {
   afterEach(() => {
     cleanup();
+    quota.memberCount = 1;
     vi.clearAllMocks();
+  });
+
+  test('a full workspace warns without submitting invitations', async () => {
+    quota.memberCount = quota.memberLimit;
+    render(<CloudWorkspaceMembersPanel />);
+    const button = screen.getByTestId('send-invites');
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(notify.warning).toHaveBeenCalledOnce());
+    expect(inviteMembers).not.toHaveBeenCalled();
+    expect(button.getAttribute('aria-busy')).toBe('false');
   });
 
   test.each([
@@ -176,7 +174,7 @@ describe('CloudWorkspaceMembersPanel invite', () => {
     'stops loading after $name, error toast: $errorToast',
     async ({ invite, errorToast }) => {
       inviteMembers.mockImplementation(invite);
-      render(<CloudWorkspaceMembersPanel onChangeSettingState={vi.fn()} />);
+      render(<CloudWorkspaceMembersPanel />);
 
       const button = screen.getByTestId('send-invites');
       fireEvent.click(button);

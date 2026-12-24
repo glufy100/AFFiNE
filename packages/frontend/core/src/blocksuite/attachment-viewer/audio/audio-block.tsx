@@ -9,11 +9,10 @@ import { useEnableAI } from '@affine/core/components/hooks/affine/use-enable-ai'
 import { useAsyncCallback } from '@affine/core/components/hooks/affine-async-hooks';
 import { useSeekTime } from '@affine/core/components/hooks/use-seek-time';
 import { CurrentServerScopeProvider } from '@affine/core/components/providers/current-server-scope';
-import { PublicUserLabel } from '@affine/core/modules/cloud/views/public-user';
 import { GlobalDialogService } from '@affine/core/modules/dialogs';
 import type { AudioAttachmentBlock } from '@affine/core/modules/media/entities/audio-attachment-block';
 import { AudioAttachmentService } from '@affine/core/modules/media/services/audio-attachment';
-import { Trans, useI18n } from '@affine/i18n';
+import { useI18n } from '@affine/i18n';
 import track from '@affine/track';
 import type { AttachmentBlockModel } from '@blocksuite/affine/model';
 import { ResetIcon } from '@blocksuite/icons/rc';
@@ -120,13 +119,7 @@ const AttachmentAudioPlayer = ({ block }: { block: AudioAttachmentBlock }) => {
     });
     if (result?.status === 'blocked') {
       confirmModal.openConfirmModal({
-        title: t['com.affine.audio.transcribe.non-owner.confirm.title'](),
-        description: (
-          <Trans i18nKey="com.affine.audio.transcribe.non-owner.confirm.message">
-            Please contact <PublicUserLabel id={result.userId} /> to upgrade AI
-            rights or resend the attachment.
-          </Trans>
-        ),
+        title: t['com.affine.no-permission'](),
         onCancel: false,
         confirmText: t['Confirm'](),
         confirmButtonOptions: {

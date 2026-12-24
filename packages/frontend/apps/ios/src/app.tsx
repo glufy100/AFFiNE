@@ -18,7 +18,6 @@ import {
   ServerScope,
   ServerService,
   ServersService,
-  SubscriptionService,
   ValidatorProvider,
 } from '@affine/core/modules/cloud';
 import { registerNativePreviewHandlers } from '@affine/core/modules/code-block-preview-renderer';
@@ -28,7 +27,6 @@ import { FeatureFlagService } from '@affine/core/modules/feature-flag';
 import { GlobalContextService } from '@affine/core/modules/global-context';
 import { I18nProvider } from '@affine/core/modules/i18n';
 import { LifecycleService } from '@affine/core/modules/lifecycle';
-import { NativePaywallProvider } from '@affine/core/modules/paywall';
 import {
   configureLocalStorageStateStorageImpls,
   NbstoreProvider,
@@ -45,11 +43,7 @@ import {
 } from '@affine/core/modules/workspace';
 import { configureBrowserWorkspaceFlavours } from '@affine/core/modules/workspace-engine';
 import { getWorkerUrl } from '@affine/env/worker';
-import {
-  expireCheckoutMutation,
-  OAuthProviderType,
-  SubscriptionPlan,
-} from '@affine/graphql';
+import { OAuthProviderType } from '@affine/graphql';
 import { I18n } from '@affine/i18n';
 import { serveAuthRequests } from '@affine/mobile-shared/auth/channel';
 import {
@@ -89,14 +83,12 @@ import { Suspense, useEffect } from 'react';
 import { RouterProvider } from 'react-router-dom';
 
 import { BlocksuiteMenuConfigProvider } from './bs-menu-config';
-import { createNativePurchaseBridge } from './native-purchase-bridge';
 import { AffineTheme } from './plugins/affine-theme';
 import { Auth } from './plugins/auth';
 import { Hashcash } from './plugins/hashcash';
 import { ImagePicker } from './plugins/image-picker';
 import { NavigationGesture } from './plugins/navigation-gesture';
 import { NbStoreNativeDBApis } from './plugins/nbstore';
-import { PayWall } from './plugins/paywall';
 import { Preview } from './plugins/preview';
 import { shareInboxProvider } from './plugins/share-inbox';
 import {
@@ -110,19 +102,6 @@ setTelemetryTransport(storeManagerClient.telemetry);
 window.addEventListener('beforeunload', () => {
   storeManagerClient.dispose();
 });
-
-const waitForSubscriptionRevalidation = async (
-  subscriptionService: SubscriptionService,
-  fallbackMessage: string
-) => {
-  await subscriptionService.subscription.waitForRevalidation();
-  const error = subscriptionService.subscription.error$.value;
-  if (error) {
-    throw error instanceof Error
-      ? error
-      : new Error(getErrorMessage(error, fallbackMessage));
-  }
-};
 
 const framework = new Framework();
 configureCommonModules(framework);
@@ -291,11 +270,6 @@ framework.scope(ServerScope).override(AuthProvider, resolver => {
       await clearEndpointSession(endpoint);
     },
   };
-});
-framework.impl(NativePaywallProvider, {
-  showPaywall: async (type: 'Pro' | 'AI') => {
-    await PayWall.showPayWall({ type });
-  },
 });
 
 const frameworkProvider = framework.provider();
@@ -657,51 +631,6 @@ const showNativeSignIn = async () => {
     workspaceRef?.dispose();
   }
 };
-(window as any).getSubscriptionState = async () => {
-  const currentServer = getCurrentServerForNative();
-  const subscriptionService = currentServer.scope.get(SubscriptionService);
-  await waitForSubscriptionRevalidation(
-    subscriptionService,
-    'Unable to refresh subscription state.'
-  );
-  return {
-    pro: subscriptionService.subscription.pro$.value ?? null,
-    ai: subscriptionService.subscription.ai$.value ?? null,
-  };
-};
-declare global {
-  interface Window {
-    getAppStorePurchaseContext: ReturnType<
-      typeof createNativePurchaseBridge
-    >['getContext'];
-    appStorePurchase: ReturnType<typeof createNativePurchaseBridge>['purchase'];
-    endStripeCheckout: (
-      expectedUserId: string,
-      family: 'pro' | 'ai',
-      attemptId: string
-    ) => Promise<boolean>;
-  }
-}
-
-const purchaseBridge = createNativePurchaseBridge(getCurrentServerForNative);
-window.getAppStorePurchaseContext = purchaseBridge.getContext;
-window.appStorePurchase = purchaseBridge.purchase;
-
-window.endStripeCheckout = async (expectedUserId, family, attemptId) => {
-  const { authService, currentServer } = getCurrentNativeSignInContext();
-  if ((await getCurrentNativeUserIdentifier(authService)) !== expectedUserId) {
-    return false;
-  }
-  const { expireCheckout } = await currentServer.gql({
-    query: expireCheckoutMutation,
-    variables: {
-      plan: family === 'ai' ? SubscriptionPlan.AI : SubscriptionPlan.Pro,
-      attemptId,
-    },
-  });
-  return expireCheckout;
-};
-
 // setup application lifecycle events, and emit application start event
 window.addEventListener('focus', () => {
   frameworkProvider.get(LifecycleService).applicationFocus();

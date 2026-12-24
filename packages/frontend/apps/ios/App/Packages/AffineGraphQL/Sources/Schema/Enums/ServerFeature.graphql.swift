@@ -11,5 +11,4 @@ public enum ServerFeature: String, EnumType {
   case indexer = "Indexer"
   case localWorkspace = "LocalWorkspace"
   case oAuth = "OAuth"
-  case payment = "Payment"
 }

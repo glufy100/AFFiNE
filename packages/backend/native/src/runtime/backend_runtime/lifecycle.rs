@@ -7,9 +7,7 @@ use super::{
   BackendRuntime, BackendRuntimeConfig, BackendRuntimeHealth, EmbeddingHealth, RuntimeError, RuntimeResult,
   SearchRuntime, blob_access, embedding_schema_health, invalidation,
   invalidation::{InvalidationHintV1, InvalidationTarget},
-  napi_error,
-  payment::PaymentRuntime,
-  quota_read_cache, to_napi_error,
+  napi_error, quota_read_cache, to_napi_error,
 };
 
 #[napi_derive::napi]
@@ -51,21 +49,6 @@ impl BackendRuntime {
       let deployment = config.deployment;
       let redis = config.redis.clone();
       self.update_config(config)?;
-      let config = self.config()?;
-      let payment = if config.payment.enabled || config.payment.revenuecat.is_some() {
-        Some(Arc::new(
-          PaymentRuntime::new(
-            &config.database_url,
-            &config.payment,
-            config.deployment,
-            config.private_key.as_str(),
-          )
-          .await?,
-        ))
-      } else {
-        None
-      };
-      *self.payment.lock().await = payment;
       let storage_baseline = self.server_config.object_storage().clone();
       let object_storage = storage_baseline.with_db_overrides(&pool).await?;
       *self
@@ -107,14 +90,6 @@ impl BackendRuntime {
       if !self.script_mode && deployment == crate::runtime::Deployment::SelfHosted {
         self.admit_offline_licenses(&pool).await?;
       }
-      if payment_worker_enabled(self.role) {
-        let payment = self.payment.lock().await.as_ref().cloned();
-        let invalidation = self.invalidation.lock().await.as_ref().cloned();
-        if let (Some(payment), Some(invalidation)) = (payment, invalidation) {
-          payment.start_worker(invalidation).await;
-        }
-      }
-
       let embedding_health = embedding_schema_health(&pool).await?;
       if !self.script_mode {
         let config = self.config()?;
@@ -171,9 +146,6 @@ impl BackendRuntime {
   async fn rollback_start(&self) {
     if let Some(worker) = self.license_health_worker.lock().await.take() {
       worker.stop().await;
-    }
-    if let Some(payment) = self.payment.lock().await.take() {
-      payment.stop().await;
     }
     if let Some(invalidation) = self.invalidation.lock().await.take() {
       invalidation.stop().await;
@@ -273,20 +245,6 @@ impl BackendRuntime {
       config.deployment,
       self.permission_telemetry.clone(),
     ));
-    let payment = if config.payment.enabled || config.payment.revenuecat.is_some() {
-      Some(Arc::new(
-        PaymentRuntime::new(
-          &config.database_url,
-          &config.payment,
-          config.deployment,
-          config.private_key.as_str(),
-        )
-        .await
-        .map_err(to_napi_error)?,
-      ))
-    } else {
-      None
-    };
     let embedding = self.embedding.lock().await.as_ref().cloned();
     if let Some(embedding) = embedding {
       embedding
@@ -296,12 +254,10 @@ impl BackendRuntime {
     let redis_config = config.redis.clone();
     let invalidation_blob_access = blob_access.clone();
     let invalidation_quota_cache = quota_read_cache.clone();
-    let active_payment = payment.clone();
-    let (previous_cache, previous_payment) = {
+    let previous_cache = {
       let mut search_guard = self.search.lock().await;
       let mut blob_access_guard = self.blob_access.lock().await;
       let mut quota_cache_guard = self.quota_read_cache.lock().await;
-      let mut payment_guard = self.payment.lock().await;
       let mut token_providers = self
         .managed_token_providers
         .write()
@@ -322,10 +278,7 @@ impl BackendRuntime {
         service.start_stream_cleanup();
       }
       *blob_access_guard = blob_access;
-      (
-        quota_cache_guard.replace(quota_read_cache),
-        std::mem::replace(&mut *payment_guard, payment),
-      )
+      quota_cache_guard.replace(quota_read_cache)
     };
     let active_invalidation = if !self.script_mode {
       let mut targets: Vec<Arc<dyn invalidation::InvalidationTarget>> = Vec::with_capacity(3);
@@ -343,20 +296,12 @@ impl BackendRuntime {
     } else {
       None
     };
-    let previous_invalidation = std::mem::replace(&mut *self.invalidation.lock().await, active_invalidation.clone());
-    if payment_worker_enabled(self.role)
-      && let (Some(payment), Some(invalidation)) = (active_payment, active_invalidation)
-    {
-      payment.start_worker(invalidation).await;
-    }
+    let previous_invalidation = std::mem::replace(&mut *self.invalidation.lock().await, active_invalidation);
     if let Some(cache) = previous_cache {
       cache.flush_metrics().await;
     }
     if let Some(invalidation) = previous_invalidation {
       invalidation.stop().await;
-    }
-    if let Some(payment) = previous_payment {
-      payment.stop().await;
     }
     self.sync_license_health_worker().await.map_err(to_napi_error)?;
     Ok(())
@@ -420,10 +365,4 @@ impl BackendRuntime {
       invalidation,
     })
   }
-}
-
-fn payment_worker_enabled(role: super::ServerRole) -> bool {
-  role.owns_background()
-    && (std::env::var("NODE_ENV").as_deref() != Ok("test")
-      || std::env::var("AFFINE_PAYMENT_WORKER").as_deref() == Ok("1"))
 }

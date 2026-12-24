@@ -66,19 +66,6 @@ export const editButton = style({
   padding: '4px 8px',
 });
 
-export const userPlanButton = style({
-  display: 'flex',
-  fontSize: cssVar('fontXs'),
-  height: 20,
-  fontWeight: 500,
-  color: cssVar('pureWhite'),
-  backgroundColor: cssVar('brandColor'),
-  padding: '0 4px',
-  borderRadius: 4,
-  justifyContent: 'center',
-  alignItems: 'center',
-});
-
 export const accountCard = style({
   padding: '4px 8px',
   borderRadius: '8px',

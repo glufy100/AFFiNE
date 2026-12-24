@@ -7,7 +7,6 @@ set -euo pipefail
 VERSION=${1:-"1.25.7"}
 echo "📦 Apollo Version: $VERSION"
 
-sed -i '' "s|apollo-ios\.git\", from: \"[^\"]*\"|apollo-ios.git\", from: \"$VERSION\"|" "App/Packages/Intelligents/Package.swift"
 sed -i '' "s|apollo-ios\", exact: \"[^\"]*\"|apollo-ios\", exact: \"$VERSION\"|" "App/Packages/AffineGraphQL/Package.swift"
 echo "✅ Version synced"
 

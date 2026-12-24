@@ -34,7 +34,6 @@ export type ActionEventType =
   | 'started'
   | 'finished'
   | 'error'
-  | 'aborted:paywall'
   | 'aborted:login-required'
   | 'aborted:server-error'
   | 'aborted:stop'
@@ -65,15 +64,9 @@ export class AIProvider {
     return AIProvider.instance.photoEngine;
   }
 
-  static get toggleGeneralAIOnboarding() {
-    return AIProvider.instance.toggleGeneralAIOnboarding;
-  }
-
   private static readonly instance = new AIProvider();
 
   private photoEngine: BlockSuitePresets.AIPhotoEngineService | null = null;
-
-  private toggleGeneralAIOnboarding: ((value: boolean) => void) | null = null;
 
   private userInfoFn: () => AIUserInfo | Promise<AIUserInfo> | null = () =>
     null;
@@ -88,18 +81,12 @@ export class AIProvider {
     engine: BlockSuitePresets.AIPhotoEngineService
   ): void;
 
-  static provide(id: 'onboarding', fn: (value: boolean) => void): void;
-
   static provide(id: unknown, action: unknown) {
     if (id === 'userInfo') {
       AIProvider.instance.userInfoFn = action as () => AIUserInfo;
     } else if (id === 'photoEngine') {
       AIProvider.instance.photoEngine =
         action as BlockSuitePresets.AIPhotoEngineService;
-    } else if (id === 'onboarding') {
-      AIProvider.instance.toggleGeneralAIOnboarding = action as (
-        value: boolean
-      ) => void;
     }
   }
 }

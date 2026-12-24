@@ -38,7 +38,6 @@ type AIActionEventProperties = {
     | 'format toolbar'
     | 'AI chat send button'
     | 'Block action bar'
-    | 'paywall'
     | 'policy wall'
     | 'server error'
     | 'login required'
@@ -185,8 +184,6 @@ function inferControl(
 ): AIActionEventProperties['control'] {
   if (event.event === 'aborted:stop') {
     return 'stop button';
-  } else if (event.event === 'aborted:paywall') {
-    return 'paywall';
   } else if (event.event === 'aborted:server-error') {
     return 'server error';
   } else if (event.event === 'aborted:login-required') {
@@ -255,10 +252,6 @@ const toTrackedOptions = (
 };
 
 export function setupTracker(requestService: AIRequestService) {
-  const upgradeSubscription = AIAppEvents.requestUpgradePlan.subscribe(() => {
-    track.$.paywall.aiAction.viewPlans();
-  });
-
   const loginSubscription = AIAppEvents.requestLogin.subscribe(() => {
     track.doc.editor.aiActions.requestSignIn();
   });
@@ -271,7 +264,6 @@ export function setupTracker(requestService: AIRequestService) {
   });
 
   return () => {
-    upgradeSubscription.unsubscribe();
     loginSubscription.unsubscribe();
     actionSubscription.unsubscribe();
   };

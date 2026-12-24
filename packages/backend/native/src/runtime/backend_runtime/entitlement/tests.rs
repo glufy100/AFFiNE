@@ -867,7 +867,6 @@ async fn authoritative_byok_and_mixed_owner_storage_use_current_facts() {
     copilot: cloud_config.copilot.clone(),
     search: cloud_config.search.clone(),
     redis: cloud_config.redis.clone(),
-    payment: cloud_config.payment.clone(),
   });
   let has_community_key = crate::license_v2::community_default_public_key().is_some();
   let access = runtime.get_byok_entitlement_v1(workspace.clone(), None).await.unwrap();
@@ -987,7 +986,6 @@ async fn authoritative_byok_and_mixed_owner_storage_use_current_facts() {
     copilot: managed_copilot,
     search: current_cfg.search.clone(),
     redis: current_cfg.redis.clone(),
-    payment: current_cfg.payment.clone(),
   });
   let forged_route = runtime
     .assert_copilot_route(crate::llm::CopilotRouteCheckInput {

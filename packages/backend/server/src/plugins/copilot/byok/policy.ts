@@ -27,7 +27,7 @@ export class ByokEntitlementPolicy {
   async assertServerEntitled(workspaceId: string) {
     if (!(await this.hasServerEntitlement(workspaceId))) {
       throw new ActionForbidden(
-        'BYOK requires a Pro, Team, Believer, or AI entitlement.'
+        'Provider keys are unavailable for this workspace.'
       );
     }
   }
@@ -35,7 +35,7 @@ export class ByokEntitlementPolicy {
   async assertLocalEntitled(workspaceId: string, userId?: string) {
     if (!(await this.hasLocalEntitlement(workspaceId, userId))) {
       throw new ActionForbidden(
-        'BYOK requires a Pro, Team, Believer, or AI entitlement.'
+        'Provider keys are unavailable for this workspace.'
       );
     }
   }
@@ -47,7 +47,7 @@ export class ByokEntitlementPolicy {
     );
     if (!serverEntitled && !localEntitled) {
       throw new ActionForbidden(
-        'BYOK requires a Pro, Team, Believer, or AI entitlement.'
+        'Provider keys are unavailable for this workspace.'
       );
     }
   }

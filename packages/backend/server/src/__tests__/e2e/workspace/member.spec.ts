@@ -27,7 +27,6 @@ import {
   NotificationType,
   WorkspaceRole as ModelWorkspaceRole,
 } from '../../../models';
-import { SubscriptionPlan } from '../../../plugins/payment/types';
 import { Mockers } from '../../mocks';
 import { createRealtimeClient, realtimeRequest } from '../realtime';
 import { app, e2e } from '../test';
@@ -48,7 +47,7 @@ async function grantTeamPlan(workspaceId: string, quantity: number) {
   await app.get(EntitlementService).upsertAdminGrant({
     targetType: 'workspace',
     targetId: workspaceId,
-    plan: SubscriptionPlan.Team,
+    plan: 'team',
     quantity,
   });
 }

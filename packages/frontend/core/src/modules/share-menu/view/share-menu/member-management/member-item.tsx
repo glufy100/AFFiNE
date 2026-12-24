@@ -20,23 +20,23 @@ import { UserFriendlyError } from '@affine/error';
 import { DocRole } from '@affine/graphql';
 import { useI18n } from '@affine/i18n';
 import track from '@affine/track';
+import { LockIcon } from '@blocksuite/icons/rc';
 import { useLiveData, useService } from '@toeverything/infra';
 import clsx from 'clsx';
 import { useCallback, useMemo } from 'react';
 
-import { PlanTag } from '../plan-tag';
 import * as styles from './member-item.css';
 
 export const MemberItem = ({
-  openPaywallModal,
-  hittingPaywall,
+  showPermissionNotice,
+  rolesRestricted,
   grantedUser,
   canManageUsers,
 }: {
   grantedUser: GrantedUser;
-  hittingPaywall: boolean;
+  rolesRestricted: boolean;
   canManageUsers: boolean;
-  openPaywallModal: () => void;
+  showPermissionNotice: () => void;
 }) => {
   const user = grantedUser.user;
   const disableManage = grantedUser.role === DocRole.Owner || !canManageUsers;
@@ -94,8 +94,8 @@ export const MemberItem = ({
             <Options
               userId={user.id}
               memberRole={grantedUser.role}
-              hittingPaywall={hittingPaywall}
-              openPaywallModal={openPaywallModal}
+              rolesRestricted={rolesRestricted}
+              showPermissionNotice={showPermissionNotice}
             />
           }
           contentOptions={{
@@ -118,15 +118,15 @@ export const MemberItem = ({
 };
 
 const Options = ({
-  openPaywallModal,
-  hittingPaywall,
+  showPermissionNotice,
+  rolesRestricted,
   memberRole,
   userId,
 }: {
   userId: string;
   memberRole: DocRole;
-  hittingPaywall: boolean;
-  openPaywallModal: () => void;
+  rolesRestricted: boolean;
+  showPermissionNotice: () => void;
 }) => {
   const t = useI18n();
   const docGrantedUsersService = useService(DocGrantedUsersService);
@@ -172,20 +172,20 @@ const Options = ({
   }, [updateUserRole, userId]);
 
   const changeToEditor = useAsyncCallback(async () => {
-    if (hittingPaywall) {
-      openPaywallModal();
+    if (rolesRestricted) {
+      showPermissionNotice();
       return;
     }
     await updateUserRole(userId, DocRole.Editor);
-  }, [hittingPaywall, updateUserRole, userId, openPaywallModal]);
+  }, [rolesRestricted, updateUserRole, userId, showPermissionNotice]);
 
   const changeToReader = useAsyncCallback(async () => {
-    if (hittingPaywall) {
-      openPaywallModal();
+    if (rolesRestricted) {
+      showPermissionNotice();
       return;
     }
     await updateUserRole(userId, DocRole.Reader);
-  }, [hittingPaywall, updateUserRole, userId, openPaywallModal]);
+  }, [rolesRestricted, updateUserRole, userId, showPermissionNotice]);
 
   const changeToOwner = useAsyncCallback(async () => {
     await updateUserRole(userId, DocRole.Owner);
@@ -234,16 +234,16 @@ const Options = ({
         label: t['com.affine.share-menu.option.permission.can-edit'](),
         onClick: changeToEditor,
         role: DocRole.Editor,
-        showPlanTag: hittingPaywall,
+        restricted: rolesRestricted,
       },
       {
         label: t['com.affine.share-menu.option.permission.can-read'](),
         onClick: changeToReader,
         role: DocRole.Reader,
-        showPlanTag: hittingPaywall,
+        restricted: rolesRestricted,
       },
     ];
-  }, [changeToEditor, changeToManager, changeToReader, hittingPaywall, t]);
+  }, [changeToEditor, changeToManager, changeToReader, rolesRestricted, t]);
 
   return (
     <>
@@ -255,7 +255,7 @@ const Options = ({
           disabled={!canManageUsers}
         >
           <div className={styles.planTagContainer}>
-            {item.label} {item.showPlanTag ? <PlanTag /> : null}
+            {item.label} {item.restricted ? <LockIcon /> : null}
           </div>
         </MenuItem>
       ))}

@@ -18,7 +18,7 @@ import { UserFriendlyError } from '@affine/error';
 import { DocRole, WorkspaceMemberStatus } from '@affine/graphql';
 import { useI18n } from '@affine/i18n';
 import { track } from '@affine/track';
-import { ArrowLeftBigIcon } from '@blocksuite/icons/rc';
+import { ArrowLeftBigIcon, LockIcon } from '@blocksuite/icons/rc';
 import { useLiveData, useService } from '@toeverything/infra';
 import clsx from 'clsx';
 import { debounce } from 'lodash-es';
@@ -32,7 +32,6 @@ import {
 } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 
-import { PlanTag } from '../plan-tag';
 import { Scroller } from '../scroller';
 import * as styles from './invite-member-editor.css';
 import { MemberItem } from './member-item';
@@ -52,12 +51,12 @@ const getRoleName = (role: DocRole, t: ReturnType<typeof useI18n>) => {
 };
 
 export const InviteMemberEditor = ({
-  openPaywallModal,
-  hittingPaywall,
+  showPermissionNotice,
+  rolesRestricted,
   onClickCancel,
 }: {
-  hittingPaywall: boolean;
-  openPaywallModal: () => void;
+  rolesRestricted: boolean;
+  showPermissionNotice: () => void;
   onClickCancel: () => void;
 }) => {
   const t = useI18n();
@@ -230,8 +229,8 @@ export const InviteMemberEditor = ({
           </div>
           {!selectedMembers.length ? null : (
             <RoleSelector
-              openPaywallModal={openPaywallModal}
-              hittingPaywall={hittingPaywall}
+              showPermissionNotice={showPermissionNotice}
+              rolesRestricted={rolesRestricted}
               inviteDocRoleType={inviteDocRoleType}
               onRoleChange={handleRoleChange}
             />
@@ -329,15 +328,15 @@ const Result = ({
 };
 
 const RoleSelector = ({
-  openPaywallModal,
-  hittingPaywall,
+  showPermissionNotice,
+  rolesRestricted,
   inviteDocRoleType,
   onRoleChange,
 }: {
-  openPaywallModal: () => void;
+  showPermissionNotice: () => void;
   inviteDocRoleType: DocRole;
   onRoleChange: (role: DocRole) => void;
-  hittingPaywall: boolean;
+  rolesRestricted: boolean;
 }) => {
   const t = useI18n();
   const currentRoleName = useMemo(
@@ -350,19 +349,19 @@ const RoleSelector = ({
     [onRoleChange]
   );
   const changeToWrite = useCallback(() => {
-    if (hittingPaywall) {
-      openPaywallModal();
+    if (rolesRestricted) {
+      showPermissionNotice();
       return;
     }
     onRoleChange(DocRole.Editor);
-  }, [hittingPaywall, onRoleChange, openPaywallModal]);
+  }, [rolesRestricted, onRoleChange, showPermissionNotice]);
   const changeToRead = useCallback(() => {
-    if (hittingPaywall) {
-      openPaywallModal();
+    if (rolesRestricted) {
+      showPermissionNotice();
       return;
     }
     onRoleChange(DocRole.Reader);
-  }, [hittingPaywall, onRoleChange, openPaywallModal]);
+  }, [rolesRestricted, onRoleChange, showPermissionNotice]);
   return (
     <div className={styles.roleSelectorContainer}>
       <Menu
@@ -383,7 +382,7 @@ const RoleSelector = ({
             >
               <div className={styles.planTagContainer}>
                 {t['com.affine.share-menu.option.permission.can-edit']()}
-                {hittingPaywall ? <PlanTag /> : null}
+                {rolesRestricted ? <LockIcon /> : null}
               </div>
             </MenuItem>
             <MenuItem
@@ -392,7 +391,7 @@ const RoleSelector = ({
             >
               <div className={styles.planTagContainer}>
                 {t['com.affine.share-menu.option.permission.can-read']()}
-                {hittingPaywall ? <PlanTag /> : null}
+                {rolesRestricted ? <LockIcon /> : null}
               </div>
             </MenuItem>
           </>

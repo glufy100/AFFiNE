@@ -343,7 +343,6 @@ mod tests {
       copilot,
       search: Default::default(),
       redis: Default::default(),
-      payment: Default::default(),
     };
     let options = super::super::options::route_options(&config, "Chat With AFFiNE AI").unwrap();
     assert_eq!(
@@ -445,7 +444,6 @@ mod tests {
             copilot: copilot.clone(),
             search: Default::default(),
             redis: Default::default(),
-            payment: Default::default(),
           }),
           slot,
           profiles: vec![],

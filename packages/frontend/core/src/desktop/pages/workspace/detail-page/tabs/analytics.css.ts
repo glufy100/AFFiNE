@@ -42,23 +42,6 @@ export const windowButton = style({
   justifyContent: 'space-between',
 });
 
-export const lockButton = style({
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  border: 'none',
-  background: 'transparent',
-  padding: 0,
-  margin: 0,
-  color: cssVar('textSecondaryColor'),
-  cursor: 'pointer',
-  selectors: {
-    '&:hover': {
-      color: cssVar('textPrimaryColor'),
-    },
-  },
-});
-
 export const metrics = style({
   display: 'flex',
   alignItems: 'stretch',

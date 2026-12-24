@@ -731,10 +731,6 @@ export function actionToErrorResponse<
   >
 ): ErrorConfig {
   return {
-    upgrade: () => {
-      AIAppEvents.requestUpgradePlan.next({ host: panel.host });
-      panel.hide();
-    },
     login: () => {
       AIAppEvents.requestLogin.next({ host: panel.host });
       panel.hide();

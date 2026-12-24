@@ -59,8 +59,7 @@ pub(crate) use config::AuthRuntimeConfig;
 pub use config::{AppConfigDescriptor, app_config_descriptors, validate_app_config_value};
 pub(crate) use config::{
   BackendRuntimeConfig, CopilotRuntimeConfig, Deployment, InviteQuotaConfig, OAuthProviderRuntimeConfig,
-  PaymentProductConfig, PaymentRuntimeConfig, RedisRuntimeConfig, RevenueCatRuntimeConfig, SearchRuntimeConfig,
-  StripeRuntimeConfig,
+  RedisRuntimeConfig, SearchRuntimeConfig,
 };
 pub(crate) use error::{RuntimeError, RuntimeResult, napi_error, to_napi_error};
 pub(in crate::runtime) use http::webpki_tls_config;

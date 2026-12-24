@@ -2,10 +2,7 @@ import type {
   AIModelService,
   AIToolsConfigService,
 } from '@affine/core/modules/ai-button';
-import type {
-  ServerService,
-  SubscriptionService,
-} from '@affine/core/modules/cloud';
+import type { ServerService } from '@affine/core/modules/cloud';
 import type { WorkspaceDialogService } from '@affine/core/modules/dialogs';
 import type { FeatureFlagService } from '@affine/core/modules/feature-flag';
 import type { AppThemeService } from '@affine/core/modules/theme';
@@ -110,9 +107,6 @@ export class PlaygroundContent extends SignalWatcher(
 
   @property({ attribute: false })
   accessor affineWorkspaceDialogService!: WorkspaceDialogService;
-
-  @property({ attribute: false })
-  accessor subscriptionService!: SubscriptionService;
 
   @state()
   accessor sessions: CopilotChatHistoryFragment[] = [];
@@ -386,7 +380,6 @@ export class PlaygroundContent extends SignalWatcher(
                 .affineWorkspaceDialogService=${
                   this.affineWorkspaceDialogService
                 }
-                .subscriptionService=${this.subscriptionService}
                 .addChat=${this.addChat}
               ></playground-chat>
             </div>

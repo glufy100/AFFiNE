@@ -19,12 +19,6 @@ pub struct RuntimeLicenseHealthResult {
   pub transient_failure: bool,
 }
 
-#[napi_derive::napi(object)]
-pub struct RuntimeLicenseSeatUpdateResult {
-  pub status: String,
-  pub license: Option<RuntimeInstalledLicense>,
-}
-
 #[napi_derive::napi]
 impl BackendRuntime {
   #[napi]
@@ -116,99 +110,6 @@ impl BackendRuntime {
       quantity: None,
       canceled: true,
     }))
-  }
-
-  #[napi]
-  pub async fn update_team_license_recurring_v1(&self, key: String, recurring: String) -> Result<()> {
-    let license = self
-      .installed_license_for_key(&key)
-      .await?
-      .ok_or_else(|| Error::new(Status::InvalidArg, "license_not_found"))?;
-    let request = crate::license::LicenseRecurringRequest {
-      license_key: key,
-      validate_key: license.validate_key,
-      recurring,
-    };
-    let response = tokio::task::spawn_blocking(move || crate::license::update_license_recurring_request(&request))
-      .await
-      .map_err(|_| RuntimeError::invalid_state("license request failed"))?
-      .map_err(|_| RuntimeError::invalid_state("license request failed"))?;
-    remote_command(response)
-  }
-
-  #[napi]
-  pub async fn create_team_license_portal_v1(&self, workspace_id: String) -> Result<String> {
-    let license = self
-      .get_installed_license_v1(workspace_id)
-      .await?
-      .ok_or_else(|| Error::new(Status::InvalidArg, "license_not_found"))?;
-    let request = crate::license::LicenseKeyRequest {
-      license_key: license.key,
-      workspace_id: None,
-      validate_key: Some(license.validate_key),
-    };
-    let response =
-      tokio::task::spawn_blocking(move || crate::license::create_license_customer_portal_request(&request))
-        .await
-        .map_err(|_| RuntimeError::invalid_state("license request failed"))?
-        .map_err(|_| RuntimeError::invalid_state("license request failed"))?;
-    if let Some(error) = response.error {
-      return Err(remote_error(error));
-    }
-    response
-      .url
-      .ok_or_else(|| Error::new(Status::GenericFailure, "Invalid AFFiNE Pro portal response."))
-  }
-
-  #[napi]
-  pub async fn update_team_license_seats_v1(&self, workspace_id: String) -> Result<RuntimeLicenseSeatUpdateResult> {
-    let Some(license) = self.get_installed_license_v1(workspace_id.clone()).await? else {
-      return Ok(RuntimeLicenseSeatUpdateResult {
-        status: "not_applicable".into(),
-        license: None,
-      });
-    };
-    if license.variant.as_deref() == Some("onetime") {
-      return Ok(RuntimeLicenseSeatUpdateResult {
-        status: "not_applicable".into(),
-        license: None,
-      });
-    }
-    let statuses = affine_core::access_control::InvitationStatus::CHARGEABLE
-      .map(affine_core::access_control::InvitationStatus::as_str);
-    let seats: i64 = sqlx::query_scalar(
-      "SELECT (SELECT count(*) FROM workspace_members WHERE workspace_id=$1 AND state='active') + (SELECT count(*) \
-       FROM workspace_invitations WHERE workspace_id=$1 AND status=ANY($2))",
-    )
-    .bind(&workspace_id)
-    .bind(statuses.as_slice())
-    .fetch_one(&self.pool().await?)
-    .await
-    .map_err(|error| RuntimeError::database("count license seats", error))?;
-    let request = crate::license::LicenseSeatsRequest {
-      license_key: license.key.clone(),
-      validate_key: license.validate_key.clone(),
-      seats: u32::try_from(seats).map_err(|_| RuntimeError::invalid_state("license seat count is invalid"))?,
-    };
-    let response = tokio::task::spawn_blocking(move || crate::license::update_license_seats_request(&request))
-      .await
-      .map_err(|_| RuntimeError::invalid_state("license request failed"))?
-      .map_err(|_| RuntimeError::invalid_state("license request failed"))?;
-    remote_command(response)?;
-    sqlx::query(
-      "UPDATE installed_licenses SET validated_at=LEAST(validated_at,clock_timestamp()-INTERVAL '1 hour') WHERE \
-       workspace_id=$1 AND key=$2 AND validate_key=$3",
-    )
-    .bind(&license.workspace_id)
-    .bind(&license.key)
-    .bind(&license.validate_key)
-    .execute(&self.pool().await?)
-    .await
-    .map_err(|error| RuntimeError::database("schedule pending license seat confirmation", error))?;
-    Ok(RuntimeLicenseSeatUpdateResult {
-      status: "pending".into(),
-      license: None,
-    })
   }
 
   #[napi]

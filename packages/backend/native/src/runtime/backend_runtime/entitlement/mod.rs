@@ -25,7 +25,7 @@ use sqlx::{Postgres, Row, Transaction};
 
 use super::{
   BackendRuntime, InvalidationHintV1, RuntimeError, RuntimeResult, entitlement_input_error, parse_quantity,
-  parse_target_type, payment::has_paid_ai_subscription,
+  parse_target_type,
 };
 use crate::{affine_pro_public_key, license_import::normalize_license, runtime::Deployment};
 

@@ -11,7 +11,6 @@ export const AIAppEvents = {
     mode: 'page' | 'edgeless';
   }>(),
   requestLogin: new Subject<{ host?: EditorHost | null }>(),
-  requestUpgradePlan: new Subject<{ host?: EditorHost | null }>(),
   userInfo: new BehaviorSubject<AIUserInfo | null>(null),
   previewPanelOpenChange: new Subject<boolean>(),
 };
