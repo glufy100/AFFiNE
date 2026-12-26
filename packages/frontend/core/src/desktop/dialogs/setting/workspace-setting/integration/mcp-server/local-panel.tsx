@@ -32,10 +32,13 @@ export function LocalMcpPanel() {
       .finally(() => setBusy(false));
   }
 
-  function copy(kind: 'command' | 'toml' | 'json') {
+  function copy(kind: 'command' | 'toml' | 'json' | 'additional') {
     if (!state) return;
     const { node, client } = state;
-    const name = 'affine-local';
+    const name =
+      kind === 'additional'
+        ? 'affine-local-' + client.split(/[\\/]/).at(-2)?.slice(0, 8)
+        : 'affine-local';
     const command =
       state.codex +
       ' mcp add ' +
@@ -58,7 +61,7 @@ export function LocalMcpPanel() {
     );
     setError('');
     navigator.clipboard
-      .writeText({ command, toml, json }[kind])
+      .writeText({ command, toml, json, additional: command }[kind])
       .then(() => setCopied(kind))
       .catch(() => setError(t['com.affine.integration.local-mcp.copyError']()));
   }
@@ -72,7 +75,7 @@ export function LocalMcpPanel() {
         action={
           <span className={styles.tag}>
             {state
-              ? state.writable
+              ? Object.values(state.grants).some(Boolean)
                 ? t['com.affine.integration.local-mcp.editing']()
                 : t['com.affine.integration.local-mcp.enabled']()
               : t['com.affine.integration.local-mcp.off']()}
@@ -95,8 +98,26 @@ export function LocalMcpPanel() {
           <IntegrationSettingToggle
             name={t['com.affine.integration.local-mcp.write']()}
             desc={t['com.affine.integration.local-mcp.limits']()}
-            checked={state.writable}
-            onChange={checked => update(() => connection.setWrite(checked))}
+            checked={state.grants.create}
+            onChange={checked =>
+              update(() => connection.setPermission('create', checked))
+            }
+          />
+          <IntegrationSettingToggle
+            name={t['com.affine.integration.local-mcp.edit']()}
+            desc={t['com.affine.integration.local-mcp.editDesc']()}
+            checked={state.grants.edit}
+            onChange={checked =>
+              update(() => connection.setPermission('edit', checked))
+            }
+          />
+          <IntegrationSettingToggle
+            name={t['com.affine.integration.local-mcp.delete']()}
+            desc={t['com.affine.integration.local-mcp.deleteDesc']()}
+            checked={state.grants.delete}
+            onChange={checked =>
+              update(() => connection.setPermission('delete', checked))
+            }
           />
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
@@ -117,6 +138,14 @@ export function LocalMcpPanel() {
                   {copied === 'command'
                     ? t['com.affine.integration.local-mcp.copied']()
                     : t['com.affine.integration.local-mcp.command']()}
+                </Button>
+                <Button
+                  onClick={() => copy('additional')}
+                  data-testid="local-mcp-additional"
+                >
+                  {copied === 'additional'
+                    ? t['com.affine.integration.local-mcp.copied']()
+                    : t['com.affine.integration.local-mcp.additional']()}
                 </Button>
                 <Button onClick={() => copy('toml')}>
                   {copied === 'toml'

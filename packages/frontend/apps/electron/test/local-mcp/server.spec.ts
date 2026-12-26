@@ -15,43 +15,116 @@ import { describe, expect, it, vi } from 'vitest';
 import { clientPath, LocalMcpServer } from '../../src/main/local-mcp/server';
 import { describeTools, parseCall } from '../../src/main/local-mcp/tools';
 
+const read = { create: false, edit: false, delete: false };
+const create = { ...read, create: true };
 describe('local MCP', () => {
   it('advertises only the allowed tools and rejects write calls in read-only mode', () => {
-    expect(describeTools(false).map(t => t.name)).toEqual([
-      'list_documents',
-      'doc_search',
-      'read_document',
-      'read_spreadsheet',
-    ]);
+    expect(describeTools(read).map(t => t.name)).toEqual(
+      expect.arrayContaining([
+        'list_documents',
+        'doc_search',
+        'read_document',
+        'read_spreadsheet',
+      ])
+    );
     const args = { docId: 'note', text: 'hello' };
-    expect(parseCall('append_to_document', args, false)).toBeUndefined();
-    expect(parseCall('append_to_document', args, true)?.args).toEqual(args);
+    expect(parseCall('append_to_document', args, read)).toBeUndefined();
+    expect(parseCall('append_to_document', args, create)?.call.args).toEqual(
+      args
+    );
     expect(
-      parseCall('create_document', { title: 'hello', text: 'body' }, false)
+      parseCall('create_document', { title: 'hello', text: 'body' }, read)
     ).toBeUndefined();
     expect(
-      parseCall('delete_document', { docId: 'note' }, true)
+      parseCall('delete_document', { docId: 'note' }, create)
+    ).toBeUndefined();
+  });
+
+  it('keeps creation, editing and deletion independent in discovery and execution', () => {
+    const grants = { create: true, edit: true, delete: true };
+    const catalog = describeTools(grants);
+    expect(new Set(catalog.map(t => t.name)).size).toBe(catalog.length);
+    expect(describeTools(read).every(t => t.annotations.readOnlyHint)).toBe(
+      true
+    );
+    for (const [permission, name, args] of [
+      ['create', 'create_document', { title: 'Item', text: 'body' }],
+      [
+        'edit',
+        'write_cells',
+        { docId: 'd', cells: [{ cell: 'A2', value: 42 }] },
+      ],
+      ['delete', 'trash_document', { docId: 'd', expectedTitle: 'Item' }],
+    ] as const) {
+      const allowed = { ...read, [permission]: true };
+      const denied = { ...grants, [permission]: false };
+      expect(describeTools(allowed).some(t => t.name === name)).toBe(true);
+      expect(parseCall(name, args, allowed)?.permission).toBe(permission);
+      expect(describeTools(denied).some(t => t.name === name)).toBe(false);
+      expect(parseCall(name, args, denied)).toBeUndefined();
+    }
+  });
+
+  it('only exposes synced workspace commands when supported, and enforces combined grants', () => {
+    const full = { create: true, edit: true, delete: true };
+    const local = describeTools(full);
+    const synced = describeTools(full, true);
+    expect(synced.length - local.length).toBe(5);
+    expect(parseCall('get_sharing', { docId: 'x' }, full)).toBeUndefined();
+    expect(
+      parseCall('get_sharing', { docId: 'x' }, read, true)?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'undo_change',
+        { docId: 'x', changeId: 'y' },
+        { ...full, delete: false }
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'run_button',
+        { docId: 'x', blockId: 'b', expectedName: 'A' },
+        { ...full, create: false }
+      )
+    ).toBeUndefined();
+    for (const entry of synced)
+      expect(JSON.stringify(entry.inputSchema)).not.toContain('"items":[');
+    expect(
+      parseCall(
+        'draw_path',
+        {
+          docId: 'x',
+          points: [
+            [1, 3],
+            [2, 4, 5],
+          ],
+          width: 1,
+          color: '#123456',
+        },
+        full
+      )
     ).toBeUndefined();
   });
 
   it('refuses arbitrary workspace selectors and invalid or oversized arguments', () => {
     expect(
-      parseCall('list_documents', { workspace: 'other' }, true)
+      parseCall('list_documents', { workspace: 'other' }, create)
     ).toBeUndefined();
-    expect(parseCall('doc_search', { query: '  ' }, false)).toBeUndefined();
+    expect(parseCall('doc_search', { query: '  ' }, read)).toBeUndefined();
     expect(
-      parseCall('read_document', { docId: 'note', offset: -1 }, false)
+      parseCall('read_document', { docId: 'note', offset: -1 }, read)
     ).toBeUndefined();
     expect(
       parseCall(
         'create_document',
         { title: 'x', text: 'a'.repeat(12001) },
-        true
+        create
       )
     ).toBeUndefined();
     expect(
-      parseCall('read_spreadsheet', { docId: 'note', range: 'A1:B3' }, false)
-        ?.name
+      parseCall('read_spreadsheet', { docId: 'note', range: 'A1:B3' }, read)
+        ?.call.name
     ).toBe('read_spreadsheet');
   });
 
@@ -88,14 +161,14 @@ describe('local MCP', () => {
           });
         });
       };
-      server.setWrite(true);
+      server.setGrants(create);
       expect(await send('invalid')).toBe('');
       expect(dispatch).not.toHaveBeenCalled();
       dispatch.mockImplementationOnce(({ requestId }) =>
         server.reply(requestId, 'ok', false)
       );
       expect(JSON.parse(await send(token)).content[0].text).toBe('ok');
-      server.setWrite(false);
+      server.setGrants(read);
       expect(JSON.parse(await send(token)).isError).toBe(true);
       expect(dispatch).toHaveBeenCalledTimes(1);
       server.stop();

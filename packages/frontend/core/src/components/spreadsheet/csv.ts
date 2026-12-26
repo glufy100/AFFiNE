@@ -92,7 +92,7 @@ function csvDelimiter(text: string) {
   )[0];
 }
 
-function parseCsv(source: string, sparse: boolean) {
+export function parseCsv(source: string, sparse: boolean) {
   const text = source.replace(/^\ufeff/, '');
   const separator = csvDelimiter(text);
   const cells = new Map<string, string>();

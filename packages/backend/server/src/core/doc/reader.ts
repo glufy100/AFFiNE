@@ -57,6 +57,10 @@ export abstract class DocReader {
     return parseWorkspaceDoc(bin);
   }
 
+  async listWorkspaceDocIds(workspaceId: string) {
+    return this.models.doc.listWorkspaceDocIds(workspaceId);
+  }
+
   abstract getDocIdAliases(
     workspaceId: string,
     rootDoc?: DocRecord | null

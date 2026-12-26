@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { type Access, executeTool } from './documents';
 
-vi.mock('@blocksuite/affine/store', () => ({ Text: class {} }));
+// Keep editor widgets out of the headless workspace permission tests.
+vi.mock('./sheet-operations', () => ({}));
+vi.mock('./charts', () => ({}));
+vi.mock('./canvas', () => ({}));
+vi.mock('./data', () => ({}));
+vi.mock('./files', () => ({}));
 
 function fixture() {
   const page = {
@@ -43,6 +48,24 @@ describe('local MCP workspace permissions', () => {
     await expect(read('note')).rejects.toThrow('unavailable');
     ids.value = [];
     await expect(read('note')).rejects.toThrow('unavailable');
+    expect(docs.open).not.toHaveBeenCalled();
+  });
+
+  it('requires read access to a page before inserting a mention', async () => {
+    const { access, docs, ids, guard } = fixture();
+    ids.value.push('private');
+    guard.can.mockImplementation(async (_, id) => id === 'note');
+    await expect(
+      executeTool(access, {
+        name: 'insert_page_mention',
+        args: {
+          docId: 'note',
+          blockId: 'paragraph',
+          targetDocId: 'private',
+          expectedText: 'Hello',
+        },
+      })
+    ).rejects.toThrow('unavailable');
     expect(docs.open).not.toHaveBeenCalled();
   });
 
