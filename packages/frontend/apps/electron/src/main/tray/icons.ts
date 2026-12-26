@@ -9,5 +9,6 @@ export const icons = {
   journal: join(resourcesPath, 'icons/journal-today.png'),
   page: join(resourcesPath, 'icons/doc-page.png'),
   edgeless: join(resourcesPath, 'icons/doc-edgeless.png'),
+  spreadsheet: join(resourcesPath, 'icons/doc-spreadsheet.png'),
   monitor: join(resourcesPath, 'icons/monitor.png'),
 };

@@ -653,7 +653,7 @@ export type EventArgs = {
   toggle: { type: 'collapse' | 'expand' };
   createDoc: { mode?: 'edgeless' | 'page' };
   quickStart: { with: 'page' | 'edgeless' | 'template' | 'ai' };
-  switchPageMode: { mode: 'edgeless' | 'page' };
+  switchPageMode: { mode: 'edgeless' | 'page' | 'spreadsheet' };
   toggleReadOnlyMode: { on: boolean };
   createShareLink: { mode: 'edgeless' | 'page' };
   copyShareLink: {

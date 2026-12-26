@@ -130,6 +130,15 @@ class TrayState implements Disposable {
             applicationMenuSubjects.newPageAction$.next('edgeless');
           },
         },
+        {
+          label: I18n['com.affine.spreadsheet.new'](),
+          icon: icons.spreadsheet,
+          click: () => {
+            logger.info('User action: New Spreadsheet');
+            activateMainWindow();
+            applicationMenuSubjects.newPageAction$.next('spreadsheet');
+          },
+        },
       ],
     };
   }

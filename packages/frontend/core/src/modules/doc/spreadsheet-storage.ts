@@ -1,6 +1,7 @@
 import type { Doc } from 'yjs';
 
 export const spreadsheetKey = 'affine:spreadsheet';
+export const defaultViewKey = 'defaultView';
 
 export function spreadsheetMap(doc: Doc) {
   return doc.getMap<string>(spreadsheetKey);

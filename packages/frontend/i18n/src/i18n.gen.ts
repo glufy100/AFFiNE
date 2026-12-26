@@ -2689,6 +2689,10 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.editorDefaultMode.page"](): string;
     /**
+      * `Default to Spreadsheet mode`
+      */
+    ["com.affine.editorDefaultMode.spreadsheet"](): string;
+    /**
       * `Add docs`
       */
     ["com.affine.empty.collection-detail.action.add-doc"](): string;
@@ -8697,6 +8701,10 @@ export function useAFFiNEI18N(): {
       * `The default mode for this document has been changed to Page mode`
       */
     ["com.affine.toastMessage.defaultMode.page.message"](): string;
+    /**
+      * `This document will open in Spreadsheet mode.`
+      */
+    ["com.affine.toastMessage.defaultMode.spreadsheet.message"](): string;
     /**
       * `Default mode has changed`
       */

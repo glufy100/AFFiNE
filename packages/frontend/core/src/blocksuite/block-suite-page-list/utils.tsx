@@ -1,9 +1,5 @@
 import { toast } from '@affine/component';
 import { getStoreManager } from '@affine/core/blocksuite/manager/store';
-import {
-  defaultViewKey,
-  sheetMap,
-} from '@affine/core/components/spreadsheet/model';
 import { AppSidebarService } from '@affine/core/modules/app-sidebar';
 import { DocsService } from '@affine/core/modules/doc';
 import {
@@ -37,20 +33,26 @@ export const usePageHelper = (docCollection: Workspace) => {
     useMemo(() => LiveData.from(docsService.allDocTitle$(), []), [docsService])
   );
 
-  const createBlankDoc = useCallback(() => {
-    const title = resolveNewDocTitle({
-      autoTitleEnabled: settings.autoTitleNewDocWithCurrentDate,
-      existingTitles: allDocTitles.map(doc => doc.title).filter(Boolean),
-      format: settings.newDocDateTitleFormat,
-    });
+  const createBlankDoc = useCallback(
+    (openAsSpreadsheet: boolean) => {
+      const title = resolveNewDocTitle({
+        autoTitleEnabled: settings.autoTitleNewDocWithCurrentDate,
+        existingTitles: allDocTitles.map(doc => doc.title).filter(Boolean),
+        format: settings.newDocDateTitleFormat,
+      });
 
-    return docsService.createDoc(title ? { title } : undefined);
-  }, [
-    allDocTitles,
-    docsService,
-    settings.autoTitleNewDocWithCurrentDate,
-    settings.newDocDateTitleFormat,
-  ]);
+      return docsService.createDoc({
+        ...(title ? { title } : {}),
+        openAsSpreadsheet,
+      });
+    },
+    [
+      allDocTitles,
+      docsService,
+      settings.autoTitleNewDocWithCurrentDate,
+      settings.newDocDateTitleFormat,
+    ]
+  );
 
   const createPageAndOpen = useCallback(
     (
@@ -64,16 +66,9 @@ export const usePageHelper = (docCollection: Workspace) => {
       }
     ) => {
       appSidebar.setHovering(false);
-      const page = createBlankDoc();
+      const page = createBlankDoc(mode === 'spreadsheet');
 
-      if (mode === 'spreadsheet') {
-        const { doc, release } = docsService.open(page.id);
-        try {
-          sheetMap({ doc }).set(defaultViewKey, 'sheet');
-        } finally {
-          release();
-        }
-      } else if (mode) {
+      if (mode && mode !== 'spreadsheet') {
         docRecordList.doc$(page.id).value?.setPrimaryMode(mode);
       }
 
@@ -85,7 +80,7 @@ export const usePageHelper = (docCollection: Workspace) => {
       }
       return page;
     },
-    [appSidebar, createBlankDoc, docRecordList, docsService, workbench]
+    [appSidebar, createBlankDoc, docRecordList, workbench]
   );
 
   const createEdgelessAndOpen = useCallback(

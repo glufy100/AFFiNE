@@ -1,4 +1,4 @@
-import { IconButton, notify, toast, useConfirmModal } from '@affine/component';
+import { IconButton, toast, useConfirmModal } from '@affine/component';
 import {
   MenuSeparator,
   MenuSub,
@@ -10,9 +10,9 @@ import { placeEditorChart } from '@affine/core/blocksuite/chart/placement';
 import { useOpenChartExample } from '@affine/core/blocksuite/chart/use-chart-example';
 import { Guard, useGuard } from '@affine/core/components/guard';
 import { IsFavoriteIcon } from '@affine/core/components/pure/icons';
-import { setDefaultDocumentMode } from '@affine/core/components/spreadsheet/model';
 import { useSpreadsheetMode } from '@affine/core/components/spreadsheet/spreadsheet';
 import { useSpreadsheetCsv } from '@affine/core/components/spreadsheet/use-csv';
+import { useDefaultModeOptions } from '@affine/core/components/spreadsheet/use-default-mode-options';
 import { DocInfoSheet } from '@affine/core/mobile/components';
 import { MobileTocMenu } from '@affine/core/mobile/components/toc-menu';
 import { DocService } from '@affine/core/modules/doc';
@@ -24,12 +24,10 @@ import { track } from '@affine/track';
 import {
   ChartPanelIcon,
   DeleteIcon,
-  EdgelessIcon,
   ExportIcon,
   ImportIcon,
   InformationIcon,
   MoreHorizontalIcon,
-  PageIcon,
   TocIcon,
 } from '@blocksuite/icons/rc';
 import { useLiveData, useService } from '@toeverything/infra';
@@ -58,30 +56,12 @@ export const PageHeaderMenuButton = () => {
   const isInTrash = useLiveData(
     editorService.editor.doc.meta$.map(meta => meta.trash)
   );
-  const primaryMode = useLiveData(editorService.editor.doc.primaryMode$);
+  const defaultModes = useDefaultModeOptions(editorService.editor);
   const title = useLiveData(editorService.editor.doc.title$);
 
   const { favorite, toggleFavorite } = useFavorite(docId);
   const { openConfirmModal } = useConfirmModal();
   const backCoordinator = useService(MobileBackCoordinator);
-
-  const handleSwitchMode = useCallback(() => {
-    const mode = primaryMode === 'page' ? 'edgeless' : 'page';
-    setDefaultDocumentMode(editorService.editor, mode);
-    track.$.header.docOptions.switchPageMode({
-      mode,
-    });
-    notify.success({
-      title:
-        primaryMode === 'page'
-          ? t['com.affine.toastMessage.defaultMode.edgeless.title']()
-          : t['com.affine.toastMessage.defaultMode.page.title'](),
-      message:
-        primaryMode === 'page'
-          ? t['com.affine.toastMessage.defaultMode.edgeless.message']()
-          : t['com.affine.toastMessage.defaultMode.page.message'](),
-    });
-  }, [primaryMode, editorService, t]);
 
   const handleMenuOpenChange = useCallback((open: boolean) => {
     if (open) {
@@ -137,16 +117,17 @@ export const PageHeaderMenuButton = () => {
     <>
       <EditorModeSwitch />
       <JournalTodayActivityMenuItem suffix={<MenuSeparator />} />
-      <MobileMenuItem
-        prefixIcon={primaryMode === 'page' ? <EdgelessIcon /> : <PageIcon />}
-        data-testid="editor-option-menu-mode-switch"
-        onSelect={handleSwitchMode}
-        disabled={!canEdit}
-      >
-        {primaryMode === 'page'
-          ? t['com.affine.editorDefaultMode.edgeless']()
-          : t['com.affine.editorDefaultMode.page']()}
-      </MobileMenuItem>
+      {defaultModes.map(({ mode, Icon, onSelect, label }) => (
+        <MobileMenuItem
+          key={mode}
+          prefixIcon={<Icon />}
+          data-testid={`editor-option-menu-${mode}`}
+          onSelect={onSelect}
+          disabled={!canEdit || !!readonly || isInTrash}
+        >
+          {label}
+        </MobileMenuItem>
+      ))}
       <MobileMenuItem
         data-testid="editor-option-menu-favorite"
         onSelect={handleToggleFavorite}
