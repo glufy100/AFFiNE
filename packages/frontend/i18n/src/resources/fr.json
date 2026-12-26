@@ -2812,7 +2812,7 @@
   "com.affine.integration.local-mcp.name": "MCP local",
   "com.affine.integration.local-mcp.desc": "Connecter Codex à cet espace via l’application de bureau.",
   "com.affine.integration.local-mcp.read": "Lecture et recherche",
-  "com.affine.integration.local-mcp.details": "Lire les pages, tableurs, dossiers, images et pièces jointes. Le client IA peut transmettre les résultats à son fournisseur. Fermer cet onglet coupe l’accès.",
+  "com.affine.integration.local-mcp.details": "Lire les pages, tableurs, dossiers, images et pièces jointes. Le client IA peut transmettre les résultats à son fournisseur. À la réouverture de cet espace, le MCP et ses permissions sont réactivés. Désactivez cet interrupteur pour couper durablement l’accès.",
   "com.affine.integration.local-mcp.write": "Autoriser la création",
   "com.affine.integration.local-mcp.limits": "Ajouter des pages, blocs, graphiques, dessins, fichiers et dossiers.",
   "com.affine.integration.local-mcp.edit": "Autoriser la modification",

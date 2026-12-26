@@ -13,13 +13,20 @@ import { join } from 'node:path';
 
 import {
   describeTools,
+  discover,
   type Grants,
+  invalidCall,
   type LocalMcpRequest,
   parseCall,
 } from './tools';
 
-function failure(message: string) {
-  return { isError: true, content: [{ type: 'text', text: message }] };
+function failure(message: string, code = 'RESPONSE_TOO_LARGE', field?: string) {
+  const error = { code, message, field };
+  return {
+    isError: true,
+    structuredContent: { error },
+    content: [{ type: 'text', text: JSON.stringify({ error }) }],
+  };
 }
 
 export function clientPath(profile: string, workspace: string) {
@@ -140,14 +147,34 @@ export class LocalMcpServer {
           method === 'tools/call' &&
           parseCall(params?.name, params?.arguments, this.grants, this.synced);
         if (!call) {
+          const issue = invalidCall(
+            params?.name,
+            params?.arguments,
+            this.grants,
+            this.synced
+          );
           socket.end(
             JSON.stringify(
-              failure('Unknown tool, invalid arguments or permission disabled.')
+              failure(
+                issue.message,
+                issue.code,
+                'field' in issue ? issue.field : undefined
+              )
             )
           );
           return;
         }
         this.pending.set(requestId, socket);
+        if (call.call.name === 'discover_tools') {
+          this.reply(
+            requestId,
+            JSON.stringify(
+              discover(this.grants, this.synced, call.call.args.domain)
+            ),
+            false
+          );
+          return;
+        }
         this.dispatch({ session: this.session, requestId, ...call });
       } catch {
         socket.destroy();
@@ -160,12 +187,29 @@ export class LocalMcpServer {
     const socket = this.pending.get(requestId);
     if (!socket) return;
     this.pending.delete(requestId);
+    let structuredContent;
+    if (failed) {
+      try {
+        structuredContent = JSON.parse(text);
+      } catch {
+        structuredContent = { error: { code: 'FAILED', message: text } };
+      }
+    }
     const response = JSON.stringify({
+      structuredContent,
       isError: failed,
       content: [
         { type: 'text', text },
         ...(image && !failed
-          ? [{ type: 'image', data: image, mimeType: 'image/jpeg' }]
+          ? [
+              {
+                type: 'image',
+                data: image,
+                mimeType: image.startsWith('iVBORw0KGgo')
+                  ? 'image/png'
+                  : 'image/jpeg',
+              },
+            ]
           : []),
       ],
     });

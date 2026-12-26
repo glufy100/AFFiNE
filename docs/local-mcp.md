@@ -10,7 +10,15 @@ Local MCP connects an AI client to an open workspace in the Community and Classi
 4. Keep that tab open. Restart Codex after installing or upgrading the bridge. Start a conversation and ask “Use affine-local to find my meeting notes. Return only the titles.”
 5. To connect another workspace, open it in a separate AFFiNE tab, enable **Read and search** there and use **Copy for another workspace**. Run that workspace’s command once. Give the client the connection name to use in your request.
 
-You can connect up to eight different workspaces. Each tab has independent access settings. Only one tab can host a given workspace.
+You can connect up to eight different workspaces. Only one tab can host a given workspace. AFFiNE saves the switches separately for each workspace, server and account in this desktop profile. On launch it reopens the enabled workspaces and reconnects with their last permissions. A new workspace starts disabled. If you upgrade from a version that did not save access, enable it once and check your switches.
+
+To stop access now and on future launches, turn off **Read and search** in that workspace. This also clears its write permissions. Closing the tab ends the current session but keeps the saved choice.
+
+## Start a request in the right workspace
+
+1. Call `workspace_status` with `{}`. Compare the workspace ID and name with the intended destination. Check the granted permissions and sync state (`local`, `pending`, `synced` or `error`). A disabled connection cannot answer calls. Check the switches in AFFiNE if the bridge is offline.
+2. Call `discover_tools` with `{}` to list the available tools by domain. Try `{"domain":"canvas"}` or `{"domain":"charts"}` for descriptions, input schemas and examples. Replace the sample IDs with the IDs returned by this connection.
+3. For an exact title, call `doc_search` with `{"query":"MCP trial","match":"title"}`. Use `match: "id"` for an exact ID. For searches and links, check `hasMore` and pass `nextOffset` as the next `offset` until it is null. A scanned chunk can contain no matches. Use `results` for the items returned and `scanned` to see how much was checked.
 
 The command uses the Codex and Node executables bundled with ChatGPT on Mac when available. Otherwise install the Codex CLI and Node.js 22 or later. To configure Codex manually, choose **Copy config.toml** and add the section once to `~/.codex/config.toml`. For clients that use `mcpServers` and stdio, choose **Copy JSON**.
 
@@ -43,9 +51,43 @@ For a scatter plot, specify an X and a Y range for **each** series. A spreadshee
 
 Ask Codex to draw two rectangles, add icons, set the font to 18 px and use dashed borders. Then ask for a connector labelled **Sync** with arrows at both ends. Use **no arrows** for a plain line. For precise placement, specify attachment points as fractions of the bounding box. For example, `[1, 0.5]` is the middle of the right edge. Waypoints are absolute canvas coordinates. Use straight or orthogonal connectors with waypoints. An empty list returns to automatic routing.
 
-Ask for a **layout preview** before moving shapes. `layout_canvas` reports overlapping shapes and intersecting line segments before and after the proposed move. Automatic routes are approximated with straight segments. Explicit waypoints stay in place. Check the preview and adjust them if needed. Locked or grouped shapes stay fixed.
+For a diagram created in one undoable step, call `batch_canvas` with this preview. The keys identify new elements within the batch. Use a unique key per operation. Up to 150 shape and connector operations can be submitted together.
 
-Ask for **PNG** or **SVG** and specify the full canvas or a rectangle with x, y, width and height in canvas coordinates. Open the document in Edgeless first if it includes notes, images or other blocks. Simple diagrams can use vector SVG. For mixed content the SVG embeds the rendered image, reported as `embeddedRaster: true`.
+```json
+{
+  "docId": "diagram-id",
+  "preview": true,
+  "operations": [
+    {
+      "kind": "shape",
+      "shape": "rect",
+      "key": "a",
+      "text": "LAN",
+      "bounds": { "x": 0, "y": 0, "width": 150, "height": 80 }
+    },
+    {
+      "kind": "shape",
+      "shape": "rect",
+      "key": "b",
+      "text": "WAN",
+      "bounds": { "x": 300, "y": 0, "width": 150, "height": 80 }
+    },
+    {
+      "kind": "connector",
+      "key": "ab",
+      "from": "a",
+      "to": "b",
+      "label": "Link"
+    }
+  ]
+}
+```
+
+Check the proposed routes and collisions. Send the same operations with `preview: false` and the preview's `revision` as `expectedRevision`. An invalid batch leaves the page unchanged. Use `list_history` and `undo_change` to undo the whole batch while it is eligible.
+
+For an existing diagram, call `layout_canvas` with `preview: true`. Compare the before and after reports for overlapping shapes, crossing lines and intersections involving labels. The layout recalculates anchors and waypoints on affected unlocked links. Set `reroute: false` to retain manual routes. Locked or grouped shapes stay fixed. These checks approximate text bounds, shapes and curved paths. Inspect the final image for remaining overlaps.
+
+Call `export_canvas` with `{"docId":"diagram-id","format":"png","imageOnly":true}` for a visible PNG preview and metadata. The page can be closed. Omit `imageOnly` to also receive a base64 file in the requested format (`png` or `svg`). Specify `bounds` in canvas coordinates for a crop, or reduce `scale` for a large drawing. Simple diagrams support vector SVG. For mixed content, the SVG embeds the rendered image and reports `embeddedRaster: true`.
 
 ## Connect data across pages
 
@@ -55,6 +97,23 @@ Ask for **PNG** or **SVG** and specify the full canvas or a rectangle with x, y,
 4. Ask Codex to link a matching empty rectangle to the source sheet via `batch_spreadsheet`. To link a native database, select the database ID and column IDs returned by `list_chart_sources` instead of a source range. Reserve enough destination rows for the records and the header. Each link has a fixed destination size. Edit the original data to update all views. Formulas such as `=SUM(B2:B12)` can use the projected cells.
 
 Linked cells are read-only. Use `unlink` with the exact destination range to remove a link. The destination stores the reference. The client resolves values while it has access to the source page. A missing source displays `#REF!`. Link directly to the original range to avoid chains. One sheet can hold up to 32 linked ranges totalling 50,000 cells.
+
+### Share the chart itself across pages
+
+To keep the same series, colors, type, axes and data in several places, keep one original chart. Use `list_charts` on its page to get its ID. Call `reference_chart` on the destination page in the same workspace.
+
+```json
+{
+  "docId": "destination-id",
+  "sourceDocId": "original-page-id",
+  "chartId": "chart:key",
+  "placement": "note"
+}
+```
+
+Repeat with `canvas` or `spreadsheet` as the placement. Cross-page placement requires creation and editing enabled and permission to update both pages. AFFiNE marks the original as referenced. Edit the original to update the read-only views. The original can contain its own values or get its data from another page. To give each chart independent styling while sharing only the cells, use the sheet source in `create_chart` instead.
+
+Use `list_charts` to inspect the original definition and placements. The MCP refuses to remove an original still in use. Remove dependent placements and the destination's shared reference before removing the original. If the source is inaccessible, check permission on the original and its data page.
 
 ## Preview and check spreadsheet edits
 
@@ -67,14 +126,48 @@ Ask Codex to preview a batch that resizes a column, merges a heading, hides rows
   "operations": [
     { "kind": "resize", "axis": "column", "at": "B1", "pixels": 180 },
     { "kind": "merge", "range": "A1:C1" },
-    { "kind": "rule", "rule": { "kind": "filter", "range": "B3:B12", "operator": "greater", "value": "49" } },
-    { "kind": "rule", "rule": { "kind": "validation", "range": "B3:B12", "operator": "number" } },
-    { "kind": "rule", "rule": { "kind": "format", "range": "B3:B12", "operator": "greater", "value": "100", "background": "#aaffcc" } }
+    {
+      "kind": "rule",
+      "rule": {
+        "kind": "filter",
+        "range": "B3:B12",
+        "operator": "greater",
+        "value": "49"
+      }
+    },
+    {
+      "kind": "rule",
+      "rule": { "kind": "validation", "range": "B3:B12", "operator": "number" }
+    },
+    {
+      "kind": "rule",
+      "rule": {
+        "kind": "format",
+        "range": "B3:B12",
+        "operator": "greater",
+        "value": "100",
+        "background": "#aaffcc"
+      }
+    }
   ]
 }
 ```
 
 To apply it, send the same operations with `preview: false` and the returned revision as `expectedRevision`. If the page changed, read it again before retrying. The batch validates all operations before writing. Use **Clear filters** in the sheet to restore hidden rows. `read_spreadsheet` returns the rule IDs for `removeRule`. Ask for `audit_document` to check the page for broken links, formula errors, missing connector endpoints or charts with no points. Use `list_history` and `undo_change` to undo an eligible batch.
+
+## Handle errors and clean up
+
+Read `structuredContent.error` on a failed call. Text-only clients can parse the JSON error from the text content. Check the code, message and field when present. For page edits, pass the latest page `revision` as `expectedRevision` when supported. On `REVISION_CONFLICT`, read the current page and make a fresh preview before applying changes.
+
+| Code              | What to check                                                          |
+| ----------------- | ---------------------------------------------------------------------- |
+| `CELL_INVALID`    | Use a valid cell address such as B2.                                   |
+| `CELL_LOCKED`     | Check protection and merged ranges. Edit the anchor of a merged range. |
+| `CELL_LINKED`     | Edit the source. The projection is read-only.                          |
+| `CELL_VALIDATION` | Check the value against the rule on the destination.                   |
+| `IN_USE`          | Inspect dependent items before removing the target.                    |
+
+Use `audit_document` to inspect findings before changing a broken reference. To remove an unused tag or manual collection, enable removal and call `delete_tag` or `delete_collection` with its `tagId` or `collectionId` and its exact `expectedName`. Check for active uses, shortcuts and filters first. These workspace changes cannot be undone through page history.
 
 ## More workflows
 
@@ -102,7 +195,7 @@ On a **synced workspace**, five additional tools can list, add, resolve or reope
 
 Ask “List recent MCP changes. Which can still be undone?” The history shows up to 50 actions from this session. Up to eight eligible content changes can be held for undo. A subsequent change to the same page, including a synced edit, invalidates the previous undo. Ask to undo a specific change by ID while all three change permissions are enabled. For a trashed document use restore instead.
 
-Turning off a change permission expires pending undo operations and cancels schedules. Disconnecting also clears the history. To disconnect, turn off **Read and search**, close the granting tab, switch its workspace or quit AFFiNE. Closing the settings panel alone keeps the connection active. Enable access again after reopening AFFiNE. Changes start disabled.
+Turning off a change permission expires pending undo operations and cancels schedules. Disconnecting also clears the history. Closing the settings panel alone keeps the connection active. Session credentials, undo history and schedules do not carry over to the next launch. To revoke consent permanently, turn off **Read and search** in each connected workspace.
 
 To remove the default registration, run `codex mcp remove affine-local`. For additional connections use the name from the copied command. If Codex is missing from your PATH, use the executable shown in **Copy command**.
 
@@ -110,6 +203,6 @@ The bridge uses standard input and output and a private local socket or named pi
 
 ## Desktop and server connections
 
-The desktop bridge exposes up to 90 tools in a local workspace or 95 in a synced workspace, depending on permissions. It works without installing a server update.
+The desktop bridge exposes up to 95 tools in a local workspace or 100 in a synced workspace, depending on permissions. It works without installing a server update.
 
 The separate server MCP endpoint has its own authentication, access rules and deployment. The extended server offers 13 read tools covering document lists, search, note text, blocks, canvas, charts, chart sources, attachment metadata, database rows, sheet ranges, sheet search, CSV and Markdown. It reads stored workspace data. It does not provide the desktop editing and automation suite. Installing the Mac app does not upgrade a remote server.

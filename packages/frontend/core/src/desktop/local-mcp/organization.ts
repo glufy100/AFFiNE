@@ -1,8 +1,12 @@
+import type { FolderNode } from '@affine/core/modules/organize';
+
 import { type Access, type Call, McpError, pageOf, withPage } from './access';
 import { walk } from './blocks';
 
 type Management = Call<
   | 'list_organization'
+  | 'delete_tag'
+  | 'delete_collection'
   | 'create_collection'
   | 'create_tag'
   | 'rename_collection'
@@ -11,6 +15,21 @@ type Management = Call<
   | 'set_tag'
   | 'set_favorite'
 >;
+
+function hasShortcut(root: FolderNode | undefined, kind: string, id: string) {
+  const folders = root ? [root] : [];
+  const seen = new Set<string | null>();
+  while (folders.length) {
+    const folder = folders.pop();
+    if (!folder || seen.has(folder.id)) continue;
+    seen.add(folder.id);
+    for (const node of folder.children$.value) {
+      if (node.type$.value === kind && node.data$.value === id) return true;
+      if (node.type$.value === 'folder') folders.push(node);
+    }
+  }
+  return false;
+}
 
 export async function organize(access: Access, call: Management) {
   const { services, guard } = access;
@@ -25,11 +44,13 @@ export async function organize(access: Access, call: Management) {
       [
         ...list.tags$.value.map(t => ({
           type: 'tag' as const,
+          tagId: t.id,
           id: t.id,
           name: t.value$.value,
         })),
         ...collections.collectionMetas$.value.map(c => ({
           type: 'collection' as const,
+          collectionId: c.id,
           id: c.id,
           name: c.name,
         })),
@@ -60,6 +81,46 @@ export async function organize(access: Access, call: Management) {
       else fav.remove('doc', docId);
       return { docId, enabled };
     });
+  }
+  if (call.name === 'delete_tag' || call.name === 'delete_collection') {
+    if (!(await guard.can('Workspace_Properties_Delete')))
+      throw new McpError('Cannot delete workspace properties.', 'FORBIDDEN');
+    access.check(true);
+    if (call.name === 'delete_tag') {
+      const id = call.args.tagId,
+        tag = list.tagByTagId$(id).value;
+      if (!tag || tag.value$.value !== call.args.expectedName)
+        throw new McpError('Tag unavailable or renamed.', 'NAME_MISMATCH');
+      if (
+        tag.pageIds$.value.length ||
+        hasShortcut(access.organize?.folderTree.rootFolder, 'tag', id) ||
+        fav.isFavorite$('tag', id).value ||
+        collections.collectionMetas$.value.some(c =>
+          JSON.stringify(
+            collections.collection$(c.id).value?.rules$.value ?? {}
+          ).includes(JSON.stringify(id))
+        )
+      )
+        throw new McpError('Tag is still in use.', 'IN_USE');
+      list.deleteTag(id);
+      return { tagId: id, removed: true };
+    }
+    const id = call.args.collectionId,
+      collection = collections.collection$(id).value;
+    if (!collection || collection.name$.value !== call.args.expectedName)
+      throw new McpError('Collection unavailable or renamed.', 'NAME_MISMATCH');
+    if (
+      collection.allowList$.value?.length !== 0 ||
+      collection.rules$.value?.filters?.length !== 0 ||
+      hasShortcut(access.organize?.folderTree.rootFolder, 'collection', id) ||
+      services.pinned?.pinnedCollections$.value.some(
+        row => row.collectionId === id
+      ) ||
+      fav.isFavorite$('collection', id).value
+    )
+      throw new McpError('Collection is still in use.', 'IN_USE');
+    collections.deleteCollection(id);
+    return { collectionId: id, removed: true };
   }
   const create =
     call.name === 'create_tag' || call.name === 'create_collection';
@@ -140,9 +201,16 @@ export async function findLinks(
       return linked;
     });
   const outgoing = await refs(docId);
-  const page = pageOf(ids, offset, 10);
+  const started = Date.now();
+  let next = offset ?? 0;
   const results = [];
-  for (const id of page.results) {
+  while (
+    next < ids.length &&
+    results.length < 10 &&
+    Date.now() - started < 12000
+  ) {
+    const id = ids[next++];
+    access.check();
     if (id === docId || !(await access.guard.can('Doc_Read', id))) continue;
     const incoming = (await refs(id)).has(docId);
     if (incoming || outgoing.has(id))
@@ -153,5 +221,10 @@ export async function findLinks(
         title: access.docs.list.doc$(id).value?.title$.value,
       });
   }
-  return { ...page, results };
+  return {
+    results,
+    scanned: next - (offset ?? 0),
+    hasMore: next < ids.length,
+    nextOffset: next < ids.length ? next : null,
+  };
 }

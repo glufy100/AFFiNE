@@ -23,10 +23,13 @@ import {
   sheetRows,
 } from '@affine/core/components/spreadsheet/model';
 import {
+  canWrite,
+  cellAt,
+  contains,
   merges,
   rangeOf,
+  region,
   sheetRules,
-  writePolicy,
 } from '@affine/core/components/spreadsheet/sheet-layout';
 import {
   spreadsheetKey,
@@ -39,10 +42,49 @@ import { revisionOf } from './revision';
 
 function position(cell: string) {
   const p = coordinates(cell.toUpperCase());
-  if (!p) throw new McpError('Invalid spreadsheet address.');
+  if (!p)
+    throw new McpError('Invalid spreadsheet address.', 'CELL_INVALID', {
+      cell,
+      field: 'cell',
+    });
   return p;
 }
 
+function checkWrites(map: ReturnType<typeof spreadsheetMap>) {
+  const ranges = links(map).map(link => region(link.range)),
+    rules = sheetRules(map),
+    merged = merges(map);
+  return (cell: string, value: string) => {
+    const pos = position(cell);
+    if (ranges.some(r => r && contains(r, pos)))
+      throw new McpError('Linked cell is read-only.', 'CELL_LINKED', {
+        field: 'cell',
+        cell,
+      });
+    const cover = merged.find(r => contains(r, pos) && cellAt(r.a) !== cell);
+    if (cover || map.get('locked:' + cell) === '1')
+      throw new McpError(
+        'Cell is locked or covered by a merge.',
+        'CELL_LOCKED',
+        { field: 'cell', cell, anchor: cover && cellAt(cover.a) }
+      );
+    const rule = rules.find(rule => !canWrite([rule], cell, value));
+    if (rule)
+      throw new McpError(
+        'Value rejected by cell validation.',
+        'CELL_VALIDATION',
+        {
+          field: 'value',
+          cell,
+          ruleId: rule.id,
+          expected: rule.operator,
+          value: rule.value,
+          max: rule.max,
+          choices: rule.choices,
+        }
+      );
+  };
+}
 export function sheetTool(
   store: Store,
   call: Call<'write_cells' | 'import_csv' | 'export_csv' | 'read_spreadsheet'>
@@ -65,10 +107,8 @@ export function sheetTool(
       return { cell: address(origin.row + row, origin.column + column), value };
     });
     const map = spreadsheetMap(store.spaceDoc);
-    const valid = writePolicy(map);
-    for (const entry of writes)
-      if (!valid(entry.cell, entry.value))
-        throw new McpError('Linked or invalid cell ' + entry.cell);
+    const validate = checkWrites(map);
+    for (const entry of writes) validate(entry.cell, entry.value);
     store.spaceDoc.transact(() => {
       for (const entry of writes) setSheetCell(map, entry.cell, entry.value);
     });
@@ -77,7 +117,7 @@ export function sheetTool(
   if (call.name === 'write_cells') {
     const map = spreadsheetMap(store.spaceDoc);
     const seen = new Set<string>();
-    const valid = writePolicy(map);
+    const validate = checkWrites(map);
     // Yjs batches changes but cannot roll back a failed validation.
     const entries = call.args.cells.map(entry => {
       const cell = entry.cell.toUpperCase();
@@ -92,9 +132,12 @@ export function sheetTool(
         throw new McpError('A source cell changed. Read the range again.');
       const value = String(entry.value);
       if (entry.checkbox && asCheckboxState(value) === undefined)
-        throw new McpError('Use a boolean for checkbox cells.');
-      if (!valid(cell, value))
-        throw new McpError('Linked or invalid cell ' + cell);
+        throw new McpError(
+          'Use a boolean for checkbox cells.',
+          'CELL_VALIDATION',
+          { cell, field: 'value', expected: 'boolean' }
+        );
+      validate(cell, value);
       return { ...entry, cell, value };
     });
     store.spaceDoc.transact(() => {

@@ -1256,8 +1256,10 @@ export class ConnectorPathGenerator extends PathGenerator {
       const [cx, cy] = model.getPointByOffsetDistance(
         model.labelOffset.distance
       );
-      const [, , w, h] = model.labelXYWH!;
-      model.labelXYWH = [cx - w / 2, cy - h / 2, w, h];
+      const [x, y, w, h] = model.labelXYWH!;
+      // Re-rendering an unchanged label must not create another Yjs edit.
+      if (x !== cx - w / 2 || y !== cy - h / 2)
+        model.labelXYWH = [cx - w / 2, cy - h / 2, w, h];
     }
 
     connector.updatingPath = false;

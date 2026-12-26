@@ -89,7 +89,7 @@ export function LocalMcpPanel() {
         onChange={checked =>
           update(async () => {
             if (checked) await connection.start(scope);
-            else connection.stop();
+            else await connection.stop(true);
           })
         }
       />

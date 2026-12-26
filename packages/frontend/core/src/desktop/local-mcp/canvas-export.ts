@@ -1,13 +1,17 @@
+import { getViewManager } from '@affine/core/blocksuite/manager/view';
 import {
   CanvasRenderer,
   ExportManager,
   type SurfaceBlockComponent,
 } from '@blocksuite/affine/blocks/surface';
 import { ConnectorElementModel } from '@blocksuite/affine/model';
+import { ViewportElementExtension } from '@blocksuite/affine/shared/services';
+import { BlockStdScope, type EditorHost } from '@blocksuite/affine/std';
 import type { Store } from '@blocksuite/affine/store';
 import { GfxControllerIdentifier } from '@blocksuite/std/gfx';
+import { nanoid } from 'nanoid';
 
-import { type Args, McpError } from './access';
+import { type Access, type Args, assertVisible, McpError } from './access';
 import { surfaceOf } from './canvas';
 import { at, type Box } from './layout';
 import { encoded } from './office';
@@ -189,18 +193,84 @@ function vectorDiagram(store: Store) {
   };
 }
 
-export async function exportCanvas(store: Store, args: Args<'export_canvas'>) {
-  const { svg, unsupported, bounds } = vectorDiagram(store);
-  const scale = args.scale ?? 1;
-  // Only borrow a renderer for this exact Y.Doc. IDs alone can collide between workspaces.
-  const host = [...document.querySelectorAll('editor-host')].find(
+function rendererFor(host: EditorHost) {
+  return (
+    host.std.get(GfxControllerIdentifier).surfaceComponent as
+      | SurfaceBlockComponent
+      | undefined
+  )?.renderer;
+}
+
+// A workspace may have several tabs, or none displaying the requested page.
+// Render a private read-only view, never navigate or change the user's viewport.
+async function withCanvas<T>(
+  access: Access,
+  store: Store,
+  run: (host: EditorHost) => Promise<T>
+) {
+  const active = [...document.querySelectorAll('editor-host')].find(
     h =>
       h.store?.spaceDoc === store.spaceDoc &&
-      h.querySelector('affine-edgeless-root')
+      h.querySelector('affine-edgeless-root') &&
+      rendererFor(h) instanceof CanvasRenderer
   );
-  const gfx = host?.std.get(GfxControllerIdentifier);
-  const renderer = (gfx?.surfaceComponent as SurfaceBlockComponent | undefined)
-    ?.renderer;
+  if (active) return run(active);
+  const options = { id: 'mcp-preview-' + nanoid(), readonly: true };
+  const preview = store.doc.getStore(options);
+  const frame = document.createElement('div');
+  frame.className = 'affine-edgeless-viewport mcp-edgeless-preview';
+  frame.style.cssText =
+    'position:fixed;left:-20000px;top:0;width:1440px;height:960px;overflow:hidden;pointer-events:none;contain:strict;';
+  frame.inert = true;
+  try {
+    const framework = access.services?.framework;
+    const extensions = getViewManager()
+      .config.init()
+      .foundation(framework)
+      .theme(framework)
+      .database(framework)
+      .linkedDoc(framework)
+      .value.get('preview-edgeless');
+    const host = new BlockStdScope({
+      store: preview,
+      extensions: [
+        ...extensions,
+        ViewportElementExtension('.mcp-edgeless-preview'),
+      ],
+    }).render();
+    frame.append(host);
+    document.body.append(frame);
+    await host.updateComplete;
+    for (let n = 0; n < 100; n++) {
+      access.check();
+      if (
+        rendererFor(host) instanceof CanvasRenderer &&
+        host.querySelector('.affine-block-children-container')
+      ) {
+        await document.fonts.ready;
+        await new Promise(resolve => setTimeout(resolve, 100));
+        return await run(host);
+      }
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    throw new McpError(
+      'Cannot initialize a read-only Edgeless renderer.',
+      'CANVAS_NOT_READY',
+      { docId: store.id }
+    );
+  } finally {
+    frame.remove();
+    store.doc.removeStore(options);
+  }
+}
+
+export async function exportCanvas(
+  access: Access,
+  store: Store,
+  args: Args<'export_canvas'>
+) {
+  const diagram = vectorDiagram(store);
+  const { unsupported } = diagram;
   const mixed =
     surfaceOf(store).children.length > 0 ||
     store
@@ -209,15 +279,29 @@ export async function exportCanvas(store: Store, args: Args<'export_canvas'>) {
         m.children.some(n => n.text?.length || n.flavour !== 'affine:paragraph')
       ) ||
     unsupported.length > 0;
-  const native =
-    host &&
-    gfx &&
-    renderer instanceof CanvasRenderer &&
-    (mixed || args.format === 'png');
-  if (!native && mixed)
-    throw new McpError(
-      'Open this document in Edgeless to render blocks, images and notes.'
-    );
+  const draw = (host?: EditorHost) => render(diagram, args, host);
+  const output = mixed ? await withCanvas(access, store, draw) : await draw();
+  assertVisible(access, store.id);
+  if (!(await access.guard.can('Doc_Read', store.id)))
+    throw new McpError('Access revoked.', 'FORBIDDEN');
+  access.check();
+  access.setImage?.(output.preview);
+  return {
+    ...output,
+    preview: undefined,
+    data: args.imageOnly ? undefined : output.data,
+  };
+}
+
+async function render(
+  { svg, bounds }: ReturnType<typeof vectorDiagram>,
+  args: Args<'export_canvas'>,
+  host?: EditorHost
+) {
+  const gfx = host?.std.get(GfxControllerIdentifier);
+  const renderer = host && rendererFor(host);
+  const native = host && gfx && renderer instanceof CanvasRenderer;
+  const scale = args.scale ?? 1;
   const ext = gfx?.elementsBound;
   const area =
     args.bounds ??
@@ -235,6 +319,13 @@ export async function exportCanvas(store: Store, args: Args<'export_canvas'>) {
   svg.setAttribute('font-family', 'sans-serif');
   const ctx = output.getContext('2d');
   if (!ctx) throw new McpError('Cannot allocate export image.');
+  // A transparent canvas hides dark text in clients using a dark background.
+  ctx.fillStyle = host
+    ? getComputedStyle(host)
+        .getPropertyValue('--affine-background-primary-color')
+        .trim() || '#fff'
+    : '#fff';
+  ctx.fillRect(0, 0, output.width, output.height);
   if (native) {
     validate(
       { ...area, width: width + 100, height: height + 100 },
@@ -265,13 +356,6 @@ export async function exportCanvas(store: Store, args: Args<'export_canvas'>) {
     }
   }
   const xml = new XMLSerializer().serializeToString(svg);
-  if (args.format === 'svg')
-    return {
-      data: encoded(new TextEncoder().encode(xml)),
-      mime: 'image/svg+xml',
-      area,
-      embeddedRaster: !!native,
-    };
   if (!native) {
     const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml' }));
     try {
@@ -283,13 +367,27 @@ export async function exportCanvas(store: Store, args: Args<'export_canvas'>) {
       URL.revokeObjectURL(url);
     }
   }
-  const blob = await new Promise<Blob | null>(resolve =>
-    output.toBlob(resolve)
-  );
-  if (!blob) throw new McpError('Unable to render canvas.');
+  // Keep the multimodal preview bounded even for a full-size SVG.
+  const png = output.toDataURL('image/png').split(',')[1];
+  let preview = png;
+  for (
+    let size = 1280;
+    preview.length > 650000 && size >= 160;
+    size = Math.floor(size / 2)
+  ) {
+    const factor = Math.min(1, size / Math.max(output.width, output.height));
+    const small = document.createElement('canvas');
+    small.width = Math.max(1, Math.ceil(output.width * factor));
+    small.height = Math.max(1, Math.ceil(output.height * factor));
+    small.getContext('2d')?.drawImage(output, 0, 0, small.width, small.height);
+    preview = small.toDataURL('image/png').split(',')[1];
+  }
+  const vector = args.format === 'svg';
   return {
-    data: encoded(new Uint8Array(await blob.arrayBuffer())),
-    mime: 'image/png',
+    preview,
+    embeddedRaster: vector && !!native,
+    data: vector ? encoded(new TextEncoder().encode(xml)) : png,
+    mime: vector ? 'image/svg+xml' : 'image/png',
     area,
   };
 }

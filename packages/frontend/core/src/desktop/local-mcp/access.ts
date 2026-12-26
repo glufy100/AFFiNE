@@ -1,4 +1,7 @@
-import type { CollectionService } from '@affine/core/modules/collection';
+import type {
+  CollectionService,
+  PinnedCollectionService,
+} from '@affine/core/modules/collection';
 import type { DocCommentManagerService } from '@affine/core/modules/comment/services/doc-comment-manager';
 import type { SnapshotHelper } from '@affine/core/modules/comment/services/snapshot-helper';
 import type { DocsService } from '@affine/core/modules/doc';
@@ -8,6 +11,7 @@ import type { GuardService } from '@affine/core/modules/permissions';
 import type { TagService } from '@affine/core/modules/tag';
 import type { LocalMcpCall } from '@affine/electron-api';
 import type { Store } from '@blocksuite/affine/store';
+import type { FrameworkProvider } from '@toeverything/infra';
 
 import { revisionOf } from './revision';
 import type { SessionLog } from './session';
@@ -18,9 +22,12 @@ export type Call<K extends LocalMcpCall['name']> = Extract<
 >;
 export type Args<K extends LocalMcpCall['name']> = Call<K>['args'];
 export type Services = {
+  framework?: FrameworkProvider;
+  status?: () => Promise<unknown>;
   tags: TagService;
   favorites: FavoriteService;
   collections: CollectionService;
+  pinned?: PinnedCollectionService;
   comments: DocCommentManagerService;
   snapshots: SnapshotHelper;
   synced: boolean;
@@ -29,6 +36,7 @@ export type Access = {
   services?: Services;
   session?: SessionLog;
   capture?: LocalMcpCall;
+  target?: { docId: string; expectedRevision?: string; revision?: string };
   grants?: () => { create: boolean; edit: boolean; delete: boolean };
   docs: DocsService;
   guard: GuardService;
@@ -37,12 +45,28 @@ export type Access = {
   check: (write?: boolean) => void;
 };
 
-export class McpError extends Error {}
+export class McpError extends Error {
+  constructor(
+    message: string,
+    readonly code = 'INVALID_OPERATION',
+    readonly details?: Record<string, unknown>
+  ) {
+    super(message);
+  }
+}
+export function checkRevision(store: Store, expected?: string) {
+  if (expected && revisionOf(store.spaceDoc) !== expected)
+    throw new McpError(
+      'Document changed. Read the current revision and retry.',
+      'REVISION_CONFLICT',
+      { field: 'expectedRevision', revision: revisionOf(store.spaceDoc) }
+    );
+}
 
 export function assertVisible(access: Access, id: string) {
   access.check();
   if (!access.docs.list.nonTrashDocsIds$.value.includes(id))
-    throw new McpError('Document unavailable.');
+    throw new McpError('Document unavailable.', 'DOCUMENT_UNAVAILABLE');
 }
 
 export async function withPage<T>(
@@ -54,39 +78,37 @@ export async function withPage<T>(
   const { docs, guard } = access;
   assertVisible(access, id);
   if (!(await guard.can('Doc_Read', id)))
-    throw new McpError('Document unavailable.');
+    throw new McpError('Document unavailable.', 'DOCUMENT_UNAVAILABLE');
   assertVisible(access, id);
   const { doc, release } = docs.open(id);
   const stop = doc.addPriorityLoad(10);
   try {
     await doc.waitForSyncReady();
+    if (!(await guard.can('Doc_Read', id)))
+      throw new McpError('Document unavailable.', 'DOCUMENT_UNAVAILABLE');
     if (
       write &&
       (doc.blockSuiteDoc.readonly || !(await guard.can('Doc_Update', id)))
     )
-      throw new McpError('This document is read-only.');
+      throw new McpError('This document is read-only.', 'DOCUMENT_READ_ONLY');
     // Loading or checking permissions can outlive a session or a move to trash.
     assertVisible(access, id);
     access.check(write);
-    if (
-      access.capture &&
-      'expectedRevision' in access.capture.args &&
-      access.capture.args.expectedRevision &&
-      access.capture.args.expectedRevision !==
-        revisionOf(doc.blockSuiteDoc.spaceDoc)
-    )
-      throw new McpError(
-        'Document changed. Read the current revision and retry.'
-      );
+    const target = access.target?.docId === id ? access.target : undefined;
+    checkRevision(doc.blockSuiteDoc, target?.expectedRevision);
     const execute = () => run(doc.blockSuiteDoc, doc.title$.value);
-    if (write && access.capture && access.session)
-      return await access.session.capture(
-        doc.blockSuiteDoc,
-        access.capture,
-        () => docs.open(id).release,
-        execute
-      );
-    return await execute();
+    const value =
+      write && access.capture && access.session
+        ? await access.session.capture(
+            doc.blockSuiteDoc,
+            access.capture,
+            () => docs.open(id).release,
+            execute
+          )
+        : await execute();
+    if (target && doc.blockSuiteDoc.spaceDoc)
+      target.revision = revisionOf(doc.blockSuiteDoc.spaceDoc);
+    return value;
   } finally {
     stop();
     release();

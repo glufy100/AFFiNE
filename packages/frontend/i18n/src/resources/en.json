@@ -2908,7 +2908,7 @@
   "com.affine.integration.local-mcp.name": "Local MCP",
   "com.affine.integration.local-mcp.desc": "Connect Codex to this workspace through the desktop app.",
   "com.affine.integration.local-mcp.read": "Read and search",
-  "com.affine.integration.local-mcp.details": "Read pages, spreadsheets, folders, images and attachments. Your AI client may send results to its provider. Closing this tab stops access.",
+  "com.affine.integration.local-mcp.details": "Read pages, spreadsheets, folders, images and attachments. Your AI client may send results to its provider. MCP and its permissions resume when this workspace reopens. Switch this off to revoke access across restarts.",
   "com.affine.integration.local-mcp.write": "Allow creation",
   "com.affine.integration.local-mcp.limits": "Add pages, blocks, charts, drawings, files and folders.",
   "com.affine.integration.local-mcp.edit": "Allow editing",

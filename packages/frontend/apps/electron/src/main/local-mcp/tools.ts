@@ -12,7 +12,7 @@ function tool<N extends string, S extends z.ZodRawShape, P extends Permission>(
 }
 
 const id = z.string().trim().min(1).max(256);
-const doc = { docId: id };
+const doc = { docId: id, expectedRevision: id.optional() };
 const block = { ...doc, blockId: id };
 const target = { ...doc, parentId: id.optional() };
 const offset = z.number().int().min(0).max(10_000_000).optional();
@@ -98,7 +98,9 @@ const sheetOperation = z.discriminatedUnion('kind', [
     kind: z.literal('rule'),
     rule: z.strictObject({
       kind: z.enum(['filter', 'format', 'validation']),
-      range,
+      range: range.describe(
+        'Filters require a single column, for example B2:B20.'
+      ),
       operator: z.enum([
         'equals',
         'notEqual',
@@ -294,7 +296,75 @@ const connectorStyle = {
   width: z.number().min(0.5).max(24).optional(),
   arrowSize: z.number().min(3).max(96).optional(),
 };
+const domains = [
+  'workspace',
+  'notes',
+  'organization',
+  'sheet',
+  'charts',
+  'canvas',
+  'database',
+  'files',
+  'collaboration',
+] as const;
 const tools = [
+  tool(
+    'workspace_status',
+    'read',
+    'Check this connection, workspace, granted permissions and sync state.',
+    {}
+  ),
+  tool(
+    'discover_tools',
+    'read',
+    'Start here. List permitted tools by domain, or request a domain for examples and schemas, e.g. {"domain":"canvas"}.',
+    { domain: z.enum(domains).optional() }
+  ),
+  tool(
+    'delete_tag',
+    'delete',
+    'Remove a tag only if empty and its exact name still matches.',
+    { tagId: id, expectedName: title }
+  ),
+  tool(
+    'delete_collection',
+    'delete',
+    'Remove an empty manual collection with no filters. Requires its exact current name.',
+    { collectionId: id, expectedName: title }
+  ),
+  tool(
+    'batch_canvas',
+    'create',
+    'Preview by default. Create shapes and links together. Use unique local keys, then apply with preview:false and expectedRevision.',
+    {
+      ...doc,
+      preview: z.boolean().optional(),
+      operations: z
+        .array(
+          z.discriminatedUnion('kind', [
+            z.strictObject({
+              kind: z.literal('shape'),
+              key: id,
+              shape: z.enum(['rect', 'ellipse', 'diamond', 'triangle']),
+              bounds: box,
+              text: text.optional(),
+              fill: hex.optional(),
+              stroke: hex.optional(),
+              ...shapeStyle,
+            }),
+            z.strictObject({
+              kind: z.literal('connector'),
+              key: id,
+              from: id,
+              to: id,
+              ...connectorStyle,
+            }),
+          ])
+        )
+        .min(1)
+        .max(150),
+    }
+  ),
   tool(
     'update_connector',
     'edit',
@@ -309,6 +379,12 @@ const tools = [
       ...doc,
       elementIds: z.array(id).min(1).max(200).optional(),
       direction: z.enum(['right', 'down']).optional(),
+      reroute: z
+        .boolean()
+        .optional()
+        .describe(
+          'Recalculate unlocked connectors by default. Set false to preserve manual routes.'
+        ),
       gap: z.number().min(16).max(800).optional(),
       expectedRevision,
       preview: z.boolean().optional(),
@@ -317,12 +393,13 @@ const tools = [
   tool(
     'export_canvas',
     'read',
-    'Export a full Edgeless diagram or canvas bounds as base64 SVG or PNG.',
+    'Export a page, even when closed. Returns a visible PNG preview and base64 PNG or SVG. Use imageOnly for just the preview and metadata.',
     {
       ...doc,
       format: z.enum(['png', 'svg']),
       bounds: box.optional(),
       scale: z.number().min(0.25).max(4).optional(),
+      imageOnly: z.boolean().optional(),
     }
   ),
   tool(
@@ -602,8 +679,12 @@ const tools = [
   tool(
     'doc_search',
     'read',
-    'Find titles and note text. Follow nextOffset even if this batch has no matches.',
-    { query: z.string().trim().min(1).max(200), offset }
+    'Search readable pages. Follow nextOffset while hasMore. Use match for an exact title or ID.',
+    {
+      query: z.string().trim().min(1).max(256),
+      offset,
+      match: z.enum(['text', 'title', 'id']).optional(),
+    }
   ),
   tool(
     'read_document',
@@ -822,9 +903,10 @@ const tools = [
   tool(
     'reference_chart',
     'create',
-    'Place one existing chart: definition in a note, on the canvas or in the spreadsheet without copying its data. Start with create_chart placement spreadsheet. A linked block can be promoted if edit access is enabled.',
+    'Reference a chart definition. docId is the destination. For a different page in this workspace specify sourceDocId and the original chartId. Edit the original to update all views.',
     {
       ...target,
+      sourceDocId: id.optional(),
       chartId: id,
       placement: z.enum(['note', 'canvas', 'spreadsheet']),
       bounds: box.optional(),
@@ -1086,5 +1168,122 @@ export function parseCall(
   return {
     permission: tool.permission,
     call: { name: tool.name, args: parsed.data } as LocalMcpCall,
+  };
+}
+
+type Domain = (typeof domains)[number];
+function domainFor(name: string): Domain {
+  if (/canvas|connector|connect_elements|draw_path/.test(name)) return 'canvas';
+  if (/chart/.test(name)) return 'charts';
+  if (/database|view|_row/.test(name)) return 'database';
+  if (/sheet|cell|csv|range|xlsx/.test(name)) return 'sheet';
+  if (/collection|tag|folder|favorite|organization|link_document/.test(name))
+    return 'organization';
+  if (/sharing|comment/.test(name)) return 'collaboration';
+  if (/attachment|attach_file|import_document|export_document/.test(name))
+    return 'files';
+  if (/workspace_status|discover|history|undo|schedule/.test(name))
+    return 'workspace';
+  return 'notes';
+}
+const examples: Record<string, object> = {
+  workspace_status: {},
+  doc_search: { query: 'Demo', match: 'title' },
+  create_document: { title: 'Demo', text: 'Overview' },
+  add_columns: {
+    docId: 'D',
+    columns: [
+      [{ kind: 'text', text: 'Before' }],
+      [{ kind: 'text', text: 'After' }],
+    ],
+  },
+  list_organization: {},
+  delete_tag: { tagId: 'T', expectedName: 'Demo' },
+  delete_collection: { collectionId: 'C', expectedName: 'Demo' },
+  list_folder: {},
+  read_spreadsheet: { docId: 'D', range: 'A1:C8' },
+  write_cells: { docId: 'D', cells: [{ cell: 'B2', value: 42 }] },
+  batch_spreadsheet: {
+    docId: 'D',
+    preview: true,
+    operations: [
+      {
+        kind: 'rule',
+        rule: {
+          kind: 'filter',
+          range: 'B2:B20',
+          operator: 'greater',
+          value: '10',
+        },
+      },
+    ],
+  },
+  list_charts: { docId: 'D' },
+  reference_chart: {
+    docId: 'D',
+    sourceDocId: 'S',
+    chartId: 'chart:key',
+    placement: 'note',
+  },
+  export_canvas: { docId: 'D', format: 'png', imageOnly: true },
+  batch_canvas: {
+    docId: 'D',
+    preview: true,
+    operations: [
+      {
+        kind: 'shape',
+        shape: 'rect',
+        key: 'a',
+        text: 'LAN',
+        bounds: { x: 0, y: 0, width: 150, height: 80 },
+      },
+      {
+        kind: 'shape',
+        shape: 'rect',
+        key: 'b',
+        text: 'WAN',
+        bounds: { x: 300, y: 0, width: 150, height: 80 },
+      },
+      { kind: 'connector', key: 'ab', from: 'a', to: 'b', label: 'Link' },
+    ],
+  },
+  read_database: { docId: 'D', databaseId: 'DB' },
+  list_attachments: { docId: 'D' },
+  list_comments: { docId: 'D' },
+};
+export function discover(grants: Grants, synced: boolean, domain?: Domain) {
+  const permitted = describeTools(grants, synced);
+  return {
+    results: domains
+      .filter(d => !domain || d === domain)
+      .map(d => ({
+        domain: d,
+        tools: permitted
+          .filter(t => domainFor(t.name) === d)
+          .map(t => (domain ? { ...t, example: examples[t.name] } : t.name)),
+      }))
+      .filter(d => d.tools.length),
+    nextOffset: null,
+    hasMore: false,
+  };
+}
+export function invalidCall(
+  name: unknown,
+  args: unknown,
+  grants: Grants,
+  synced: boolean
+) {
+  const tool = tools.find(t => t.name === name);
+  if (!tool || !enabled(tool, grants, synced))
+    return {
+      code: 'TOOL_UNAVAILABLE',
+      message: 'Unknown tool or permission disabled.',
+    };
+  const parsed = tool.input.safeParse(args ?? {});
+  const field = parsed.error?.issues[0]?.path.join('.');
+  return {
+    code: field?.endsWith('.cell') ? 'CELL_INVALID' : 'INVALID_ARGUMENT',
+    field,
+    message: 'Invalid arguments. Check the tool schema.',
   };
 }

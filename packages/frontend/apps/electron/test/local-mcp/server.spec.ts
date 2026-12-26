@@ -4,6 +4,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -12,8 +13,17 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import {
+  enabledWorkspaces,
+  readPreference,
+  remember,
+} from '../../src/main/local-mcp/preferences';
 import { clientPath, LocalMcpServer } from '../../src/main/local-mcp/server';
-import { describeTools, parseCall } from '../../src/main/local-mcp/tools';
+import {
+  describeTools,
+  discover,
+  parseCall,
+} from '../../src/main/local-mcp/tools';
 
 const read = { create: false, edit: false, delete: false };
 const create = { ...read, create: true };
@@ -178,4 +188,66 @@ describe('local MCP', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+});
+
+it('persists exact grants by scoped endpoint and fails closed on damaged preferences', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mcp-preferences-'));
+  try {
+    const first = clientPath(
+      root,
+      JSON.stringify(['local', 'sample', 'account-a'])
+    );
+    const second = clientPath(
+      root,
+      JSON.stringify(['local', 'sample', 'account-b'])
+    );
+    const other = clientPath(
+      root,
+      JSON.stringify(['local', 'other', 'account-a'])
+    );
+    remember(first, create, 'sample');
+    remember(other, read, 'other');
+    expect(enabledWorkspaces(root).sort()).toEqual(['other', 'sample']);
+    expect(readPreference(first)).toEqual(create);
+    expect(readPreference(second)).toBeNull();
+    expect(readPreference(other)).toEqual(read);
+    remember(first, null);
+    expect(enabledWorkspaces(root)).toEqual(['other']);
+    writeFileSync(
+      join(other, 'preferences.json'),
+      JSON.stringify({
+        version: 1,
+        enabled: true,
+        workspaceId: 'other',
+        grants: { ...read, edit: 'true' },
+      })
+    );
+    expect(readPreference(other)).toBeNull();
+    expect(enabledWorkspaces(root)).toEqual([]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it('lists each allowed tool once and gives executable examples by domain', () => {
+  const grants = { create: true, edit: true, delete: true };
+  for (const synced of [true, false]) {
+    const catalog = describeTools(grants, synced);
+    const discovery = discover(grants, synced);
+    const names = discovery.results.flatMap(group => group.tools);
+    expect(names).toHaveLength(catalog.length);
+    expect(
+      discovery.results.find(group => group.domain === 'notes')?.tools
+    ).toContain('add_columns');
+    expect(new Set(names)).toEqual(new Set(catalog.map(t => t.name)));
+    for (const { domain } of discovery.results) {
+      for (const tool of discover(grants, synced, domain).results[0].tools) {
+        if (typeof tool !== 'string' && tool.example)
+          expect(
+            parseCall(tool.name, tool.example, grants, synced),
+            tool.name
+          ).toBeDefined();
+      }
+    }
+  }
 });

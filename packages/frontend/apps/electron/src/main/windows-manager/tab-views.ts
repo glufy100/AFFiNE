@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import { I18n } from '@affine/i18n';
 import {
+  app,
   BrowserWindow,
   Menu,
   MenuItem,
@@ -27,6 +28,7 @@ import { mainWindowOrigin, shellViewUrl } from '../../shared/internal-origin';
 import { isMacOS } from '../../shared/utils';
 import { beforeAppQuit, onTabClose, quitIfRunning } from '../cleanup';
 import { ensureHelperProcess } from '../helper-process';
+import { enabledWorkspaces } from '../local-mcp/preferences';
 import { logger } from '../logger';
 import {
   SpellCheckStateKey,
@@ -139,6 +141,28 @@ export class WebContentViewsManager {
   static readonly instance = new WebContentViewsManager(
     MainWindowManager.instance
   );
+
+  private resumedMcp = false;
+  private async resumeWorkspaceTabs() {
+    if (this.resumedMcp) return;
+    this.resumedMcp = true;
+    for (const workspace of enabledWorkspaces(app.getPath('userData'))) {
+      const basename = '/workspace/' + workspace;
+      const tab = this.tabViewsMeta.workbenches.find(
+        w => w.basename === basename
+      );
+      if (tab) {
+        if (!this.tabViewsMap.has(tab.id)) await this.loadTab(tab.id);
+      } else {
+        // A newly created local workspace can still have '/' as its saved
+        // tab. Do not steal focus from an existing document at startup.
+        const empty =
+          this.activeWorkbenchMeta?.basename === '/' &&
+          this.tabViewsMeta.workbenches.length === 1;
+        await this.addTab({ basename, show: empty });
+      }
+    }
+  }
 
   private constructor(public mainWindowManager: MainWindowManager) {
     this.setup();
@@ -800,6 +824,7 @@ export class WebContentViewsManager {
             const defaultTabId = this.activeWorkbenchId;
             if (defaultTabId) await this.showTab(defaultTabId);
           }
+          await this.resumeWorkspaceTabs();
         })().catch(err => logger.error(err));
       })
     );

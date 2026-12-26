@@ -53,7 +53,11 @@ import {
 import { mountChartDialog } from '../../components/spreadsheet/chart-panel';
 import { chartSourceNames } from '../../components/spreadsheet/chart-source-form';
 import { sheetButton } from '../../components/spreadsheet/controls';
-import { onProjection } from '../../components/spreadsheet/live-values';
+import {
+  chartReference,
+  onProjection,
+  protectedChart,
+} from '../../components/spreadsheet/live-values';
 import {
   calculateSheet,
   coordinates,
@@ -352,7 +356,10 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
         dialog.close();
         run();
       });
-    if (!store.readonly)
+    const external =
+      model.props.sheetChart &&
+      chartReference(spreadsheetMap(store.spaceDoc), model.props.sheetChart);
+    if (!store.readonly && !external)
       actions.append(
         action(I18n['com.affine.spreadsheet.chart.reuse'](), () => {
           if (!canEdit()) return;
@@ -389,7 +396,7 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
           );
         })
       );
-    if (insertionAnchor({ std, model }))
+    if (!external && insertionAnchor({ std, model }))
       actions.append(
         action(I18n['com.affine.spreadsheet.chart.new-database'](), () => {
           if (!canEdit()) return;
@@ -405,7 +412,10 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
           openChartExport(snapshot, view?.hiddenCategories);
         })
       );
-    if (!store.readonly)
+    if (
+      !store.readonly &&
+      !protectedChart(spreadsheetMap(store.spaceDoc), model.id)
+    )
       actions.append(
         action(I18n['com.affine.spreadsheet.chart.delete'](), () => {
           if (!canEdit()) return;
@@ -501,6 +511,7 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
           readData,
           settings:
             !this.store.readonly &&
+            !(map && sheetChart && chartReference(map, sheetChart)) &&
             (!shared || shared.kind === 'range' || linkedChart)
               ? this.edit
               : undefined,
