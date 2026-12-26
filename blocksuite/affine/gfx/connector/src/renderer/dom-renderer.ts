@@ -90,10 +90,11 @@ function createArrowMarker(
   style: PointStyle,
   color: string,
   strokeWidth: number,
-  isStart: boolean = false
+  isStart: boolean = false,
+  arrowSize?: number
 ): SVGMarkerElement {
   const marker = document.createElementNS(SVG_NS, 'marker');
-  const size = DEFAULT_ARROW_SIZE * (strokeWidth / 2);
+  const size = arrowSize ?? DEFAULT_ARROW_SIZE * (strokeWidth / 2);
 
   marker.id = id;
   marker.setAttribute('viewBox', '0 0 20 20');
@@ -102,7 +103,10 @@ function createArrowMarker(
   marker.setAttribute('markerWidth', String(size));
   marker.setAttribute('markerHeight', String(size));
   marker.setAttribute('orient', 'auto');
-  marker.setAttribute('markerUnits', 'strokeWidth');
+  marker.setAttribute(
+    'markerUnits',
+    arrowSize ? 'userSpaceOnUse' : 'strokeWidth'
+  );
 
   switch (style) {
     case 'Arrow': {
@@ -292,7 +296,7 @@ export const connectorBaseDomRenderer = (
 
   // Calculate bounds for the SVG viewBox
   const pathBounds = calculatePathBounds(points);
-  const padding = Math.max(strokeWidth * 2, 20); // Add padding for arrows
+  const padding = Math.max(strokeWidth * 2, 20, model.arrowSize ?? 0); // Add padding for arrows
   const svgWidth = (pathBounds.maxX - pathBounds.minX + padding * 2) * zoom;
   const svgHeight = (pathBounds.maxY - pathBounds.minY + padding * 2) * zoom;
   const offsetX = pathBounds.minX - padding;
@@ -326,7 +330,8 @@ export const connectorBaseDomRenderer = (
         frontEndpointStyle,
         strokeColor,
         strokeWidth,
-        true
+        true,
+        model.arrowSize
       )
     );
   }
@@ -339,7 +344,8 @@ export const connectorBaseDomRenderer = (
         rearEndpointStyle,
         strokeColor,
         strokeWidth,
-        false
+        false,
+        model.arrowSize
       )
     );
   }

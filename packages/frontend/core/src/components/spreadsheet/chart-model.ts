@@ -72,6 +72,7 @@ export type ChartRangeSeries = {
 };
 
 export type ChartOptions = {
+  sourceDocId?: string;
   title: string;
   type: ChartType;
   labels: string;
@@ -387,6 +388,11 @@ function readSheetChart(source: string): SheetChart | undefined {
     return;
 
   const options: ChartOptions = { title, type, labels, values };
+  if (
+    typeof saved.options.sourceDocId === 'string' &&
+    saved.options.sourceDocId
+  )
+    options.sourceDocId = saved.options.sourceDocId;
   if (isChartAggregation(aggregation)) options.aggregation = aggregation;
   if (isRangeText(series)) options.series = series;
   if (Array.isArray(rangeSeries))
@@ -595,9 +601,13 @@ export function supportsChartSeries(type: ChartType) {
 
 export function chartSnapshot(
   chart: SheetChart,
-  calculate: (address: string) => string
+  calculate: ((address: string) => string) & {
+    source?: (id: string) => ((cell: string) => string) | undefined;
+  }
 ): ChartSnapshot {
   if (chart.kind === 'snapshot') return chart.snapshot;
+  if (chart.options.sourceDocId)
+    calculate = calculate.source?.(chart.options.sourceDocId) ?? (() => '');
   const {
     type,
     labels,

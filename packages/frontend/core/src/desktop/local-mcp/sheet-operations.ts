@@ -7,6 +7,7 @@ import {
   chartsIn,
   validChartRanges,
 } from '@affine/core/components/spreadsheet/chart-model';
+import { links as sheetLinks } from '@affine/core/components/spreadsheet/live-values';
 import {
   address,
   calculateSheet,
@@ -14,6 +15,12 @@ import {
   sheetColumns,
   sheetRows,
 } from '@affine/core/components/spreadsheet/model';
+import {
+  merges,
+  overlaps,
+  region,
+  sheetRules,
+} from '@affine/core/components/spreadsheet/sheet-layout';
 import {
   spreadsheetKey,
   spreadsheetMap,
@@ -75,6 +82,7 @@ export function shiftSheet(
     );
   }
   function adjust(o: ChartOptions) {
+    if (o.sourceDocId) return o;
     const result = {
       ...o,
       labels: rewrite(o.labels),
@@ -98,6 +106,27 @@ export function shiftSheet(
   const drop: string[] = [],
     put = new Map<string, string>();
   for (const [key, value] of map) {
+    if (key.startsWith('size:' + axis + ':')) {
+      const i = Number(key.split(':')[2]);
+      if (i >= anchor) {
+        drop.push(key);
+        if (!remove || i >= anchor + count) {
+          const next = i + (remove ? -count : count);
+          if (next >= limit) throw new McpError('Size outside the sheet.');
+          put.set('size:' + axis + ':' + next, value);
+        }
+      }
+      continue;
+    }
+    if (/^(rule|merge|link):/.test(key)) {
+      const range = region(
+        key.startsWith('merge:') ? value : JSON.parse(value).range
+      );
+      if (range && range.b[axis] >= anchor)
+        throw new McpError(
+          'Remove affected merges, rules and links before shifting this axis.'
+        );
+    }
     const m = atCell.exec(key);
     if (!m || !coordinates(m[2])) continue;
     const cell = shift(m[2]);
@@ -185,6 +214,18 @@ export function rowsTool(
       })),
     };
   }
+  const area = { a: start, b: end };
+  if (
+    merges(map).some(r => overlaps(r, area)) ||
+    sheetLinks(map).some(link => {
+      const r = region(link.range);
+      return r && overlaps(r, area);
+    }) ||
+    sheetRules(map).some(
+      rule => rule.kind === 'validation' && overlaps(rule, area)
+    )
+  )
+    throw new McpError('Cannot sort merged, linked or validated cells.');
   const collator = new Intl.Collator(undefined, {
     numeric: true,
     sensitivity: 'base',

@@ -14,7 +14,7 @@ import { chartsIn } from './chart-model';
 import { mountChartDialog } from './chart-panel';
 import { NotesChartView } from './chart-view';
 import { mountSpreadsheet } from './grid';
-import { defaultViewKey, sheetMap } from './model';
+import { sheetMap } from './model';
 
 vi.unstubAllGlobals();
 afterEach(cleanup);
@@ -45,8 +45,9 @@ describe('spreadsheet grid', () => {
     expect(cell('A3').textContent).toBe('10');
     expect(map.get('A3')).toBe('=SOMME(A1:A2)');
 
-    host.querySelector<HTMLButtonElement>('button[aria-pressed]')!.click();
-    expect(map.get(defaultViewKey)).toBe('sheet');
+    expect(host.querySelector('.spreadsheet-title')).toBeNull();
+    expect(host.textContent).not.toContain('Set as default');
+    expect(host.textContent).not.toContain('Paste data');
     dispose();
 
     const cleanup = mountSpreadsheet(host, map, true);

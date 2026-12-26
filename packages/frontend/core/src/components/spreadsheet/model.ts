@@ -12,6 +12,7 @@ import {
 import type { Doc as YDoc, Map as YMap } from 'yjs';
 
 import { formulaLibrary, formulaNames } from './formula-functions';
+import { projections } from './live-values';
 export {
   address,
   columnName,
@@ -42,7 +43,7 @@ export function sheetMap(editor: SpreadsheetEditor) {
 export function hasSpreadsheetCells({ spaceDoc }: { spaceDoc: YDoc }) {
   if (!spaceDoc.share.has(spreadsheetKey)) return false;
   for (const key of spreadsheetMap(spaceDoc).keys()) {
-    if (coordinates(key)) return true;
+    if (coordinates(key) || key.startsWith('link:')) return true;
   }
   return false;
 }
@@ -146,13 +147,25 @@ const formulaErrors = {
 
 export function calculateSheet(
   map: SheetMap,
-  format: 'display' | 'raw' = 'raw'
+  format: 'display' | 'raw' = 'raw',
+  includeLinks = true
 ) {
-  return sheetCalculator(
-    cell => map.get(cell),
-    () => map.keys(),
+  const view = includeLinks ? projections(map) : undefined;
+  const calc = sheetCalculator(
+    cell => {
+      const value = view?.cells.get(cell);
+      if (value === undefined) return map.get(cell);
+      return value.startsWith('=') || value.startsWith("'")
+        ? "'" + value
+        : value;
+    },
+    () =>
+      view?.cells.size
+        ? new Set([...map.keys(), ...view.cells.keys()])
+        : map.keys(),
     format
   );
+  return Object.assign(calc, { source: (id: string) => view?.sources.get(id) });
 }
 
 export function sheetCalculator(

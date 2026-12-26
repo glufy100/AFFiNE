@@ -53,6 +53,7 @@ import {
 import { mountChartDialog } from '../../components/spreadsheet/chart-panel';
 import { chartSourceNames } from '../../components/spreadsheet/chart-source-form';
 import { sheetButton } from '../../components/spreadsheet/controls';
+import { onProjection } from '../../components/spreadsheet/live-values';
 import {
   calculateSheet,
   coordinates,
@@ -227,7 +228,11 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
           this.requestUpdate();
       };
       map.observe(update);
-      this.unsubscribe = () => map.unobserve(update);
+      const off = onProjection(map, () => this.requestUpdate());
+      this.unsubscribe = () => {
+        off();
+        map.unobserve(update);
+      };
     } else if (mode === 'table') {
       const doc = this.store.spaceDoc;
       const update = () => this.requestUpdate();

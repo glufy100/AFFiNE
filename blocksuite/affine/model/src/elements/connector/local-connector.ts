@@ -11,6 +11,8 @@ import { type Color, DefaultTheme } from '../../themes/index';
 import type { Connection } from './connector.js';
 
 export class LocalConnectorElementModel extends GfxLocalElementModel {
+  waypoints?: [number, number][];
+  arrowSize?: number;
   private _path: PointLocation[] = [];
 
   absolutePath: PointLocation[] = [];

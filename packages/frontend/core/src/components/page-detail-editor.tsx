@@ -13,15 +13,17 @@ import {
   type ChartBlockModel,
 } from '../blocksuite/chart/model';
 import { placeEditorChart } from '../blocksuite/chart/placement';
-import { DocService } from '../modules/doc';
+import { DocService, DocsService } from '../modules/doc';
 import { EditorService } from '../modules/editor';
 import { EditorSettingService } from '../modules/editor-setting';
+import { GuardService } from '../modules/permissions';
 import * as styles from './page-detail-editor.css';
 import { chartHeight, chartWidth } from './spreadsheet/chart-image';
 import type {
   ChartPlacementActions,
   InsertChartImage,
 } from './spreadsheet/chart-panel';
+import { bindSources } from './spreadsheet/live-sources';
 import { setSheetOpen, sheetLocation, sheetMap } from './spreadsheet/model';
 import {
   SpreadsheetIntegrations,
@@ -67,6 +69,13 @@ export const PageDetailEditor = ({
   const spreadsheetOpen = useSpreadsheetMode(editor);
   const trash = useLiveData(doc.trash$);
   const spreadsheetEnabled = !isSharedMode && !trash;
+  const docs = useService(DocsService);
+  const guard = useService(GuardService);
+  useEffect(() => {
+    if (!spreadsheetEnabled) return;
+    const binding = bindSources(doc.blockSuiteDoc, docs, guard);
+    return binding.release;
+  }, [doc, docs, guard, spreadsheetEnabled]);
   const showSpreadsheet = spreadsheetEnabled && spreadsheetOpen;
   const editorSetting = useService(EditorSettingService).editorSetting;
   const settings = useLiveData(
@@ -149,6 +158,7 @@ export const PageDetailEditor = ({
     <>
       {showSpreadsheet && (
         <SpreadsheetPanel
+          editor={editor}
           map={sheetMap(editor)}
           readonly={spreadsheetReadonly ?? false}
           initialCell={sheetLocation(editor)}

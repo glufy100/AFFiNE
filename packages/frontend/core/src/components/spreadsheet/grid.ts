@@ -15,15 +15,29 @@ import { applyCellStyle, isCellStyleKey } from './format';
 import { mountFormatToolbar } from './format-toolbar';
 import { mountFormulaCompletion } from './formula-completion';
 import { createGridWindow } from './grid-window';
+import { linkedCell, onProjection } from './live-values';
 import {
   address,
   calculateSheet,
   coordinates,
-  defaultViewKey,
   sheetColumns,
   type SheetMap,
   sheetRows,
 } from './model';
+import {
+  canWrite,
+  cellAt,
+  contains,
+  hiddenRows,
+  matches,
+  merges,
+  normalized,
+  type Position,
+  rangeOf,
+  region,
+  sheetRules,
+  toggleMerge,
+} from './sheet-layout';
 
 type GridTag =
   | 'section'
@@ -49,6 +63,20 @@ export type SpreadsheetViewport = {
   left: number;
 };
 
+// Keep the full label available to assistive technology even when the
+// document header only has room for icons.
+function actionIcon(button: HTMLButtonElement, path: string) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(ns, 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('aria-hidden', 'true');
+  const line = document.createElementNS(ns, 'path');
+  line.setAttribute('d', path);
+  icon.append(line);
+  button.prepend(icon);
+  button.title = button.textContent ?? '';
+}
+
 export function mountSpreadsheet(
   host: HTMLElement,
   map: SheetMap,
@@ -62,26 +90,12 @@ export function mountSpreadsheet(
 ) {
   const surface = element('section', 'affine-prototype-spreadsheet');
   surface.setAttribute('aria-label', I18n['com.affine.spreadsheet.document']());
-  const gridWindow = createGridWindow(renderWindow);
+  const gridWindow = createGridWindow(renderWindow, map, readonly);
   const { viewport, grid, cells, chartViewport } = gridWindow;
 
   const controls = element('header', 'spreadsheet-controls');
-  const title = element(
-    'h2',
-    'spreadsheet-title',
-    I18n['com.affine.spreadsheet.name']()
-  );
   const actions = element('div', 'spreadsheet-actions');
-  const openDefault = element('button', 'spreadsheet-action');
-  openDefault.type = 'button';
-  openDefault.disabled = readonly;
-  openDefault.title = I18n['com.affine.spreadsheet.default-hint']();
-  openDefault.onclick = () => {
-    if (map.get(defaultViewKey) === 'sheet') map.delete(defaultViewKey);
-    else map.set(defaultViewKey, 'sheet');
-  };
-  controls.append(title, actions);
-  actions.append(openDefault);
+  controls.append(actions);
   const destinations: Parameters<typeof mountChartDialog>[1] = [
     {
       label: I18n['com.affine.spreadsheet.name'](),
@@ -140,6 +154,8 @@ export function mountSpreadsheet(
     );
     library.type = 'button';
     library.onclick = () => chartDialog.show();
+    actionIcon(insert, 'M4 20V4M4 20h16M8 16v-5m5 5V5m5 11V8');
+    actionIcon(library, 'M4 4v16M8 4v16M12 5v15M16 5l4 14');
     actions.append(insert, library);
   }
 
@@ -151,7 +167,7 @@ export function mountSpreadsheet(
     'aria-label',
     I18n['com.affine.spreadsheet.go-to']()
   );
-  selectedAddress.maxLength = 10;
+  selectedAddress.maxLength = 24;
   selectedAddress.autocomplete = 'off';
   selectedAddress.spellcheck = false;
   selectedAddress.enterKeyHint = 'go';
@@ -170,26 +186,6 @@ export function mountSpreadsheet(
 
   const status = element('span', 'spreadsheet-cell-status');
   status.setAttribute('role', 'status');
-  if (!readonly && !options.compact) {
-    const paste = element(
-      'button',
-      'spreadsheet-action',
-      I18n['com.affine.spreadsheet.csv.paste']()
-    );
-    paste.type = 'button';
-    paste.onclick = () => {
-      finish(true);
-      openCsvPaste(surface, map, count => {
-        status.textContent =
-          count === 1
-            ? I18n['com.affine.spreadsheet.csv.imported-one']()
-            : I18n['com.affine.spreadsheet.csv.imported-many']({
-                total: String(count),
-              });
-      });
-    };
-    actions.append(paste);
-  }
   const checkboxAction = element(
     'button',
     'spreadsheet-action',
@@ -198,27 +194,55 @@ export function mountSpreadsheet(
   checkboxAction.type = 'button';
   checkboxAction.setAttribute('aria-pressed', 'false');
 
+  const mergeAction = element('button', 'spreadsheet-action');
+  mergeAction.type = 'button';
+  mergeAction.hidden = true;
+  const clearFilters = element(
+    'button',
+    'spreadsheet-action',
+    I18n['com.affine.spreadsheet.clear-filters']()
+  );
+  clearFilters.type = 'button';
+  let rules = sheetRules(map),
+    merged = merges(map);
+  clearFilters.onclick = () => {
+    map.doc?.transact(() => {
+      for (const r of rules) if (r.kind === 'filter') map.delete(r.id);
+    });
+  };
   const footer = element(
     'footer',
     'spreadsheet-footer',
     I18n['com.affine.spreadsheet.dimensions']()
   );
   let selection = { row: 0, column: 0 };
+  let extent: Position | undefined;
+  let filtered = new Set<number>();
   let formulaEdited = false;
+  let formulaOriginal = '',
+    cellOriginal = '';
   let editing: HTMLInputElement | null = null;
   let editingAddress: string | null = null;
   let disposeCompletion: (() => void) | undefined;
   let calculate = calculateSheet(map, 'display');
   const currentAddress = () => address(selection.row, selection.column);
   const currentCell = () => cells.get(currentAddress());
-  const raw = (key: string) => map.get(key) ?? '';
+  const raw = (key: string) => linkedCell(map, key) ?? map.get(key) ?? '';
 
   const formatting = readonly
     ? null
     : mountFormatToolbar(map, currentAddress, currentCell, viewport);
   checkboxAction.onclick = () => {
     finish(true);
-    const changed = toggleSheetCheckbox(map, currentAddress());
+    const id = currentAddress();
+    if (
+      linkedCell(map, id) !== undefined ||
+      (!map.has('checkbox:' + id) && !canWrite(rules, id, raw(id) || 'FAUX'))
+    ) {
+      status.textContent = I18n['com.affine.spreadsheet.invalid-value']();
+      return;
+    }
+    const changed = toggleSheetCheckbox(map, id);
     status.textContent = changed
       ? ''
       : I18n['com.affine.spreadsheet.checkbox.invalid']();
@@ -232,12 +256,19 @@ export function mountSpreadsheet(
         I18n['com.affine.spreadsheet.checkbox.name']()
       );
       checkboxAction.textContent = '☑';
-      formula.append(checkboxAction);
+      formula.append(checkboxAction, mergeAction, clearFilters);
     }
     formula.append(...options.compact.actions);
   } else {
-    if (!readonly) actions.append(checkboxAction);
-    surface.append(controls);
+    if (!readonly) {
+      actionIcon(
+        checkboxAction,
+        'M6 3.5h12a2.5 2.5 0 0 1 2.5 2.5v12a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 18V6A2.5 2.5 0 0 1 6 3.5ZM8 12l3 3 5-6'
+      );
+      actionIcon(clearFilters, 'M3 5h18l-7 8v6l-4 2v-8zM3 2l18 20');
+      actions.append(checkboxAction, mergeAction, clearFilters);
+    }
+    if (!readonly) surface.append(controls);
   }
   if (!readonly) surface.append(status);
   const stage = element('div', 'spreadsheet-sheet-stage');
@@ -253,6 +284,9 @@ export function mountSpreadsheet(
     : mountCanvasCharts(stage, chartViewport, map, readonly, options, 'sheet');
 
   function refreshCheckboxAction() {
+    const linked = linkedCell(map, currentAddress()) !== undefined;
+    checkboxAction.disabled = readonly || linked;
+    formulaInput.readOnly = readonly || linked;
     const checkbox = sheetCheckboxState(map, currentAddress()) !== undefined;
     checkboxAction.setAttribute('aria-pressed', String(checkbox));
     checkboxAction.title = checkbox
@@ -314,23 +348,89 @@ export function mountSpreadsheet(
     refreshCheckboxAction();
     if (!formulaEdited && formulaInput.value !== raw(currentAddress()))
       formulaInput.value = raw(currentAddress());
-    const isDefault = map.get(defaultViewKey) === 'sheet';
-    openDefault.textContent = isDefault
-      ? I18n['com.affine.spreadsheet.default-active']()
-      : I18n['com.affine.spreadsheet.default']();
-    openDefault.setAttribute('aria-pressed', String(isDefault));
   }
 
   function refreshFormats() {
-    for (const [id, cell] of cells) applyCellStyle(cell, map, id);
+    for (const [id, cell] of cells) {
+      applyCellStyle(cell, map, id);
+      const pos = coordinates(id);
+      if (!pos) continue;
+      for (const rule of rules) {
+        if (
+          rule.kind !== 'format' ||
+          !contains(rule, pos) ||
+          !matches(rule, calculate(id))
+        )
+          continue;
+        if (rule.color && /^#[a-f0-9]{6}$/i.test(rule.color))
+          cell.style.color = rule.color;
+        if (rule.background && /^#[a-f0-9]{6}$/i.test(rule.background))
+          cell.style.backgroundColor = rule.background;
+      }
+    }
     formatting?.refresh();
   }
 
-  function write(key: string, value: string) {
-    if (!readonly) setSheetCell(map, key, value);
+  function write(key: string, value: string, expected?: string) {
+    if (readonly) return false;
+    const message =
+      linkedCell(map, key) !== undefined
+        ? I18n['com.affine.spreadsheet.linked-cell']()
+        : expected !== undefined && expected !== raw(key)
+          ? I18n['com.affine.spreadsheet.cell-changed']()
+          : !canWrite(rules, key, value)
+            ? I18n['com.affine.spreadsheet.invalid-value']()
+            : '';
+    status.textContent = message;
+    if (message) {
+      formulaInput.value = raw(key);
+      return false;
+    }
+    setSheetCell(map, key, value);
+    return true;
   }
 
+  const selectedMerge = () => merged.find(r => contains(r, selection));
+  function paintRange() {
+    const area = extent ? normalized(selection, extent) : undefined;
+    for (const [id, cell] of cells) {
+      const p = coordinates(id);
+      cell.toggleAttribute('data-range', !!area && !!p && contains(area, p));
+    }
+    const active = selectedMerge();
+    mergeAction.hidden =
+      !active && (!area || cellAt(area.a) === cellAt(area.b));
+    const mergeLabel = active
+      ? I18n['com.affine.spreadsheet.unmerge']()
+      : I18n['com.affine.spreadsheet.merge']();
+    if (mergeAction.textContent !== mergeLabel) {
+      mergeAction.textContent = mergeLabel;
+      if (!options.compact)
+        actionIcon(
+          mergeAction,
+          active
+            ? 'M2 5h20v14H2zM12 5v14M9 12H5l2-2m-2 2 2 2m8-2h4l-2-2m2 2-2 2'
+            : 'M2 5h20v14H2zM5 12h5l-2-2m2 2-2 2m11-2h-5l2-2m-2 2 2 2'
+        );
+    }
+    clearFilters.hidden = !rules.some(r => r.kind === 'filter');
+    if (document.activeElement !== selectedAddress)
+      selectedAddress.value = area ? rangeOf(area) : currentAddress();
+  }
+  mergeAction.onclick = () => {
+    const active = selectedMerge();
+    const area = active ?? normalized(selection, extent ?? selection);
+    if (toggleMerge(map, area, !!active)) select(area.a);
+    else status.textContent = I18n['com.affine.spreadsheet.merge-conflict']();
+  };
+  function extend(to: Position) {
+    extent = to;
+    formatting?.hide();
+    paintRange();
+    saveViewport();
+  }
   function paintSelection() {
+    paintRange();
     const cell = currentCell();
     viewport.tabIndex = cell ? -1 : 0;
     if (cell) {
@@ -366,6 +466,8 @@ export function mountSpreadsheet(
       previous.tabIndex = -1;
       previous.removeAttribute('aria-selected');
     }
+    extent = undefined;
+    position = merged.find(r => contains(r, position))?.a ?? position;
     selection = position;
     status.textContent = '';
     refreshCheckboxAction();
@@ -379,14 +481,29 @@ export function mountSpreadsheet(
     if (focus) (currentCell() ?? viewport).focus({ preventScroll: true });
   }
 
-  function move(columns: number, rows: number) {
-    select({
-      row: Math.min(sheetRows - 1, Math.max(0, selection.row + rows)),
-      column: Math.min(
-        sheetColumns - 1,
-        Math.max(0, selection.column + columns)
-      ),
-    });
+  function move(columns: number, rows: number, expand = false) {
+    const mergedCell = selectedMerge();
+    const from = expand
+      ? (extent ?? selection)
+      : mergedCell && (columns > 0 || rows > 0)
+        ? mergedCell.b
+        : selection;
+    let row = Math.min(
+      sheetRows - 1,
+      Math.max(0, (rows ? from : expand ? from : selection).row + rows)
+    );
+    if (rows)
+      while (filtered.has(row) && row + rows >= 0 && row + rows < sheetRows)
+        row += rows;
+    const column = Math.min(
+      sheetColumns - 1,
+      Math.max(0, (columns ? from : expand ? from : selection).column + columns)
+    );
+    if (expand) {
+      gridWindow.reveal(row, column);
+      renderWindow();
+      extend({ row, column });
+    } else select({ row, column });
   }
 
   function finish(save: boolean) {
@@ -399,19 +516,25 @@ export function mountSpreadsheet(
     disposeCompletion?.();
     disposeCompletion = undefined;
     input.remove();
-    if (save) write(key, value);
+    const saved = !save || write(key, value, cellOriginal);
     refresh();
+    return saved;
   }
 
   function start(initial?: string) {
     if (readonly || editing) return;
+    if (linkedCell(map, currentAddress()) !== undefined) {
+      status.textContent = I18n['com.affine.spreadsheet.linked-cell']();
+      return;
+    }
     formatting?.hide();
     if (!currentCell()) select(selection, { focus: false });
     const cell = currentCell();
     if (!cell) return;
     editingAddress = currentAddress();
     const input = element('input', 'spreadsheet-cell-entry');
-    input.value = initial ?? raw(editingAddress);
+    cellOriginal = raw(editingAddress);
+    input.value = initial ?? cellOriginal;
     input.setAttribute(
       'aria-label',
       I18n['com.affine.spreadsheet.edit-cell']({ address: editingAddress })
@@ -434,7 +557,7 @@ export function mountSpreadsheet(
       } else if (event.key === 'Enter' || event.key === 'Tab') {
         event.preventDefault();
         const step = event.shiftKey ? -1 : 1;
-        finish(true);
+        if (finish(true) === false) return;
         move(event.key === 'Tab' ? step : 0, event.key === 'Enter' ? step : 0);
       }
     };
@@ -447,7 +570,13 @@ export function mountSpreadsheet(
   formula.onsubmit = event => {
     event.preventDefault();
     if (document.activeElement === selectedAddress) {
-      const position = coordinates(selectedAddress.value.trim().toUpperCase());
+      const area = region(selectedAddress.value.trim());
+      if (area && cellAt(area.a) !== cellAt(area.b)) {
+        select(area.a, { align: true });
+        extend(area.b);
+        return;
+      }
+      const position = area?.a;
       if (!position) {
         selectedAddress.setCustomValidity(
           I18n['com.affine.spreadsheet.invalid-address']()
@@ -458,9 +587,11 @@ export function mountSpreadsheet(
       select(position, { align: true });
       return;
     }
-    if (formulaEdited) write(currentAddress(), formulaInput.value);
+    const saved =
+      !formulaEdited ||
+      write(currentAddress(), formulaInput.value, formulaOriginal);
     formulaEdited = false;
-    move(0, 1);
+    if (saved) move(0, 1);
   };
   selectedAddress.onkeydown = event => {
     event.stopPropagation();
@@ -493,13 +624,16 @@ export function mountSpreadsheet(
     }
   };
   formulaInput.oninput = () => {
+    if (!formulaEdited) formulaOriginal = raw(currentAddress());
     formulaEdited = true;
   };
   formulaInput.onblur = () => {
-    if (formulaEdited) write(currentAddress(), formulaInput.value);
+    if (formulaEdited)
+      write(currentAddress(), formulaInput.value, formulaOriginal);
     formulaEdited = false;
   };
   formulaInput.onfocus = () => {
+    formulaOriginal = raw(currentAddress());
     formatting?.hide();
     formulaInput.value = raw(currentAddress());
   };
@@ -510,7 +644,52 @@ export function mountSpreadsheet(
     return coordinates((node as HTMLElement | null)?.dataset.address ?? '');
   }
 
+  let drag: Position | undefined,
+    dragged = false;
+  grid.onpointerdown = event => {
+    dragged = false;
+    if (
+      event.button !== 0 ||
+      event.pointerType === 'touch' ||
+      event.target instanceof HTMLInputElement
+    )
+      return;
+    const p = cellFrom(event.target);
+    if (!p) return;
+    if (event.shiftKey) {
+      event.preventDefault();
+      extend(p);
+      dragged = true;
+      return;
+    }
+    drag = p;
+  };
+  grid.onpointerover = event => {
+    if (!drag || !(event.buttons & 1)) return;
+    const p = cellFrom(event.target);
+    if (!p || (!dragged && cellAt(p) === cellAt(drag))) return;
+    if (!dragged) {
+      finish(true);
+      select(drag, { reveal: false });
+      dragged = true;
+    }
+    extend(p);
+  };
+  const endDrag = () => {
+    drag = undefined;
+  };
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
   grid.onclick = event => {
+    if (dragged) {
+      dragged = false;
+      return;
+    }
+    if (event.shiftKey) {
+      const p = cellFrom(event.target);
+      if (p) extend(p);
+      return;
+    }
     if (event.target === editing) return;
     const pos = cellFrom(event.target);
     if (pos) {
@@ -536,6 +715,24 @@ export function mountSpreadsheet(
     if (cellFrom(event.target)) start();
   };
   viewport.onkeydown = event => {
+    if (
+      !readonly &&
+      !options.compact &&
+      (event.metaKey || event.ctrlKey) &&
+      event.shiftKey &&
+      event.key.toLowerCase() === 'v' &&
+      event.target !== editing
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      finish(true);
+      openCsvPaste(surface, map, count => {
+        status.textContent = I18n['com.affine.spreadsheet.csv.imported-many']({
+          total: String(count),
+        });
+      });
+      return;
+    }
     if (
       event.target === editing ||
       event.isComposing ||
@@ -565,7 +762,7 @@ export function mountSpreadsheet(
       !gridWindow.canTab(selection.column, direction[0])
     )
       return;
-    if (direction) move(...direction);
+    if (direction) move(...direction, event.shiftKey && event.key !== 'Tab');
     else if (event.key === ' ' || event.key === 'Enter') {
       const checked = sheetCheckboxState(map, currentAddress());
       if (checked !== undefined)
@@ -593,33 +790,58 @@ export function mountSpreadsheet(
     const startAt = coordinates(currentAddress());
     if (!startAt) return;
     const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
-    const paste = () =>
-      rows.slice(0, sheetRows - startAt.row).forEach((line, i) => {
-        line
-          .split('\t')
-          .slice(0, sheetColumns - startAt.column)
-          .forEach((value, j) => {
-            write(address(startAt.row + i, startAt.column + j), value);
-          });
-      });
+    const writes = new Map<string, string>();
+    rows.slice(0, sheetRows - startAt.row).forEach((line, i) => {
+      line
+        .split('\t')
+        .slice(0, sheetColumns - startAt.column)
+        .forEach((value, j) => {
+          writes.set(address(startAt.row + i, startAt.column + j), value);
+        });
+    });
     event.preventDefault();
+    for (const [key, value] of writes) {
+      if (linkedCell(map, key) !== undefined || !canWrite(rules, key, value)) {
+        status.textContent =
+          I18n['com.affine.spreadsheet.invalid-value']() + ' ' + key;
+        return;
+      }
+    }
+    const paste = () => {
+      for (const [key, value] of writes) setSheetCell(map, key, value);
+    };
     if (map.doc) map.doc.transact(paste);
     else paste();
   };
 
+  function updateLayout() {
+    rules = sheetRules(map);
+    merged = merges(map);
+    filtered = hiddenRows(rules, calculate);
+    gridWindow.invalidate(filtered);
+    renderWindow();
+  }
   const onSheetChange = (event: { keysChanged: Set<string> }) => {
     const keys = [...event.keysChanged];
     const changedCells = keys.some(key => coordinates(key));
     if (changedCells) calculate = calculateSheet(map, 'display');
+    if (changedCells || keys.some(isSheetCheckboxKey)) refresh();
     if (
-      changedCells ||
-      keys.some(isSheetCheckboxKey) ||
-      keys.includes(defaultViewKey)
+      keys.some(k => /^(merge|size|rule):/.test(k)) ||
+      (changedCells && rules.some(r => r.kind === 'filter'))
     )
-      refresh();
-    if (keys.some(isCellStyleKey)) refreshFormats();
+      updateLayout();
+    if (keys.some(isCellStyleKey) || (changedCells && rules.length))
+      refreshFormats();
   };
+  const offProjection = onProjection(map, () => {
+    calculate = calculateSheet(map, 'display');
+    if (rules.some(rule => rule.kind === 'filter')) updateLayout();
+    refresh();
+    refreshFormats();
+  });
   map.observe(onSheetChange);
+  updateLayout();
   const startAt = options.initialCell
     ? coordinates(options.initialCell)
     : undefined;
@@ -639,7 +861,11 @@ export function mountSpreadsheet(
   return () => {
     viewport.removeEventListener('scroll', saveViewport);
     if (editing) finish(true);
-    if (formulaEdited) write(currentAddress(), formulaInput.value);
+    if (formulaEdited)
+      write(currentAddress(), formulaInput.value, formulaOriginal);
+    window.removeEventListener('pointerup', endDrag);
+    window.removeEventListener('pointercancel', endDrag);
+    offProjection();
     map.unobserve(onSheetChange);
     disposeCharts?.();
     gridWindow.dispose();

@@ -1,7 +1,21 @@
 import { I18n } from '@affine/i18n';
 
 import type { CanvasViewport } from './canvas-layout';
-import { address, columnName, sheetColumns, sheetRows } from './model';
+import {
+  address,
+  columnName,
+  sheetColumns,
+  type SheetMap,
+  sheetRows,
+} from './model';
+import {
+  cellAt,
+  contains,
+  gridSize,
+  merges,
+  type Region,
+  sizeKey,
+} from './sheet-layout';
 
 const columnWidth = 112;
 const rowHeader = 67;
@@ -21,7 +35,87 @@ function axis(total: number, count: number, length: number, visible: number) {
   };
 }
 
-export function createGridWindow(onWindowChange: () => void) {
+export function createGridWindow(
+  onWindowChange: () => void,
+  map: SheetMap,
+  readonly: boolean
+) {
+  let hidden = new Set<number>(),
+    regions: Region[] = merges(map);
+  const widthAt = (column: number) =>
+    gridSize(map, 'column', column, columnWidth);
+  const heightAt = (row: number) => gridSize(map, 'row', row, rowHeight());
+  function resizeHandle(
+    heading: HTMLTableCellElement,
+    axis: 'row' | 'column',
+    index: number
+  ) {
+    if (readonly) return;
+    const horizontal = axis === 'column';
+    const min = horizontal ? 48 : 24,
+      max = horizontal ? 1200 : 480;
+    const handle = document.createElement('span');
+    handle.className = 'spreadsheet-resize-' + axis;
+    handle.setAttribute('role', 'separator');
+    handle.setAttribute(
+      'aria-orientation',
+      horizontal ? 'vertical' : 'horizontal'
+    );
+    const label = horizontal
+      ? I18n['com.affine.spreadsheet.resize-column']()
+      : I18n['com.affine.spreadsheet.resize-row']();
+    handle.title = label;
+    handle.setAttribute('aria-label', label + ' ' + heading.textContent);
+    handle.tabIndex = -1;
+    const key = sizeKey(axis, index);
+    handle.ondblclick = e => {
+      e.preventDefault();
+      e.stopPropagation();
+      map.delete(key);
+    };
+    handle.onpointerdown = e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const start = horizontal ? e.clientX : e.clientY;
+      const initial = horizontal ? widthAt(index) : heightAt(index);
+      const rect = heading.getBoundingClientRect();
+      const scale = (horizontal ? rect.width : rect.height) / initial || 1;
+      handle.setPointerCapture(e.pointerId);
+      let size = initial;
+      handle.onpointermove = event => {
+        size = Math.round(
+          Math.min(
+            max,
+            Math.max(
+              min,
+              initial +
+                ((horizontal ? event.clientX : event.clientY) - start) / scale
+            )
+          )
+        );
+        handle.style.transform =
+          (horizontal ? 'translateX(' : 'translateY(') +
+          (size - initial) +
+          'px)';
+        handle.dataset.size = size + ' px';
+      };
+      const end = () => {
+        handle.style.transform = '';
+        delete handle.dataset.size;
+        handle.onpointermove =
+          handle.onpointerup =
+          handle.onpointercancel =
+            null;
+      };
+      handle.onpointerup = () => {
+        end();
+        if (size !== initial) map.set(key, String(size));
+      };
+      handle.onpointercancel = end;
+    };
+    heading.append(handle);
+  }
   const viewport = document.createElement('div');
   viewport.className = 'spreadsheet-viewport';
   viewport.tabIndex = 0;
@@ -90,14 +184,20 @@ export function createGridWindow(onWindowChange: () => void) {
     );
     // A clipped cell must scroll fully into view on keyboard navigation.
     // render() keeps one extra row and column for the partial edges.
-    const visibleRows = Math.max(
-      1,
-      Math.floor((height - heightPerRow) / heightPerRow)
-    );
-    const visibleColumns = Math.max(
-      1,
-      Math.floor((width - rowHeader) / columnWidth)
-    );
+    let visibleRows = 0,
+      visibleColumns = 0;
+    let remaining = height - heightPerRow;
+    for (let i = firstRow; i < sheetRows && remaining > 0; i++) {
+      if (!hidden.has(i)) remaining -= heightAt(i);
+      if (remaining >= 0) visibleRows++;
+    }
+    remaining = width - rowHeader;
+    for (let i = firstColumn; i < sheetColumns && remaining > 0; i++) {
+      remaining -= widthAt(i);
+      if (remaining >= 0) visibleColumns++;
+    }
+    visibleRows = Math.max(1, visibleRows);
+    visibleColumns = Math.max(1, visibleColumns);
     return {
       visibleRows,
       visibleColumns,
@@ -107,12 +207,18 @@ export function createGridWindow(onWindowChange: () => void) {
   }
 
   function render(beforeReplace: () => void) {
-    const { visibleRows, visibleColumns, vertical, horizontal } = dimensions();
+    const { vertical, horizontal } = dimensions();
     firstRow = vertical.start(viewport.scrollTop);
     firstColumn = horizontal.start(viewport.scrollLeft);
     for (const listener of layoutListeners) listener();
-    const lastRow = Math.min(sheetRows, firstRow + visibleRows + 1);
-    const lastColumn = Math.min(sheetColumns, firstColumn + visibleColumns + 1);
+    // Recalculate visible edges at the new scroll position. A filtered row
+    // consumes no pixels and a partially visible merged cell keeps its anchor.
+    const windowSize = dimensions();
+    const lastRow = Math.min(sheetRows, firstRow + windowSize.visibleRows + 1);
+    const lastColumn = Math.min(
+      sheetColumns,
+      firstColumn + windowSize.visibleColumns + 1
+    );
     const next = `${firstRow}:${firstColumn}:${lastRow}:${lastColumn}`;
     if (signature === next) return false;
     beforeReplace();
@@ -130,19 +236,56 @@ export function createGridWindow(onWindowChange: () => void) {
       entry.scope = 'col';
       entry.setAttribute('aria-colindex', String(column + 2));
       entry.textContent = columnName(column);
+      const w = widthAt(column) + 'px';
+      entry.style.width = entry.style.minWidth = entry.style.maxWidth = w;
+      resizeHandle(entry, 'column', column);
       top.append(entry);
     }
-    for (let row = firstRow; row < lastRow; row++) {
+    const rows: number[] = [];
+    for (let i = firstRow; i < lastRow; i++) if (!hidden.has(i)) rows.push(i);
+    const visible = regions.filter(
+      r =>
+        r.a.row < lastRow &&
+        r.b.row >= firstRow &&
+        r.a.column < lastColumn &&
+        r.b.column >= firstColumn
+    );
+    for (const row of rows) {
       const line = body.insertRow();
       line.setAttribute('aria-rowindex', String(row + 2));
       const heading = document.createElement('th');
       heading.className = 'spreadsheet-row-heading';
       heading.scope = 'row';
       heading.textContent = String(row + 1);
+      resizeHandle(heading, 'row', row);
+      const h = heightAt(row) + 'px';
+      heading.style.height = h;
       line.append(heading);
       for (let column = firstColumn; column < lastColumn; column++) {
+        const region = visible.find(r => contains(r, { row, column }));
+        const startColumn = region
+          ? Math.max(firstColumn, region.a.column)
+          : column;
+        if (
+          region &&
+          (column !== startColumn || row !== rows.find(i => i >= region.a.row))
+        )
+          continue;
         const cell = line.insertCell();
-        const id = address(row, column);
+        const id = region ? cellAt(region.a) : address(row, column);
+        if (region) {
+          cell.colSpan = Math.min(region.b.column + 1, lastColumn) - column;
+          cell.rowSpan = rows.filter(i => i >= row && i <= region.b.row).length;
+          cell.dataset.merged = 'true';
+        }
+        let width = 0;
+        for (let i = column; i < column + cell.colSpan; i++)
+          width += widthAt(i);
+        cell.style.width =
+          cell.style.minWidth =
+          cell.style.maxWidth =
+            width + 'px';
+        cell.style.height = h;
         cell.dataset.address = id;
         cell.setAttribute('aria-label', id);
         cell.setAttribute('aria-colindex', String(column + 2));
@@ -186,6 +329,11 @@ export function createGridWindow(onWindowChange: () => void) {
     chartViewport,
     render,
     reveal,
+    invalidate(hiddenRows: Set<number>) {
+      hidden = hiddenRows;
+      regions = merges(map);
+      signature = '';
+    },
     canTab(column: number, step: number) {
       const end = Math.min(
         sheetColumns,

@@ -1,0 +1,60 @@
+import type { SheetMap } from './model';
+export type LinkSpec = {
+  sourceDocId: string;
+  range: string;
+  sourceRange?: string;
+  databaseId?: string;
+  columns?: string[];
+  header?: boolean;
+};
+type Values = {
+  cells: Map<string, string>;
+  sources: Map<string, (cell: string) => string>;
+  issues: string[];
+};
+// Values are never written into the destination Y.Doc. They are scoped to
+// this client's live, authorized document handles and discarded on release.
+const state = new WeakMap<SheetMap, Values>();
+const listeners = new WeakMap<SheetMap, Set<() => void>>();
+export function projections(map: SheetMap) {
+  return state.get(map);
+}
+export function publish(map: SheetMap, next: Values | undefined) {
+  if (next) state.set(map, next);
+  else state.delete(map);
+  for (const listener of listeners.get(map) ?? []) listener();
+}
+export function onProjection(map: SheetMap, fn: () => void) {
+  let set = listeners.get(map);
+  if (!set) listeners.set(map, (set = new Set()));
+  set.add(fn);
+  return () => {
+    set.delete(fn);
+  };
+}
+export function links(map: SheetMap) {
+  const result: LinkSpec[] = [];
+  for (const [k, v] of map) {
+    if (!k.startsWith('link:')) continue;
+    try {
+      const spec = JSON.parse(v);
+      if (
+        typeof spec?.range === 'string' &&
+        typeof spec.sourceDocId === 'string' &&
+        (!spec.columns ||
+          (Array.isArray(spec.columns) &&
+            spec.columns.every((s: unknown) => typeof s === 'string'))) &&
+        (!spec.sourceRange || typeof spec.sourceRange === 'string') &&
+        (!spec.databaseId || typeof spec.databaseId === 'string') &&
+        spec.range === k.slice(5)
+      )
+        result.push(spec);
+    } catch {
+      /* leave corrupted entries untouched */
+    }
+  }
+  return result;
+}
+export function linkedCell(map: SheetMap, cell: string) {
+  return state.get(map)?.cells.get(cell);
+}

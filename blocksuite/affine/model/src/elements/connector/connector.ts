@@ -99,6 +99,8 @@ export type ConnectorElementProps = BaseElementProps & {
   source: Connection;
   target: Connection;
 
+  waypoints?: [number, number][];
+  arrowSize?: number;
   frontEndpointStyle?: PointStyle;
   rearEndpointStyle?: PointStyle;
 } & ConnectorLabelProps;
@@ -421,6 +423,13 @@ export class ConnectorElementModel extends GfxPrimitiveElementModel<ConnectorEle
 
   @local()
   accessor absolutePath: PointLocation[] = [];
+
+  // Explicit bends use canvas coordinates. An empty route uses automatic routing.
+  @field()
+  accessor waypoints: [number, number][] | undefined = undefined;
+
+  @field()
+  accessor arrowSize: number | undefined = undefined;
 
   @field('None' as PointStyle)
   accessor frontEndpointStyle!: PointStyle;

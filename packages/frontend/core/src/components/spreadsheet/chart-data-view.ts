@@ -9,6 +9,7 @@ import {
   validChartRanges,
 } from './chart-model';
 import type { ChartDataView } from './chart-view';
+import { linkedCell, projections } from './live-values';
 import {
   address,
   coordinates,
@@ -16,6 +17,7 @@ import {
   type SheetMap,
   sheetRows,
 } from './model';
+import { writePolicy } from './sheet-layout';
 
 function extend(source: string) {
   const range = chartRange(source);
@@ -76,7 +78,14 @@ export function sheetChartData(
         ),
       })),
     };
-  const { labels, values, series, type, rangeSeries } = chart.options;
+  const { labels, values, series, type, rangeSeries, sourceDocId } =
+    chart.options;
+  // A range on a different document must never fall back to similarly named
+  // local cells when the source is missing or the reader lacks permission.
+  const source = sourceDocId
+    ? projections(map)?.sources.get(sourceDocId)
+    : undefined;
+  const readOnly = readonly || !!sourceDocId;
   const fields: [string, string[]][] = [
     [
       type === 'scatter' ? 'X' : I18n['com.affine.spreadsheet.chart.label'](),
@@ -117,6 +126,9 @@ export function sheetChartData(
     cells: active.map(([, range]) => {
       const address = range[index];
       if (!address) return { value: '' };
+      if (sourceDocId) return { value: source?.(address) ?? '#REF!' };
+      const projected = linkedCell(map, address);
+      if (projected !== undefined) return { value: projected };
       const checked = sheetCheckboxState(map, address);
       return {
         type: checked === undefined ? undefined : ('checkbox' as const),
@@ -128,6 +140,7 @@ export function sheetChartData(
           ? undefined
           : (value: string) => {
               if (!canWrite() || (key && !map.has(key))) return false;
+              if (!writePolicy(map)(address, value)) return false;
               setSheetCell(map, address, value);
               return true;
             },
@@ -135,7 +148,7 @@ export function sheetChartData(
     }),
   }));
   const previous = key && map.get(key);
-  const next = !readonly && previous && appendChartRow(chart.options);
+  const next = !readOnly && previous && appendChartRow(chart.options);
   return {
     columns: active.map(([name]) => name),
     rows,

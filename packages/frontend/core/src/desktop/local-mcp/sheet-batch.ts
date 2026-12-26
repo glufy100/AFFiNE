@@ -1,0 +1,238 @@
+import { chartSource } from '@affine/core/blocksuite/chart/table-source';
+import { links } from '@affine/core/components/spreadsheet/live-values';
+import {
+  coordinates,
+  type SheetMap,
+} from '@affine/core/components/spreadsheet/model';
+import {
+  contains,
+  overlaps,
+  rangeOf,
+  region,
+  sheetRules,
+  sizeKey,
+  toggleMerge,
+} from '@affine/core/components/spreadsheet/sheet-layout';
+import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
+import type { Store } from '@blocksuite/affine/store';
+import { nanoid } from 'nanoid';
+import { Doc } from 'yjs';
+
+import {
+  type Access,
+  type Args,
+  assertVisible,
+  McpError,
+  withPage,
+} from './access';
+import { revisionOf } from './revision';
+import { sheetTool } from './sheets';
+
+type Batch = Args<'batch_spreadsheet'>;
+type Operation = Batch['operations'][number];
+type Link = Extract<Operation, { kind: 'link' }>;
+function area(range: string) {
+  const box = region(range);
+  if (!box) throw new McpError('Invalid range ' + range);
+  const width = box.b.column - box.a.column + 1,
+    height = box.b.row - box.a.row + 1;
+  if (width * height > 50000)
+    throw new McpError('Limit each range to 50000 cells.');
+  return { ...box, width, height };
+}
+async function checkLink(access: Access, docId: string, op: Link) {
+  const target = area(op.range);
+  if (!!op.sourceRange === !!op.databaseId)
+    throw new McpError('Choose a sourceRange or a databaseId.');
+  return withPage({ ...access, capture: undefined }, op.sourceDocId, source => {
+    if (op.sourceRange) {
+      const from = area(op.sourceRange);
+      if (
+        op.sourceDocId === docId ||
+        from.width !== target.width ||
+        from.height !== target.height ||
+        op.columns ||
+        op.header !== undefined
+      )
+        throw new McpError('Select a matching rectangle on another page.');
+      if (
+        links(spreadsheetMap(source.spaceDoc)).some(l =>
+          overlaps(from, area(l.range))
+        )
+      )
+        throw new McpError('Link directly to the original range.');
+    } else if (op.databaseId) {
+      const db = chartSource(source, op.databaseId, true);
+      if (!db) throw new McpError('Database unavailable.');
+      const columns = op.columns ?? db.columns.map(c => c.id);
+      if (
+        columns.length !== target.width ||
+        columns.some(id => !db.columns.some(c => c.id === id))
+      )
+        throw new McpError(
+          'Match the destination width to valid database column IDs.'
+        );
+      return { ...op, columns };
+    }
+    return op;
+  });
+}
+
+export async function batchSpreadsheet(access: Access, args: Batch) {
+  const checked: Operation[] = [];
+  for (const op of args.operations)
+    checked.push(
+      op.kind === 'link' ? await checkLink(access, args.docId, op) : op
+    );
+  return withPage(
+    access,
+    args.docId,
+    store => {
+      for (const op of checked)
+        if (op.kind === 'link') assertVisible(access, op.sourceDocId);
+      return applyBatch(store, { ...args, operations: checked });
+    },
+    true
+  );
+}
+
+function addLink(map: SheetMap, op: Link) {
+  const box = area(op.range);
+  const existing = links(map);
+  const used = existing.map(link => area(link.range));
+  if (
+    existing.length >= 32 ||
+    used.reduce((n, r) => n + r.width * r.height, box.width * box.height) >
+      50000
+  )
+    throw new McpError('Too many linked cells or ranges.');
+  if (used.some(r => overlaps(box, r)))
+    throw new McpError('Unlink the existing range first.');
+  for (const key of map.keys()) {
+    const pos = coordinates(key);
+    if (pos && contains(box, pos))
+      throw new McpError('Choose an empty destination.');
+  }
+  const range = rangeOf(box);
+  map.set('link:' + range, JSON.stringify({ ...op, range }));
+}
+
+function addRule(
+  map: SheetMap,
+  rule: Extract<Operation, { kind: 'rule' }>['rule']
+) {
+  const box = area(rule.range);
+  if (sheetRules(map).length >= 100)
+    throw new McpError('Limit the sheet to 100 rules.');
+  if (rule.kind === 'filter' && box.width !== 1)
+    throw new McpError('Filter a single column.');
+  if (rule.kind === 'format' && !rule.background && !rule.color)
+    throw new McpError('Choose a format color.');
+  if (rule.operator === 'oneOf' && !rule.choices?.length)
+    throw new McpError('Missing choices.');
+  if (
+    !['number', 'notEmpty', 'oneOf'].includes(rule.operator) &&
+    rule.value === undefined
+  )
+    throw new McpError('Missing rule value.');
+  if (
+    ['greater', 'less', 'between'].includes(rule.operator) &&
+    (!rule.value?.trim() || !Number.isFinite(Number(rule.value)))
+  )
+    throw new McpError('Use a numeric threshold.');
+  if (
+    rule.operator === 'between' &&
+    (rule.max === undefined || rule.max < Number(rule.value))
+  )
+    throw new McpError('Invalid interval.');
+  const key = 'rule:' + nanoid();
+  map.set(key, JSON.stringify({ ...rule, range: rangeOf(box) }));
+  return key;
+}
+
+// Yjs transactions batch observer events, but do not roll back thrown errors.
+// Run the same writes against an isolated copy before touching the document.
+export function applyBatch(store: Store, args: Batch) {
+  const revision = revisionOf(store.spaceDoc);
+  if (args.expectedRevision && args.expectedRevision !== revision)
+    throw new McpError('Document changed. Read the range again.');
+  const map = spreadsheetMap(store.spaceDoc);
+  const scratch = new Doc();
+  try {
+    const staged = spreadsheetMap(scratch);
+    scratch.transact(() => {
+      for (const [k, v] of map) staged.set(k, v);
+    });
+    const ruleIds: string[] = [];
+    let count = 0;
+    for (const op of args.operations) {
+      switch (op.kind) {
+        case 'cells':
+          count += op.cells.length;
+          if (count > 5000)
+            throw new McpError('Limit a batch to 5000 cell writes.');
+          sheetTool({ spaceDoc: scratch } as Store, {
+            name: 'write_cells',
+            args: { docId: args.docId, cells: op.cells },
+          });
+          break;
+        case 'resize': {
+          const p = coordinates(op.at.toUpperCase()),
+            row = op.axis === 'row';
+          if (
+            !p ||
+            (op.pixels &&
+              (op.pixels < (row ? 24 : 48) || op.pixels > (row ? 480 : 1200)))
+          )
+            throw new McpError(
+              'Invalid size. Use 24–480 for rows, 48–1200 for columns or 0 to reset.'
+            );
+          const key = sizeKey(op.axis, p[op.axis]);
+          if (op.pixels) staged.set(key, String(op.pixels));
+          else staged.delete(key);
+          break;
+        }
+        case 'merge':
+          if (!toggleMerge(staged, area(op.range), !!op.unmerge))
+            throw new McpError('Invalid or overlapping merge.');
+          break;
+        case 'rule':
+          ruleIds.push(addRule(staged, op.rule));
+          break;
+        case 'removeRule':
+          if (!op.ruleId.startsWith('rule:') || !staged.has(op.ruleId))
+            throw new McpError('Unknown rule.');
+          staged.delete(op.ruleId);
+          break;
+        case 'link':
+          addLink(staged, op);
+          break;
+        case 'unlink': {
+          const key = 'link:' + rangeOf(area(op.range));
+          if (!staged.has(key)) throw new McpError('Unknown linked range.');
+          staged.delete(key);
+          break;
+        }
+      }
+    }
+    const changed = Array.from(
+      new Set([...map.keys(), ...staged.keys()])
+    ).filter(k => map.get(k) !== staged.get(k));
+    if (!args.preview)
+      store.spaceDoc.transact(() => {
+        for (const key of changed) {
+          const value = staged.get(key);
+          if (value === undefined) map.delete(key);
+          else map.set(key, value);
+        }
+      });
+    return {
+      revision: revisionOf(store.spaceDoc),
+      changed: changed.length,
+      preview: !!args.preview,
+      ruleIds: args.preview ? [] : ruleIds,
+    };
+  } finally {
+    scratch.destroy();
+  }
+}

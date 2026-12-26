@@ -19,6 +19,7 @@ import { chartFileName, openChartExport } from './chart-interaction';
 import { chartFile, chartPrefix, chartsIn, chartSnapshot } from './chart-model';
 import { type ChartPlacementActions, mountChartDialog } from './chart-panel';
 import { sheetButton, sheetIconButton } from './controls';
+import { onProjection } from './live-values';
 import { calculateSheet, coordinates, type SheetMap } from './model';
 
 type ChartView = 'canvas' | 'sheet';
@@ -431,6 +432,7 @@ export function mountCanvasCharts(
       refresh();
   };
   map.observe(update);
+  const offProjection = onProjection(map, refresh);
   const subscription = viewport.viewportUpdated.subscribe(layout);
   refresh();
   return () => {
@@ -438,6 +440,7 @@ export function mountCanvasCharts(
     edit?.dispose();
     settings.close();
     settings.remove();
+    offProjection();
     map.unobserve(update);
     layer.remove();
   };

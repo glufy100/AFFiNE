@@ -66,6 +66,69 @@ const range = z
   .max(24)
   .regex(/^[A-Za-z]{1,3}[1-9]\d{0,6}(?::[A-Za-z]{1,3}[1-9]\d{0,6})?$/);
 const value = z.union([z.string().max(8000), z.number(), z.boolean()]);
+const sheetCells = z
+  .array(
+    z.strictObject({
+      cell,
+      value,
+      checkbox: z.boolean().optional(),
+      expected: text.optional(),
+      bold: z.boolean().optional(),
+      color: hex.optional(),
+      background: hex.optional(),
+    })
+  )
+  .min(1)
+  .max(5000);
+const expectedRevision = id.optional();
+const sheetOperation = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('cells'), cells: sheetCells }),
+  z.strictObject({
+    kind: z.literal('resize'),
+    axis: z.enum(['column', 'row']),
+    at: cell,
+    pixels: z.number().int().min(0).max(1200),
+  }),
+  z.strictObject({
+    kind: z.literal('merge'),
+    range,
+    unmerge: z.boolean().optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('rule'),
+    rule: z.strictObject({
+      kind: z.enum(['filter', 'format', 'validation']),
+      range,
+      operator: z.enum([
+        'equals',
+        'notEqual',
+        'contains',
+        'greater',
+        'less',
+        'between',
+        'oneOf',
+        'number',
+        'notEmpty',
+      ]),
+      value: z.string().max(512).optional(),
+      max: z.number().optional(),
+      choices: z.array(title).min(1).max(100).optional(),
+      color: hex.optional(),
+      background: hex.optional(),
+    }),
+  }),
+  z.strictObject({ kind: z.literal('removeRule'), ruleId: id }),
+  z.strictObject({
+    kind: z.literal('link'),
+    range,
+    sourceDocId: id,
+    sourceRange: range.optional(),
+    databaseId: id.optional(),
+    columns: z.array(id).min(1).max(256).optional(),
+    header: z.boolean().optional(),
+  }),
+  z.strictObject({ kind: z.literal('unlink'), range }),
+]);
 const chart = {
   title,
   type: z.enum([
@@ -81,6 +144,7 @@ const chart = {
   source: z.discriminatedUnion('kind', [
     z.strictObject({
       kind: z.literal('sheet'),
+      sourceDocId: id.optional(),
       x: range.optional(),
       series: z
         .array(z.strictObject({ name: title, y: range, x: range.optional() }))
@@ -209,7 +273,58 @@ const axis = {
 const base64File = z.string().min(4).max(2796204).base64();
 const dbColumn = { ...database, columnId: id, expectedName: title };
 const buttonTarget = { ...block, expectedName: title };
+const anchor = z
+  .array(z.number().min(0).max(1))
+  .length(2)
+  .transform(([x, y]): [number, number] => [x, y]);
+const shapeStyle = {
+  icon: z.string().max(16).optional(),
+  fontSize: z.number().min(8).max(144).optional(),
+  borderWidth: z.number().min(0).max(24).optional(),
+  borderStyle: z.enum(['solid', 'dash', 'none']).optional(),
+};
+const connectorStyle = {
+  mode: z.enum(['straight', 'orthogonal', 'curve']).optional(),
+  fromAnchor: anchor.optional(),
+  toAnchor: anchor.optional(),
+  waypoints: z.array(point).max(64).optional(),
+  label: z.string().max(256).optional(),
+  arrows: z.enum(['none', 'start', 'end', 'both']).optional(),
+  stroke: hex.optional(),
+  width: z.number().min(0.5).max(24).optional(),
+  arrowSize: z.number().min(3).max(96).optional(),
+};
 const tools = [
+  tool(
+    'update_connector',
+    'edit',
+    'Change an unlocked connector. Anchors are [x,y] fractions. Waypoints are absolute canvas points, [] restores automatic routing.',
+    { ...doc, elementId: id, ...connectorStyle, expectedRevision }
+  ),
+  tool(
+    'layout_canvas',
+    'edit',
+    'Arrange unlocked shapes by connectivity. Preview first to inspect overlaps and crossing lines before and after.',
+    {
+      ...doc,
+      elementIds: z.array(id).min(1).max(200).optional(),
+      direction: z.enum(['right', 'down']).optional(),
+      gap: z.number().min(16).max(800).optional(),
+      expectedRevision,
+      preview: z.boolean().optional(),
+    }
+  ),
+  tool(
+    'export_canvas',
+    'read',
+    'Export a full Edgeless diagram or canvas bounds as base64 SVG or PNG.',
+    {
+      ...doc,
+      format: z.enum(['png', 'svg']),
+      bounds: box.optional(),
+      scale: z.number().min(0.25).max(4).optional(),
+    }
+  ),
   tool(
     'list_organization',
     'read',
@@ -363,6 +478,7 @@ const tools = [
       ...doc,
       elementId: id,
       text: text.optional(),
+      ...shapeStyle,
       fill: hex.optional(),
       stroke: hex.optional(),
       rotate: z.number().min(-360).max(360).optional(),
@@ -631,9 +747,26 @@ const tools = [
     { ...block, flavour: id }
   ),
   tool(
+    'audit_document',
+    'read',
+    'Check spreadsheet links, errors, empty charts and missing references. Returns the current page revision.',
+    doc
+  ),
+  tool(
+    'batch_spreadsheet',
+    'edit',
+    'Validate an ordered set of operations together. Preview first, then pass expectedRevision for a single undoable edit. Resize in pixels (0 resets), merge or unmerge, write cells, add validation, conditional format or filter rules. Link a read-only rectangle to another sheet range or native database columns by ID. Header included by default.',
+    {
+      ...doc,
+      expectedRevision,
+      preview: z.boolean().optional(),
+      operations: z.array(sheetOperation).min(1).max(100),
+    }
+  ),
+  tool(
     'read_spreadsheet',
     'read',
-    'Read raw cells, calculated values and checkboxes, up to 200 cells.',
+    'Read raw cells, calculated values and checkboxes, up to 5000 cells. Includes revision, rules, merged ranges, dimensions and source links.',
     { ...doc, range }
   ),
   tool(
@@ -642,32 +775,25 @@ const tools = [
     'Populate the document spreadsheet. Use = for formulas, checkbox for tasks and an empty string to clear a cell. Optional expected is the raw prior value.',
     {
       ...doc,
-      cells: z
-        .array(
-          z.strictObject({
-            cell,
-            value,
-            checkbox: z.boolean().optional(),
-            expected: text.optional(),
-            bold: z.boolean().optional(),
-            color: hex.optional(),
-            background: hex.optional(),
-          })
-        )
-        .min(1)
-        .max(200),
+      cells: sheetCells,
+      expectedRevision,
     }
   ),
   tool(
     'import_csv',
     'edit',
     'Import CSV text at A1 or an origin. Changes only cells in the import. Formulas use the same safeguards as the editor.',
-    { ...doc, csv: z.string().min(1).max(48000), origin: cell.optional() }
+    {
+      ...doc,
+      expectedRevision,
+      csv: z.string().min(1).max(48000),
+      origin: cell.optional(),
+    }
   ),
   tool(
     'export_csv',
     'read',
-    'Export a range as safely quoted semicolon CSV text. Up to 2000 cells.',
+    'Export a range as safely quoted semicolon CSV text. Up to 10000 cells.',
     { ...doc, range }
   ),
   tool(
@@ -685,7 +811,7 @@ const tools = [
   tool(
     'create_chart',
     'create',
-    'Make a live range chart, a standalone chart or a native table chart. Omit placement for a note. Canvas requires bounds. Spreadsheet charts require a sheet source.',
+    'Use sheet.sourceDocId for another page in this workspace. Make a live range chart, a standalone chart or a native table chart. Omit placement for a note. Canvas requires bounds. Spreadsheet charts require a sheet source.',
     {
       ...target,
       ...chart,
@@ -694,10 +820,22 @@ const tools = [
     }
   ),
   tool(
+    'reference_chart',
+    'create',
+    'Place one existing chart: definition in a note, on the canvas or in the spreadsheet without copying its data. Start with create_chart placement spreadsheet. A linked block can be promoted if edit access is enabled.',
+    {
+      ...target,
+      chartId: id,
+      placement: z.enum(['note', 'canvas', 'spreadsheet']),
+      bounds: box.optional(),
+      expectedRevision,
+    }
+  ),
+  tool(
     'update_chart',
     'edit',
     'Configure a chart by its block ID or chart: key. Provide the full active source. Inactive note data is retained.',
-    { ...doc, chartId: id, ...chart }
+    { ...doc, chartId: id, ...chart, expectedRevision }
   ),
   tool(
     'delete_chart',
@@ -783,6 +921,7 @@ const tools = [
       kind: z.enum(['rect', 'ellipse', 'diamond', 'triangle', 'note', 'frame']),
       bounds: box,
       text: text.optional(),
+      ...shapeStyle,
       fill: hex.optional(),
       stroke: hex.optional(),
     }
@@ -790,12 +929,12 @@ const tools = [
   tool(
     'connect_elements',
     'create',
-    'Draw an arrow from one canvas element ID to another.',
+    'Connect items with optional arrows, label, size, anchors [x,y] in 0..1 and absolute waypoints.',
     {
       ...doc,
       from: id,
       to: id,
-      mode: z.enum(['straight', 'orthogonal', 'curve']).optional(),
+      ...connectorStyle,
     }
   ),
   tool(

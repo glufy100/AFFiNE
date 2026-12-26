@@ -16,6 +16,10 @@ import { BlocksuiteHeaderTitle } from '@affine/core/blocksuite/block-suite-heade
 import { EditorModeSwitch } from '@affine/core/blocksuite/block-suite-mode-switch';
 import { useRegisterCopyLinkCommands } from '@affine/core/components/hooks/affine/use-register-copy-link-commands';
 import { HeaderDivider } from '@affine/core/components/pure/header';
+import {
+  SpreadsheetHeaderActions,
+  useSpreadsheetMode,
+} from '@affine/core/components/spreadsheet/spreadsheet';
 import { DocService } from '@affine/core/modules/doc';
 import { DocDisplayMetaService } from '@affine/core/modules/doc-display-meta';
 import { EditorService } from '@affine/core/modules/editor';
@@ -109,6 +113,7 @@ export function JournalPageHeader({
   const title = useLiveData(docDisplayMetaService.title$(page.id));
   const editor = useService(EditorService).editor;
   const isReadOnlyMode = useLiveData(editor.readOnlyMode$);
+  const sheetOpen = useSpreadsheetMode(editor);
 
   return (
     <Header className={styles.header} ref={containerRef}>
@@ -140,6 +145,7 @@ export function JournalPageHeader({
           containerWidth={containerWidth}
         />
       </div>
+      {sheetOpen && <SpreadsheetHeaderActions editor={editor} />}
       {page && !hideShare ? (
         <SharePageButton workspace={workspace} page={page} />
       ) : null}
@@ -182,6 +188,7 @@ export function NormalPageHeader({
   const editor = useService(EditorService).editor;
   const currentMode = useLiveData(editor.mode$);
   const isReadOnlyMode = useLiveData(editor.readOnlyMode$);
+  const sheetOpen = useSpreadsheetMode(editor);
 
   return (
     <Header className={styles.header} ref={containerRef}>
@@ -216,9 +223,10 @@ export function NormalPageHeader({
         />
       </div>
 
+      {sheetOpen && <SpreadsheetHeaderActions editor={editor} />}
       <div className={styles.spacer} />
 
-      {!hidePresent ? <DetailPageHeaderPresentButton /> : null}
+      {!sheetOpen && !hidePresent ? <DetailPageHeaderPresentButton /> : null}
 
       {page && !hideShare ? (
         <SharePageButton workspace={workspace} page={page} />

@@ -26,13 +26,16 @@ test('a linked chart follows spreadsheet edits across two signed-in browsers', a
   const sheetButton = page.getByTestId('switch-spreadsheet-mode-button');
   const sheet = page.getByRole('region', { name: 'Document spreadsheet' });
   await sheetButton.click();
-  await sheet.getByRole('button', { name: 'Paste data' }).click();
+  await sheet.locator('[data-address="A1"]').press('ControlOrMeta+Shift+v');
   const paste = page.getByRole('dialog', { name: 'Paste data' });
   await paste
     .getByLabel('Data to import')
     .fill('Mois;Ventes\nJanvier;12\nFévrier;18');
   await paste.getByRole('button', { name: 'Import at A1' }).click();
-  await sheet.getByRole('button', { name: 'Insert chart' }).click();
+  await page
+    .getByTestId('sheet-header-actions')
+    .getByRole('button', { name: 'Insert chart' })
+    .click();
   await sheet
     .getByRole('button', { name: 'Insert into page', exact: true })
     .click();

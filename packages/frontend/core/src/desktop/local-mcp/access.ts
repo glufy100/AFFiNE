@@ -9,6 +9,7 @@ import type { TagService } from '@affine/core/modules/tag';
 import type { LocalMcpCall } from '@affine/electron-api';
 import type { Store } from '@blocksuite/affine/store';
 
+import { revisionOf } from './revision';
 import type { SessionLog } from './session';
 
 export type Call<K extends LocalMcpCall['name']> = Extract<
@@ -67,6 +68,16 @@ export async function withPage<T>(
     // Loading or checking permissions can outlive a session or a move to trash.
     assertVisible(access, id);
     access.check(write);
+    if (
+      access.capture &&
+      'expectedRevision' in access.capture.args &&
+      access.capture.args.expectedRevision &&
+      access.capture.args.expectedRevision !==
+        revisionOf(doc.blockSuiteDoc.spaceDoc)
+    )
+      throw new McpError(
+        'Document changed. Read the current revision and retry.'
+      );
     const execute = () => run(doc.blockSuiteDoc, doc.title$.value);
     if (write && access.capture && access.session)
       return await access.session.capture(

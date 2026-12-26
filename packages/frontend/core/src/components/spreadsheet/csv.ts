@@ -11,6 +11,7 @@ import {
   type SheetMap,
   sheetRows,
 } from './model';
+import { writePolicy } from './sheet-layout';
 
 export const csvImportByteLimit = 10 * 1024 * 1024;
 
@@ -192,6 +193,12 @@ export function importSpreadsheetCsv(
   // leave a partial import in the document or in other open views.
   const cells = parseCsv(source, sparse);
   if (!cells.size) return 0;
+  const valid = writePolicy(map);
+  for (const [id, value] of cells)
+    if (!valid(id, value))
+      throw new Error(
+        I18n['com.affine.spreadsheet.invalid-value']() + ' ' + id
+      );
   const apply = () => {
     for (const [id, value] of cells) setSheetCell(map, id, value);
   };
