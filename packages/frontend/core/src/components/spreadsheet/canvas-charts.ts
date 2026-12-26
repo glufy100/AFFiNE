@@ -97,6 +97,23 @@ export function removeCanvasChart(map: SheetMap, chart: string) {
   map.delete(placementKey(chart, 'canvas'));
 }
 
+// Only drop the underlying definition when no other view needs it.
+// Callers check note references in the document before reaching this point.
+export function deleteUnlinkedChart(map: SheetMap, chart: string) {
+  if (
+    !chartsIn(map).some(entry => entry.key === chart) ||
+    map.has(placementKey(chart, 'canvas'))
+  )
+    return false;
+  const remove = () => {
+    map.delete(placementKey(chart, 'sheet'));
+    map.delete(chart);
+  };
+  if (map.doc) map.doc.transact(remove);
+  else remove();
+  return true;
+}
+
 export function mountCanvasCharts(
   background: HTMLElement,
   viewport: CanvasViewport,
@@ -213,8 +230,7 @@ export function mountCanvasCharts(
               return;
             }
             removeCanvasChart(map, key);
-            map.delete(placementKey(key, 'sheet'));
-            map.delete(key);
+            deleteUnlinkedChart(map, key);
           };
           if (map.doc) map.doc.transact(remove);
           else remove();

@@ -11639,25 +11639,45 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.integration.local-mcp.read"](): string;
     /**
-      * `Give the local client access to readable notes and spreadsheet ranges in this workspace. Your AI client may send results to its provider. Closing this tab stops access.`
+      * `Read pages, spreadsheets, folders, images and attachments. Your AI client may send results to its provider. Closing this tab stops access.`
       */
     ["com.affine.integration.local-mcp.details"](): string;
     /**
-      * `Allow writing`
+      * `Allow creation`
       */
     ["com.affine.integration.local-mcp.write"](): string;
     /**
-      * `Allow new pages and text appended to notes. Existing content cannot be replaced or deleted.`
+      * `Add pages, blocks, charts, drawings, files and folders.`
       */
     ["com.affine.integration.local-mcp.limits"](): string;
+    /**
+      * `Allow editing`
+      */
+    ["com.affine.integration.local-mcp.edit"](): string;
+    /**
+      * `Edit existing content, write cells, import CSV and move items.`
+      */
+    ["com.affine.integration.local-mcp.editDesc"](): string;
+    /**
+      * `Allow removal`
+      */
+    ["com.affine.integration.local-mcp.delete"](): string;
+    /**
+      * `Trash or restore pages. Removing blocks, drawings, rows or shortcuts bypasses the page trash.`
+      */
+    ["com.affine.integration.local-mcp.deleteDesc"](): string;
     /**
       * `Connect Codex`
       */
     ["com.affine.integration.local-mcp.connect"](): string;
     /**
-      * `Copy the command and run it once in Terminal. Restart Codex to refresh its tools whenever you change write access. Keep this workspace open.`
+      * `Run the command once in Terminal. For another workspace, use its additional command in its own tab. Keep the tabs open. Restart the client if the tool list does not refresh.`
       */
     ["com.affine.integration.local-mcp.steps"](): string;
+    /**
+      * `Copy for another workspace`
+      */
+    ["com.affine.integration.local-mcp.additional"](): string;
     /**
       * `Copy command`
       */

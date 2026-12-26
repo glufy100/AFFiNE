@@ -1,102 +1,95 @@
+import { aliases } from '@affine/reader/spreadsheet';
+export { type FormulaName, formulaNames } from '@affine/reader/spreadsheet';
 import { I18n } from '@affine/i18n';
 export const formulaLibrary = {
   SOMME: {
-    alias: 'SUM',
+    alias: aliases['SOMME'],
     get label() {
       return I18n['com.affine.spreadsheet.formula.sum']();
     },
   },
   MOYENNE: {
-    alias: 'AVERAGE',
+    alias: aliases['MOYENNE'],
     get label() {
       return I18n['com.affine.spreadsheet.formula.average']();
     },
   },
   MIN: {
-    alias: 'MIN',
+    alias: aliases['MIN'],
     get label() {
       return I18n['com.affine.spreadsheet.formula.min']();
     },
   },
   MAX: {
-    alias: 'MAX',
+    alias: aliases['MAX'],
     get label() {
       return I18n['com.affine.spreadsheet.formula.max']();
     },
   },
   NB: {
-    alias: 'COUNT',
+    alias: aliases['NB'],
     get label() {
       return I18n['com.affine.spreadsheet.formula.count']();
     },
   },
   NBVAL: {
-    alias: 'COUNTA',
+    alias: aliases['NBVAL'],
     get label() {
       return I18n['com.affine.spreadsheet.formula.counta']();
     },
   },
   'NB.SI': {
-    alias: 'COUNTIF',
+    alias: aliases['NB.SI'],
     get label() {
       return I18n['com.affine.spreadsheet.formula.countif']();
     },
   },
   'SOMME.SI': {
-    alias: 'SUMIF',
+    alias: aliases['SOMME.SI'],
     get label() {
       return I18n['com.affine.spreadsheet.formula.sumif']();
     },
   },
   SI: {
-    alias: 'IF',
+    alias: aliases['SI'],
     get label() {
       return I18n['com.affine.spreadsheet.formula.if']();
     },
   },
   SIERREUR: {
-    alias: 'IFERROR',
+    alias: aliases['SIERREUR'],
     get label() {
       return I18n['com.affine.spreadsheet.formula.iferror']();
     },
   },
   ET: {
-    alias: 'AND',
+    alias: aliases['ET'],
     get label() {
       return I18n['com.affine.spreadsheet.formula.and']();
     },
   },
   OU: {
-    alias: 'OR',
+    alias: aliases['OU'],
     get label() {
       return I18n['com.affine.spreadsheet.formula.or']();
     },
   },
   ARRONDI: {
-    alias: 'ROUND',
+    alias: aliases['ARRONDI'],
     get label() {
       return I18n['com.affine.spreadsheet.formula.round']();
     },
   },
   ABS: {
-    alias: 'ABS',
+    alias: aliases['ABS'],
     get label() {
       return I18n['com.affine.spreadsheet.formula.abs']();
     },
   },
   CONCAT: {
-    alias: 'CONCATENATE',
+    alias: aliases['CONCAT'],
     get label() {
       return I18n['com.affine.spreadsheet.formula.concat']();
     },
   },
 } as const;
-
-export type FormulaName = keyof typeof formulaLibrary;
-
-export const formulaNames = new Map<string, FormulaName>(
-  (Object.keys(formulaLibrary) as FormulaName[]).flatMap(name => [
-    [name, name] as const,
-    [formulaLibrary[name].alias, name] as const,
-  ])
-);

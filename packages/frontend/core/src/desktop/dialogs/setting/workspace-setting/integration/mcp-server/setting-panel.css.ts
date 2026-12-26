@@ -82,7 +82,7 @@ export const tag = style({
   color: cssVarV2('text/secondary'),
   background: cssVarV2('layer/background/secondary'),
 });
-export const rowActions = style({ display: 'flex', gap: 8 });
+export const rowActions = style({ display: 'flex', gap: 8, flexWrap: 'wrap' });
 export const capabilities = style({
   display: 'grid',
   gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',

@@ -1,109 +1,31 @@
-import {
-  address,
-  calculateSheet,
-  coordinates,
-  hasSpreadsheetCells,
-} from '@affine/core/components/spreadsheet/model';
-import type { DocsService } from '@affine/core/modules/doc';
-import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
-import type { GuardService } from '@affine/core/modules/permissions';
+import { hasSpreadsheetCells } from '@affine/core/components/spreadsheet/model';
 import type { LocalMcpCall } from '@affine/electron-api';
-import { type BlockModel, type Store, Text } from '@blocksuite/affine/store';
+import { type Store, Text } from '@blocksuite/affine/store';
 
-export type Access = {
-  docs: DocsService;
-  guard: GuardService;
-  check: (write?: boolean) => void;
-};
-
-export class McpError extends Error {}
-
-function assertVisible(access: Access, id: string) {
-  access.check();
-  if (!access.docs.list.nonTrashDocsIds$.value.includes(id))
-    throw new McpError('Document unavailable.');
-}
-
-async function withPage<T>(
-  access: Access,
-  id: string,
-  run: (store: Store, title: string) => T,
-  write = false
-) {
-  const { docs, guard } = access;
-  assertVisible(access, id);
-  if (!(await guard.can('Doc_Read', id)))
-    throw new McpError('Document unavailable.');
-  assertVisible(access, id);
-  const { doc, release } = docs.open(id);
-  const stop = doc.addPriorityLoad(10);
-  try {
-    await doc.waitForSyncReady();
-    if (
-      write &&
-      (doc.blockSuiteDoc.readonly || !(await guard.can('Doc_Update', id)))
-    )
-      throw new McpError('This document is read-only.');
-    // Loading or checking permissions can outlive a session or a move to trash.
-    assertVisible(access, id);
-    access.check(write);
-    return run(doc.blockSuiteDoc, doc.title$.value);
-  } finally {
-    stop();
-    release();
-  }
-}
-
+import { type Access, assertVisible, McpError, withPage } from './access';
+import { editNote, walk } from './blocks';
+import { canvasTool } from './canvas';
+import { chartTool, exportChart } from './charts';
+import {
+  buttonTool,
+  configureButton,
+  databaseTool,
+  linkedView,
+  linkRows,
+} from './data';
+import { fileTool } from './files';
+import { folderTool } from './folders';
+import { findLinks, organize } from './organization';
+import { rowsTool, shiftSheet } from './sheet-operations';
+import { sheetTool } from './sheets';
+export { type Access, McpError } from './access';
 // Only traverse blocks in this page. Never follow synced links or open
 // attachments and embedded pages using the source document's permissions.
 function pageText(store: Store) {
-  const stack: BlockModel[] = [...(store.root?.children ?? [])].reverse();
-  const lines: string[] = [];
-  const seen = new Set<string>();
-  while (stack.length) {
-    const block = stack.pop();
-    if (!block) break;
-    if (seen.has(block.id)) continue;
-    seen.add(block.id);
-    const text = block.text?.toString();
-    if (text) lines.push(text);
-    for (let i = block.children.length - 1; i >= 0; i--)
-      stack.push(block.children[i]);
-  }
-  return lines.join('\n');
-}
-
-function readRange(store: Store, range: string) {
-  const [from, to = from] = range.toUpperCase().split(':');
-  const start = coordinates(from);
-  const end = coordinates(to);
-  if (
-    !start ||
-    !end ||
-    start.row > end.row ||
-    start.column > end.column ||
-    (end.row - start.row + 1) * (end.column - start.column + 1) > 200
-  )
-    throw new McpError('Use a range of up to 200 cells, e.g. A1:C10.');
-  if (!hasSpreadsheetCells(store))
-    throw new McpError('No spreadsheet on this page.');
-  const sheet = spreadsheetMap(store.spaceDoc);
-  const calculate = calculateSheet(sheet);
-  const cells = [];
-  for (let row = start.row; row <= end.row; row++) {
-    for (let col = start.column; col <= end.column; col++) {
-      const cell = address(row, col);
-      const raw = sheet.get(cell) ?? '';
-      const value = calculate(cell);
-      cells.push({
-        cell,
-        raw: raw.slice(0, 1000),
-        value: value.slice(0, 1000),
-        truncated: raw.length > 1000 || value.length > 1000,
-      });
-    }
-  }
-  return { cells };
+  return walk(store)
+    .map(block => block.text?.toString())
+    .filter(Boolean)
+    .join('\n');
 }
 
 async function list(access: Access, offset = 0, query?: string) {
@@ -120,6 +42,7 @@ async function list(access: Access, offset = 0, query?: string) {
         results.push({
           docId,
           title: docs.list.doc$(docId).value?.title$.value.slice(0, 500) ?? '',
+          template: !!docs.list.doc$(docId).value?.getProperties()?.isTemplate,
         });
       } else {
         const match = await withPage(access, docId, (store, title) => {
@@ -148,9 +71,132 @@ async function list(access: Access, offset = 0, query?: string) {
 }
 
 export async function executeTool(access: Access, call: LocalMcpCall) {
-  const { docs, guard } = access;
+  const { session } = access;
+  const capture = new Set([
+    'edit_block',
+    'format_block',
+    'move_block',
+    'insert_page_mention',
+    'add_blocks',
+    'add_columns',
+    'delete_block',
+    'append_to_document',
+    'write_cells',
+    'import_csv',
+    'import_xlsx',
+    'insert_sheet_axis',
+    'delete_sheet_axis',
+    'sort_range',
+    'create_chart',
+    'update_chart',
+    'delete_chart',
+    'create_view',
+    'update_view',
+    'create_database',
+    'update_database_cell',
+    'add_database_column',
+    'add_database_option',
+    'add_database_row',
+    'delete_database_column',
+    'delete_database_row',
+    'rename_database_column',
+    'link_database_rows',
+    'create_button',
+    'update_button',
+    'draw_path',
+    'move_canvas_element',
+    'add_canvas_element',
+    'connect_elements',
+    'delete_canvas_element',
+    'style_canvas_element',
+    'group_canvas',
+    'ungroup_canvas',
+    'align_canvas',
+  ]).has(call.name);
+  return dispatch(
+    capture && session ? { ...access, capture: call } : access,
+    call
+  );
+}
+async function dispatch(access: Access, call: LocalMcpCall) {
+  const { docs, guard, session } = access;
   access.check();
   switch (call.name) {
+    case 'list_history':
+      return { results: session?.entries ?? [] };
+    case 'undo_change': {
+      const { docId, changeId } = call.args;
+      return withPage(
+        access,
+        docId,
+        store => {
+          const grants = access.grants?.();
+          if (!session || !grants?.create || !grants.edit || !grants.delete)
+            throw new McpError('Undo requires all write permissions.');
+          return session.undo(store, changeId);
+        },
+        true
+      );
+    }
+    case 'list_schedules':
+      return { results: session?.schedules() ?? [] };
+    case 'cancel_schedule':
+      return { canceled: session?.cancel(call.args.scheduleId) };
+    case 'run_button':
+    case 'schedule_button':
+      return buttonTool(access, call);
+    case 'list_organization':
+    case 'create_tag':
+    case 'rename_tag':
+    case 'create_collection':
+    case 'rename_collection':
+    case 'set_favorite':
+    case 'set_tag':
+    case 'set_collection':
+      return organize(access, call);
+    case 'find_links':
+      return findLinks(access, call.args);
+    case 'link_database_rows':
+      return linkRows(access, call.args);
+    case 'get_sharing':
+    case 'set_sharing':
+    case 'list_comments':
+    case 'resolve_comment':
+    case 'add_comment':
+      return (await import('./collaboration')).collaborate(access, call);
+    case 'import_document':
+    case 'export_document':
+    case 'import_xlsx':
+    case 'export_xlsx':
+    case 'search_data': {
+      const { exchange } = await import('./exchange');
+      return withPage(
+        access,
+        call.args.docId,
+        store => exchange(access, store, call),
+        call.name === 'import_document' || call.name === 'import_xlsx'
+      );
+    }
+    case 'filter_range':
+    case 'sort_range':
+      return withPage(
+        access,
+        call.args.docId,
+        store => rowsTool(store, call),
+        call.name === 'sort_range'
+      );
+    case 'insert_sheet_axis':
+    case 'delete_sheet_axis':
+      return withPage(
+        access,
+        call.args.docId,
+        store => shiftSheet(store, call),
+        true
+      );
+    case 'export_chart':
+      return withPage(access, call.args.docId, store =>
+        exportChart(store, call.args)
+      );
     case 'list_documents':
       return list(access, call.args.offset);
     case 'doc_search':
@@ -170,10 +216,6 @@ export async function executeTool(access: Access, call: LocalMcpCall) {
         };
       });
     }
-    case 'read_spreadsheet': {
-      const { docId, range } = call.args;
-      return withPage(access, docId, store => readRange(store, range));
-    }
     case 'create_document': {
       access.check(true);
       if (!(await guard.can('Workspace_CreateDoc')))
@@ -182,7 +224,8 @@ export async function executeTool(access: Access, call: LocalMcpCall) {
       const { title, text } = call.args;
       const record = docs.createDoc({
         title,
-        primaryMode: 'page',
+        primaryMode: call.args.mode ?? 'page',
+        isTemplate: call.args.template,
         docProps: { paragraph: { text: new Text(text) } },
       });
       return { docId: record.id, title };
@@ -210,5 +253,165 @@ export async function executeTool(access: Access, call: LocalMcpCall) {
         true
       );
     }
+    case 'trash_document':
+    case 'restore_document': {
+      const record = docs.list.doc$(call.args.docId).value;
+      const trash = call.name === 'trash_document';
+      if (
+        !record ||
+        record.trash$.value === trash ||
+        !(await guard.can(trash ? 'Doc_Trash' : 'Doc_Restore', record.id))
+      )
+        throw new McpError('Document unavailable or permission denied.');
+      if (
+        call.name === 'trash_document' &&
+        record.title$.value !== call.args.expectedTitle
+      )
+        throw new McpError('Title changed. Read the document again.');
+      access.check(true);
+      if (trash) await record.moveToTrash();
+      else await record.restoreFromTrash();
+      return { docId: record.id, trashed: trash };
+    }
+    case 'use_template': {
+      const id = call.args.docId;
+      if (
+        !docs.list.doc$(id).value?.getProperties()?.isTemplate ||
+        !(await guard.can('Workspace_CreateDoc'))
+      )
+        throw new McpError('Template unavailable.');
+      return withPage(access, id, async () => {
+        access.check(true);
+        return { docId: await docs.duplicateFromTemplate(id) };
+      });
+    }
+    case 'rename_document': {
+      const { docId, expectedTitle, title } = call.args;
+      return withPage(
+        access,
+        docId,
+        (_, before) => {
+          if (before !== expectedTitle)
+            throw new McpError('Title changed. Read the document again.');
+          const ref = docs.open(docId);
+          try {
+            ref.doc.changeDocTitle(title);
+          } finally {
+            ref.release();
+          }
+          return { docId, title };
+        },
+        true
+      );
+    }
+    case 'list_folder':
+    case 'create_folder':
+    case 'link_document':
+    case 'rename_folder':
+    case 'move_folder_item':
+    case 'remove_folder_item':
+      return folderTool(access, call);
+    case 'create_view':
+    case 'update_view':
+      return linkedView(access, call);
+    case 'read_spreadsheet':
+    case 'write_cells':
+    case 'import_csv':
+    case 'export_csv':
+      return withPage(
+        access,
+        call.args.docId,
+        store => sheetTool(store, call),
+        call.name === 'write_cells' || call.name === 'import_csv'
+      );
+    case 'list_chart_sources':
+    case 'delete_chart':
+    case 'list_charts':
+    case 'create_chart':
+    case 'update_chart':
+      return withPage(
+        access,
+        call.args.docId,
+        store => chartTool(store, call),
+        call.name !== 'list_charts' && call.name !== 'list_chart_sources'
+      );
+    case 'group_canvas':
+    case 'ungroup_canvas':
+    case 'align_canvas':
+    case 'style_canvas_element':
+    case 'list_canvas':
+    case 'add_canvas_element':
+    case 'connect_elements':
+    case 'draw_path':
+    case 'move_canvas_element':
+    case 'delete_canvas_element':
+      return withPage(
+        access,
+        call.args.docId,
+        store => canvasTool(store, call),
+        call.name !== 'list_canvas'
+      );
+    case 'insert_page_mention': {
+      const { docId, targetDocId } = call.args;
+      assertVisible(access, targetDocId);
+      if (!(await guard.can('Doc_Read', targetDocId)))
+        throw new McpError('Document unavailable.');
+      return withPage(
+        access,
+        docId,
+        store => {
+          assertVisible(access, targetDocId);
+          return editNote(store, call);
+        },
+        true
+      );
+    }
+    case 'move_block':
+    case 'format_block':
+    case 'list_blocks':
+    case 'add_blocks':
+    case 'add_columns':
+    case 'edit_block':
+    case 'delete_block':
+      return withPage(
+        access,
+        call.args.docId,
+        store => editNote(store, call),
+        call.name !== 'list_blocks'
+      );
+    case 'rename_database_column':
+    case 'delete_database_column':
+    case 'add_database_option':
+    case 'create_database':
+    case 'read_database':
+    case 'add_database_column':
+    case 'add_database_row':
+    case 'update_database_cell':
+    case 'delete_database_row':
+      return withPage(
+        access,
+        call.args.docId,
+        store => databaseTool(store, call),
+        call.name !== 'read_database'
+      );
+    case 'create_button':
+    case 'update_button':
+      return withPage(
+        access,
+        call.args.docId,
+        store => configureButton(store, call),
+        true
+      );
+    case 'list_attachments':
+    case 'read_attachment':
+    case 'attach_file':
+      return withPage(
+        access,
+        call.args.docId,
+        store => fileTool(access, store, call),
+        call.name === 'attach_file'
+      );
+    default:
+      return call satisfies never;
   }
 }

@@ -1,5 +1,6 @@
 // Standalone stdio client copied out of app.asar. Only Node built-ins are
 // available here. Never use stdout for logs or print connection details.
+import { unwatchFile, watchFile } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { join } from 'node:path';
@@ -23,7 +24,7 @@ async function forward(method: string, params: unknown) {
     let result = '';
     socket.on('data', chunk => {
       result += chunk;
-      if (result.length > 1_000_000)
+      if (result.length > 4_100_000)
         socket.destroy(new Error('Oversize response'));
     });
     socket.on('end', () => {
@@ -44,9 +45,18 @@ function send(id: string | number | null, response: object) {
 
 async function serve() {
   let initialized = false;
+  const file = join(__dirname, 'session.json');
+  let watching = false;
+  const changed = () =>
+    process.stdout.write(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        method: 'notifications/tools/list_changed',
+      }) + '\n'
+    );
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   for await (const line of lines) {
-    if (line.length > 65536) {
+    if (line.length > 3_000_000) {
       send(null, { error: { code: -32600, message: 'Request too large' } });
       continue;
     }
@@ -62,7 +72,14 @@ async function serve() {
       continue;
     }
     const { id, method, params } = request;
-    if (id === undefined) continue;
+    if (id === undefined) {
+      if (initialized && method === 'notifications/initialized' && !watching) {
+        watching = true;
+        watchFile(file, { interval: 350, persistent: false }, changed);
+        lines.once('close', () => unwatchFile(file, changed));
+      }
+      continue;
+    }
     if (typeof id !== 'number' && typeof id !== 'string') {
       send(null, { error: { code: -32600, message: 'Invalid ID' } });
       continue;
@@ -74,7 +91,7 @@ async function serve() {
           protocolVersion: versions.includes(params?.protocolVersion)
             ? params.protocolVersion
             : versions[0],
-          capabilities: { tools: {} },
+          capabilities: { tools: { listChanged: true } },
           serverInfo: { name: 'affine-local', version: '1.0.0' },
         },
       });

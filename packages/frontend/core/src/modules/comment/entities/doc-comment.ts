@@ -437,6 +437,17 @@ export class DocCommentEntity extends Entity<{
     this.commentHighlighted$.next(id);
   }
 
+  // External clients work with snapshots and must not overwrite an editor draft.
+  fetchCommentPage(after?: string) {
+    return this.store.listComments({ after });
+  }
+
+  async postSnapshot(content: DocCommentContent) {
+    const result = await this.store.createComment({ content, mentions: [] });
+    this.revalidate();
+    return result.id;
+  }
+
   async getComments(
     type: 'resolved' | 'unresolved' | 'all' = 'all'
   ): Promise<CommentId[]> {

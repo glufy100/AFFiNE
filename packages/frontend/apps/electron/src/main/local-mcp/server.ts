@@ -5,12 +5,18 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { join } from 'node:path';
 
-import { describeTools, type LocalMcpRequest, parseCall } from './tools';
+import {
+  describeTools,
+  type Grants,
+  type LocalMcpRequest,
+  parseCall,
+} from './tools';
 
 function failure(message: string) {
   return { isError: true, content: [{ type: 'text', text: message }] };
@@ -30,12 +36,13 @@ export class LocalMcpServer {
   private readonly server = createServer(socket => this.accept(socket));
   private socketDir?: string;
   private active = false;
-  private writable = false;
+  private grants: Grants = { create: false, edit: false, delete: false };
   private closed = false;
 
   constructor(
     private readonly directory: string,
-    private readonly dispatch: (request: LocalMcpRequest) => void
+    private readonly dispatch: (request: LocalMcpRequest) => void,
+    private readonly synced = false
   ) {}
 
   async start(clientFile: string) {
@@ -82,8 +89,16 @@ export class LocalMcpServer {
     return { client, node, codex, session: this.session };
   }
 
-  setWrite(allowed: boolean) {
-    this.writable = allowed === true;
+  setGrants(grants: Grants) {
+    this.grants = {
+      create: grants?.create === true,
+      edit: grants?.edit === true,
+      delete: grants?.delete === true,
+    };
+    if (this.active) {
+      const now = new Date();
+      utimesSync(join(this.directory, 'session.json'), now, now);
+    }
   }
 
   private accept(socket: Socket) {
@@ -103,7 +118,7 @@ export class LocalMcpServer {
     let line = '';
     const receive = (chunk: string) => {
       line += chunk;
-      if (line.length > 70000) {
+      if (line.length > 3_100_000) {
         socket.destroy();
         return;
       }
@@ -116,22 +131,24 @@ export class LocalMcpServer {
           return;
         }
         if (method === 'tools/list') {
-          socket.end(JSON.stringify({ tools: describeTools(this.writable) }));
+          socket.end(
+            JSON.stringify({ tools: describeTools(this.grants, this.synced) })
+          );
           return;
         }
         const call =
           method === 'tools/call' &&
-          parseCall(params?.name, params?.arguments, this.writable);
+          parseCall(params?.name, params?.arguments, this.grants, this.synced);
         if (!call) {
           socket.end(
             JSON.stringify(
-              failure('Unknown tool, invalid arguments or writing disabled.')
+              failure('Unknown tool, invalid arguments or permission disabled.')
             )
           );
           return;
         }
         this.pending.set(requestId, socket);
-        this.dispatch({ session: this.session, requestId, call });
+        this.dispatch({ session: this.session, requestId, ...call });
       } catch {
         socket.destroy();
       }
@@ -139,16 +156,21 @@ export class LocalMcpServer {
     socket.on('data', receive);
   }
 
-  reply(requestId: string, text: string, failed: boolean) {
+  reply(requestId: string, text: string, failed: boolean, image?: string) {
     const socket = this.pending.get(requestId);
     if (!socket) return;
     this.pending.delete(requestId);
     const response = JSON.stringify({
       isError: failed,
-      content: [{ type: 'text', text }],
+      content: [
+        { type: 'text', text },
+        ...(image && !failed
+          ? [{ type: 'image', data: image, mimeType: 'image/jpeg' }]
+          : []),
+      ],
     });
     socket.end(
-      response.length <= 900000
+      response.length <= 4_000_000
         ? response
         : JSON.stringify(failure('Response too large. Request less data.'))
     );

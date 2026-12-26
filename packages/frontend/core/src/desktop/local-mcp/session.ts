@@ -1,0 +1,169 @@
+import {
+  spreadsheetKey,
+  spreadsheetMap,
+} from '@affine/core/modules/doc/spreadsheet-storage';
+import type { LocalMcpCall } from '@affine/electron-api';
+import type { Store } from '@blocksuite/affine/store';
+import { nanoid } from 'nanoid';
+import { UndoManager } from 'yjs';
+
+import { type Args, McpError } from './access';
+
+type Entry = {
+  changeId: string;
+  tool: LocalMcpCall['name'];
+  docId?: string;
+  at: number;
+  undoable: boolean;
+};
+type Schedule = Args<'schedule_button'> & { scheduleId: string; next: number };
+
+// No notes, credentials or file contents are persisted to an audit log.
+export class SessionLog {
+  readonly entries: Entry[] = [];
+  private readonly managers = new Map<
+    string,
+    { manager: UndoManager; release: () => void; stop: () => void }
+  >();
+  private readonly timers = new Map<
+    string,
+    { timer: ReturnType<typeof setTimeout>; info: Schedule }
+  >();
+  private closed = false;
+
+  record(call: LocalMcpCall) {
+    const item = {
+      changeId: nanoid(),
+      tool: call.name,
+      docId: 'docId' in call.args ? call.args.docId : undefined,
+      at: Date.now(),
+      undoable: false,
+    };
+    if (!this.closed) this.entries.unshift(item);
+    if (this.entries.length > 50) {
+      const old = this.entries.pop();
+      if (old) this.forget(old);
+    }
+    return item;
+  }
+
+  private forget(item: Entry) {
+    item.undoable = false;
+    const pending = this.managers.get(item.changeId);
+    if (!pending) return;
+    pending.stop();
+    pending.manager.destroy();
+    pending.release();
+    this.managers.delete(item.changeId);
+  }
+
+  // Capture synchronous edits only, and never undo a later manual or remote edit.
+  capture<T>(
+    store: Store,
+    call: LocalMcpCall,
+    retain: () => () => void,
+    run: () => T
+  ) {
+    const doc = store.spaceDoc;
+    let recording = true;
+    const sheet =
+      doc.share.has(spreadsheetKey) ||
+      ['import_csv', 'import_xlsx', 'write_cells'].includes(call.name) ||
+      (call.name === 'create_chart' && call.args.placement === 'spreadsheet');
+    const manager = new UndoManager(
+      [store.doc.yBlocks, ...(sheet ? [spreadsheetMap(doc)] : [])],
+      {
+        trackedOrigins: new Set([doc.clientID, null]),
+        captureTransaction: () => recording,
+        captureTimeout: 60000,
+      }
+    );
+    try {
+      return run();
+    } finally {
+      recording = false;
+      if (manager.undoStack.length === 1 && !this.closed) {
+        const item = this.record(call);
+        item.undoable = true;
+        const stop = () => this.forget(item);
+        doc.on('update', stop);
+        this.managers.set(item.changeId, {
+          manager,
+          release: retain(),
+          stop: () => doc.off('update', stop),
+        });
+        if (this.managers.size > 8) {
+          const oldest = this.entries.find(
+            e => e.changeId === this.managers.keys().next().value
+          );
+          if (oldest) this.forget(oldest);
+        }
+      } else manager.destroy();
+    }
+  }
+
+  undo(store: Store, changeId: string) {
+    const entry = this.entries.find(
+      e => e.changeId === changeId && e.docId === store.id
+    );
+    const pending = this.managers.get(changeId);
+    if (!entry || !pending || pending.manager.doc !== store.spaceDoc)
+      throw new McpError('Change expired, already reverted or superseded.');
+    pending.stop();
+    try {
+      if (!pending.manager.undo())
+        throw new McpError('Cannot undo this change.');
+      return { undone: changeId };
+    } finally {
+      this.forget(entry);
+    }
+  }
+
+  schedule(args: Args<'schedule_button'>, run: () => Promise<void>) {
+    if (this.closed || this.timers.size >= 10)
+      throw new McpError('Maximum ten schedules per session.');
+    const scheduleId = nanoid();
+    const ms = args.minutes * 60000;
+    const info = { ...args, scheduleId, next: Date.now() + ms };
+    const tick = async () => {
+      if (!this.timers.has(scheduleId)) return;
+      try {
+        await run();
+      } catch {
+        this.cancel(scheduleId);
+        return;
+      }
+      if (--info.runs === 0 || !this.timers.has(scheduleId))
+        this.cancel(scheduleId);
+      else {
+        info.next = Date.now() + ms;
+        this.timers.set(scheduleId, {
+          timer: setTimeout(() => void tick(), ms),
+          info,
+        });
+      }
+    };
+    this.timers.set(scheduleId, {
+      timer: setTimeout(() => void tick(), ms),
+      info,
+    });
+    return info;
+  }
+  schedules() {
+    return Array.from(this.timers.values(), s => s.info);
+  }
+  cancel(id: string) {
+    const data = this.timers.get(id);
+    if (data) clearTimeout(data.timer);
+    return this.timers.delete(id);
+  }
+  reset() {
+    for (const id of this.timers.keys()) this.cancel(id);
+    for (const item of this.entries) this.forget(item);
+  }
+  close() {
+    this.closed = true;
+    this.reset();
+    this.entries.length = 0;
+  }
+}

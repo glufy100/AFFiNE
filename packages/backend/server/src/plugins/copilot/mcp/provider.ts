@@ -10,6 +10,7 @@ import {
 import { PermissionAccess } from '../../../core/permission';
 import { isOrdinaryWorkspaceDoc } from '../../../native';
 import { DocumentRetrievalService } from '../retrieval/document';
+import { workspaceDataTools } from './workspace-data';
 
 type McpTextContent = {
   type: 'text';
@@ -205,7 +206,21 @@ export class WorkspaceMcpProvider {
       },
     });
 
-    const tools = [readDocument, docSearch];
+    const tools = [
+      readDocument,
+      docSearch,
+      ...workspaceDataTools(
+        this.reader,
+        workspaceId,
+        async id =>
+          isOrdinaryWorkspaceDoc(workspaceId, id) &&
+          (await this.ac
+            .user(userId)
+            .workspace(workspaceId)
+            .doc(id)
+            .can('Doc.Read'))
+      ),
+    ];
 
     if (
       accessMode === McpAccessMode.READ_WRITE &&
