@@ -15,7 +15,17 @@ export function beforeTabClose(fn: (tabId: string) => void) {
   beforeTabCloseRegistry.push(fn);
 }
 
+// Destroying windows during cleanup also emits window-all-closed and
+// destroys the last tab. Neither event should start a second quit sequence.
+let quitting = false;
+
+export function quitIfRunning() {
+  if (!quitting) app.quit();
+}
+
 app.on('before-quit', () => {
+  if (quitting) return;
+  quitting = true;
   beforeAppQuitRegistry.forEach(fn => {
     // some cleanup functions might throw on quit and crash the app
     try {

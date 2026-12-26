@@ -11,6 +11,7 @@ vi.mock('../../src/main/config-storage', () => ({
 }));
 vi.mock('../../src/main/find-in-page', () => ({ findInPageHandlers: {} }));
 vi.mock('../../src/main/import', () => ({ importHandlers: {} }));
+vi.mock('../../src/main/local-mcp/handlers', () => ({ localMcpHandlers: {} }));
 vi.mock('../../src/main/logger', () => ({
   getLogFilePath: vi.fn(),
   logger: { debug: vi.fn(), error: vi.fn() },

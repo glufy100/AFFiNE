@@ -5,6 +5,7 @@ import { IPCMode } from '@sentry/electron/main';
 import { app, protocol } from 'electron';
 
 import { createApplicationMenu } from './application-menu/create';
+import { quitIfRunning } from './cleanup';
 import { buildType, isDev, overrideSession } from './config';
 import { persistentConfig } from './config-storage/persist';
 import { setupDeepLink } from './deep-link';
@@ -90,12 +91,7 @@ if (!isSingleInstance) {
   process.exit(0);
 }
 
-/**
- * Shout down background process if all windows was closed
- */
-app.on('window-all-closed', () => {
-  app.quit();
-});
+app.on('window-all-closed', quitIfRunning);
 
 /**
  * @see https://www.electronjs.org/docs/latest/api/app#event-activate-macos Event: 'activate'
