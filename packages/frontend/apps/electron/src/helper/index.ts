@@ -65,9 +65,8 @@ function setupRendererConnection(rendererPort: Electron.MessagePortMain) {
           console.error(err);
         });
       });
-      process.on('exit', () => {
-        unsub();
-      });
+      // A renderer can reload or close long before this helper exits.
+      rendererPort.once('close', unsub);
     }
   }
 }

@@ -56,7 +56,6 @@ export class WorkerManager {
         loaded: Promise.withResolvers<void>(),
       };
 
-      let disconnectHelperProcess: (() => void) | null = null;
       let cleanedUp = false;
       const cleanup = () => {
         if (cleanedUp) {
@@ -64,8 +63,6 @@ export class WorkerManager {
         }
         cleanedUp = true;
         this.workers.delete(key);
-        disconnectHelperProcess?.();
-        disconnectHelperProcess = null;
       };
       const handleWorkerFailure = (reason: string) => {
         logger.error('[worker] renderer process gone', { key, reason });
@@ -88,9 +85,7 @@ export class WorkerManager {
         logger.error('failed to load url', e);
       });
       worker.webContents.addListener('did-finish-load', () => {
-        disconnectHelperProcess = helperProcessManager.connectRenderer(
-          worker.webContents
-        );
+        helperProcessManager.connectRenderer(worker.webContents);
         record.loaded.resolve();
       });
 

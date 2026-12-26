@@ -2,7 +2,6 @@ import { join } from 'node:path';
 
 import { I18n } from '@affine/i18n';
 import {
-  app,
   BrowserWindow,
   Menu,
   MenuItem,
@@ -26,7 +25,7 @@ import {
 
 import { mainWindowOrigin, shellViewUrl } from '../../shared/internal-origin';
 import { isMacOS } from '../../shared/utils';
-import { beforeAppQuit, onTabClose } from '../cleanup';
+import { beforeAppQuit, onTabClose, quitIfRunning } from '../cleanup';
 import { ensureHelperProcess } from '../helper-process';
 import { logger } from '../logger';
 import {
@@ -940,7 +939,6 @@ export class WebContentViewsManager {
     });
 
     this.webViewsMap$.next(this.tabViewsMap.set(viewId, view));
-    let disconnectHelperProcess: (() => void) | null = null;
 
     // shell process do not need to connect to helper process
     if (type !== 'shell') {
@@ -954,10 +952,7 @@ export class WebContentViewsManager {
         }
       );
       view.webContents.on('did-finish-load', () => {
-        disconnectHelperProcess?.();
-        disconnectHelperProcess = helperProcessManager.connectRenderer(
-          view.webContents
-        );
+        helperProcessManager.connectRenderer(view.webContents);
         this.updateBackgroundThrottling();
       });
     } else {
@@ -972,8 +967,6 @@ export class WebContentViewsManager {
     }
 
     view.webContents.on('destroyed', () => {
-      disconnectHelperProcess?.();
-      disconnectHelperProcess = null;
       this.webViewsMap$.next(
         new Map(
           [...this.tabViewsMap.entries()].filter(([key]) => key !== viewId)
@@ -982,7 +975,7 @@ export class WebContentViewsManager {
       // if all views are destroyed, close the app
       // should only happen in tests
       if (this.tabViewsMap.size === 0) {
-        app.quit();
+        quitIfRunning();
       }
       this.updateBackgroundThrottling();
     });
@@ -1198,10 +1191,8 @@ export const reloadView = async () => {
 };
 
 export const onTabAction = (fn: (event: TabAction) => void) => {
-  const { unsubscribe } =
-    WebContentViewsManager.instance.tabAction$.subscribe(fn);
-
-  return unsubscribe;
+  const subscription = WebContentViewsManager.instance.tabAction$.subscribe(fn);
+  return () => subscription.unsubscribe();
 };
 
 export const onActiveTabChanged = (fn: (tabId: string) => void) => {

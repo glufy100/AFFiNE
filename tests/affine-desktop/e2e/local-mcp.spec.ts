@@ -367,3 +367,20 @@ test('the bridge exchanges office files and preserves database selections', asyn
     expect(rows[0].values[0]).toContain('green');
   });
 });
+
+test('quitting AFFiNE with an active bridge exits without a native crash', async ({
+  page,
+  electronApp,
+}) => {
+  await withBridge(page, electronApp, async ({ names }) => {
+    expect(await names()).toContain('list_documents');
+    const child = electronApp.process();
+    await electronApp.evaluate(({ app }) => {
+      // Return the evaluation result before closing the debugger connection.
+      setTimeout(() => app.quit(), 50);
+    });
+    await expect
+      .poll(() => child.exitCode ?? child.signalCode, { timeout: 10000 })
+      .toBe(0);
+  });
+});

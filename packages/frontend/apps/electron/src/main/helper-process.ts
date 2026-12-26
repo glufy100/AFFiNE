@@ -90,19 +90,11 @@ class HelperProcessManager {
 
   // bridge renderer <-> helper process
   connectRenderer(renderer: WebContents) {
-    // connect to the helper process
+    // postMessage transfers both endpoints. Closing a detached endpoint in
+    // the main process can crash Electron during navigation or shutdown.
     const { port1: helperPort, port2: rendererPort } = new MessageChannelMain();
     this.#process.postMessage({ channel: 'renderer-connect' }, [helperPort]);
     renderer.postMessage('helper-connection', null, [rendererPort]);
-
-    return () => {
-      try {
-        helperPort.close();
-        rendererPort.close();
-      } catch (err) {
-        logger.error('[helper] close port error', err);
-      }
-    };
   }
 
   // bridge main <-> helper process
