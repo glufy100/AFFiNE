@@ -14,7 +14,12 @@ import { DocRecordList } from '../entities/record-list';
 import { DocCreated, DocInitialized } from '../events';
 import type { DocCreateMiddleware } from '../providers/doc-create-middleware';
 import { DocScope } from '../scopes/doc';
-import { readSpreadsheet, restoreSpreadsheet } from '../spreadsheet-storage';
+import {
+  defaultViewKey,
+  readSpreadsheet,
+  restoreSpreadsheet,
+  spreadsheetMap,
+} from '../spreadsheet-storage';
 import type { DocPropertiesStore } from '../stores/doc-properties';
 import type { DocsStore } from '../stores/docs';
 import type { DocCreateOptions } from '../types';
@@ -155,6 +160,11 @@ export class DocsService extends Service {
     }
     if (options.skipInit !== true) {
       initDocFromProps(docStore, options.docProps, options);
+    }
+    // A sheet is a document view. Keep the underlying Page or Edgeless
+    // mode intact and set the opening preference before publishing DocCreated.
+    if (options.openAsSpreadsheet) {
+      spreadsheetMap(docStore.spaceDoc).set(defaultViewKey, 'sheet');
     }
     const docRecord = this.list.doc$(id).value;
     if (!docRecord) {

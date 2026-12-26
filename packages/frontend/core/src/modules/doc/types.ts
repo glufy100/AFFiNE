@@ -5,6 +5,7 @@ export interface DocCreateOptions {
   id?: string;
   title?: string;
   primaryMode?: DocMode;
+  openAsSpreadsheet?: boolean;
   skipInit?: boolean;
   docProps?: DocProps;
   isTemplate?: boolean;

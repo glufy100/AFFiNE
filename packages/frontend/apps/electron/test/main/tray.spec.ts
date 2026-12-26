@@ -98,6 +98,7 @@ describe('tray menu', () => {
       'Open Journal',
       'New Page',
       'New Edgeless',
+      'New spreadsheet',
       undefined,
       'Open AFFiNE',
       'Menubar settings...',
@@ -106,12 +107,20 @@ describe('tray menu', () => {
       'Quit AFFiNE Completely...',
     ]);
 
+    await getOrCreateI18n().changeLanguage('fr');
+    expect(labels()?.slice(1, 4)).toEqual([
+      'Nouvelle page',
+      'Nouveau mode sans bords',
+      'Nouveau tableur',
+    ]);
+
     await getOrCreateI18n().changeLanguage('zh-Hans');
 
     expect(labels()).toEqual([
       '打开日记',
       '新建文档',
       '新建无界页面',
+      '新建电子表格',
       undefined,
       '打开 AFFiNE',
       '菜单栏设置...',

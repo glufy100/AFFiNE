@@ -1,6 +1,6 @@
 import { Subject } from 'rxjs';
 
-export type NewPageAction = 'page' | 'edgeless' | 'default';
+export type NewPageAction = 'page' | 'edgeless' | 'spreadsheet' | 'default';
 
 export const applicationMenuSubjects = {
   newPageAction$: new Subject<NewPageAction>(),

@@ -1,4 +1,5 @@
 import {
+  defaultViewKey,
   spreadsheetKey,
   spreadsheetMap,
 } from '@affine/core/modules/doc/spreadsheet-storage';
@@ -19,7 +20,7 @@ export {
   sheetColumns,
   sheetRows,
 } from '@affine/reader/spreadsheet';
-export const defaultViewKey = 'defaultView';
+export { defaultViewKey };
 
 export type SheetMap = YMap<string>;
 
@@ -69,8 +70,13 @@ export function setSheetOpen(
 
 export function setDefaultDocumentMode(
   editor: Editor,
-  mode: 'page' | 'edgeless'
+  mode: 'page' | 'edgeless' | 'spreadsheet'
 ) {
+  if (mode === 'spreadsheet') {
+    sheetMap(editor).set(defaultViewKey, 'sheet');
+    setSheetOpen(editor, true);
+    return;
+  }
   setSheetOpen(editor, false);
   sheetMap(editor).delete(defaultViewKey);
   editor.setMode(mode);
