@@ -605,11 +605,9 @@ test('a live sheet chart stays in its column through edits, reload and stacking'
 
   // Charts created in a note are available through the spreadsheet library.
   await sheetButton.click();
-  await page
-    .getByTestId('sheet-header-actions')
-    .getByRole('button', { name: 'Library' })
-    .click();
-  const library = page.getByRole('dialog', { name: 'Insert chart' });
+  await page.getByTestId('header-dropDownButton').click();
+  await page.getByTestId('spreadsheet-library').click();
+  const library = page.getByRole('dialog', { name: 'Library' });
   await library.getByLabel('Insert into').selectOption({ label: 'Page' });
   await library.getByRole('button', { name: 'Place', exact: true }).click();
   await expect(placed).toBeVisible();

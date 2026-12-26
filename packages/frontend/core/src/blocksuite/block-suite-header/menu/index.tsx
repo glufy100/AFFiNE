@@ -13,7 +13,10 @@ import { useEnableCloud } from '@affine/core/components/hooks/affine/use-enable-
 import { useExportPage } from '@affine/core/components/hooks/affine/use-export-page';
 import { Export, MoveToTrash } from '@affine/core/components/page-list';
 import { IsFavoriteIcon } from '@affine/core/components/pure/icons';
-import { useSpreadsheetMode } from '@affine/core/components/spreadsheet/spreadsheet';
+import {
+  openSpreadsheetLibrary,
+  useSpreadsheetMode,
+} from '@affine/core/components/spreadsheet/spreadsheet';
 import { useSpreadsheetCsv } from '@affine/core/components/spreadsheet/use-csv';
 import { useDefaultModeOptions } from '@affine/core/components/spreadsheet/use-default-mode-options';
 import { useDetailPageHeaderResponsive } from '@affine/core/desktop/pages/workspace/detail-page/use-header-responsive';
@@ -456,6 +459,16 @@ const PageHeaderMenuItem = ({
           disabled={!canEdit || isReadOnlyMode}
         >
           {t['com.affine.spreadsheet.chart.insert']()}
+        </MenuItem>
+      )}
+      {sheetOpen && (
+        <MenuItem
+          prefixIcon={<ChartPanelIcon />}
+          data-testid="spreadsheet-library"
+          onSelect={() => openSpreadsheetLibrary(editorService.editor)}
+          disabled={!canEdit || isReadOnlyMode}
+        >
+          {t['com.affine.spreadsheet.library']()}
         </MenuItem>
       )}
       {sheetOpen && (

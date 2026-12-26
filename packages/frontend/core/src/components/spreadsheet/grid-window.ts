@@ -8,6 +8,7 @@ import {
   type SheetMap,
   sheetRows,
 } from './model';
+import { editSheet } from './sheet-history';
 import {
   cellAt,
   contains,
@@ -71,12 +72,13 @@ export function createGridWindow(
     handle.ondblclick = e => {
       e.preventDefault();
       e.stopPropagation();
-      map.delete(key);
+      editSheet(map, () => map.delete(key));
     };
     handle.onpointerdown = e => {
       if (e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
+      viewport.focus({ preventScroll: true });
       const start = horizontal ? e.clientX : e.clientY;
       const initial = horizontal ? widthAt(index) : heightAt(index);
       const rect = heading.getBoundingClientRect();
@@ -110,7 +112,7 @@ export function createGridWindow(
       };
       handle.onpointerup = () => {
         end();
-        if (size !== initial) map.set(key, String(size));
+        if (size !== initial) editSheet(map, () => map.set(key, String(size)));
       };
       handle.onpointercancel = end;
     };

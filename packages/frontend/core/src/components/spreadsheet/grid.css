@@ -1087,6 +1087,11 @@ dialog.spreadsheet-chart-expanded {
   container: sheet-actions / inline-size;
   -webkit-app-region: no-drag;
 }
+@container detail-page-header (width < 870px) {
+  .spreadsheet-header-actions {
+    flex-basis: 152px;
+  }
+}
 .spreadsheet-header-actions:empty {
   display: none;
 }
@@ -1213,4 +1218,27 @@ dialog.spreadsheet-chart-expanded {
 .spreadsheet-header-actions
   .spreadsheet-action[aria-pressed='true']:not(.spreadsheet-primary-action) {
   color: var(--affine-primary-color, #228be6);
+}
+
+.spreadsheet-library-modal .spreadsheet-chart-library {
+  max-height: none;
+  border-top: 0;
+  padding: 18px;
+}
+.spreadsheet-library-modal .spreadsheet-chart-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.spreadsheet-library-modal .spreadsheet-chart-toolbar label:not([hidden]) {
+  display: grid;
+  gap: 4px;
+  color: var(--affine-text-secondary-color);
+}
+.spreadsheet-library-modal .spreadsheet-chart-toolbar select {
+  width: 100%;
+  color: var(--affine-text-primary-color);
+}
+.spreadsheet-library-modal .spreadsheet-chart-status:not(:empty) {
+  margin: 0 18px 16px;
 }

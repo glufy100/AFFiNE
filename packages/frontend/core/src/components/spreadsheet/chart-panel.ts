@@ -34,6 +34,7 @@ import {
 } from './chart-source-form';
 import { sheetButton } from './controls';
 import { calculateSheet, type SheetMap } from './model';
+import { editSheet } from './sheet-history';
 
 export type InsertChartImage = (image: Blob, caption: string) => Promise<void>;
 
@@ -299,7 +300,7 @@ export function mountChartDialog(
       return;
     }
     const key = editing ?? chartPrefix + nanoid();
-    map.set(key, JSON.stringify(chart));
+    editSheet(map, () => map.set(key, JSON.stringify(chart)));
     if (editing) panel.close();
     else await place(key, true);
   }
@@ -383,7 +384,7 @@ export function mountChartDialog(
       key?: string,
       options?: ChartOptions,
       initialType?: ChartType,
-      section?: 'filters'
+      section?: 'filters' | 'library'
     ) {
       if (panel.open || panel.busy || disposed) return;
       editing = key;
@@ -418,6 +419,17 @@ export function mountChartDialog(
         );
         reuse.selectedIndex = 0;
         reuseLabel.hidden = placeExisting.hidden = !reuse.length;
+      }
+      if (section === 'library') {
+        const target = destination.closest('label');
+        if (target) library.prepend(target);
+        panel.show({
+          heading: I18n['com.affine.spreadsheet.library'](),
+          editing: false,
+          libraryOnly: true,
+          submit: () => {},
+        });
+        return;
       }
       const isEditing = Boolean(key || note);
       panel.show({

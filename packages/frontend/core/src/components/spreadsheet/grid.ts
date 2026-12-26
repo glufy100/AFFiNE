@@ -2,6 +2,9 @@ import { I18n } from '@affine/i18n';
 
 import { mountCanvasCharts, placeSheetChart } from './canvas-charts';
 import {
+  asCheckboxState,
+  beforeCheckbox,
+  clearSheetCell,
   isSheetCheckboxKey,
   setSheetCell,
   sheetCheckboxState,
@@ -24,6 +27,7 @@ import {
   type SheetMap,
   sheetRows,
 } from './model';
+import { bindSheetHistory, editSheet } from './sheet-history';
 import {
   canWrite,
   cellAt,
@@ -85,6 +89,7 @@ export function mountSpreadsheet(
     compact?: { grip: HTMLElement; actions: HTMLElement[] };
     initialCell?: string;
     savedViewport?: SpreadsheetViewport;
+    registerLibrary?: (show: () => void) => () => void;
     onViewportChange?: (state: SpreadsheetViewport) => void;
   } = {}
 ) {
@@ -133,6 +138,11 @@ export function mountSpreadsheet(
   }
   const chartDialog =
     !options.compact && !readonly ? mountChartDialog(map, destinations) : null;
+  const unregisterLibrary = chartDialog
+    ? options.registerLibrary?.(() =>
+        chartDialog.show(undefined, undefined, undefined, 'library')
+      )
+    : undefined;
   if (chartDialog) {
     const insert = element(
       'button',
@@ -144,19 +154,11 @@ export function mountSpreadsheet(
     insert.onclick = () => {
       const create = () =>
         placeSheetChart(map, createSheetChart(map), chartViewport, viewport);
-      if (map.doc) map.doc.transact(create);
-      else create();
+      editSheet(map, create);
+      currentCell()?.focus({ preventScroll: true });
     };
-    const library = element(
-      'button',
-      'spreadsheet-action',
-      I18n['com.affine.spreadsheet.library']()
-    );
-    library.type = 'button';
-    library.onclick = () => chartDialog.show();
     actionIcon(insert, 'M4 20V4M4 20h16M8 16v-5m5 5V5m5 11V8');
-    actionIcon(library, 'M4 4v16M8 4v16M12 5v15M16 5l4 14');
-    actions.append(insert, library);
+    actions.append(insert);
   }
 
   const formula = element('form', 'spreadsheet-formula');
@@ -206,9 +208,10 @@ export function mountSpreadsheet(
   let rules = sheetRules(map),
     merged = merges(map);
   clearFilters.onclick = () => {
-    map.doc?.transact(() => {
+    editSheet(map, () => {
       for (const r of rules) if (r.kind === 'filter') map.delete(r.id);
     });
+    currentCell()?.focus({ preventScroll: true });
   };
   const footer = element(
     'footer',
@@ -232,22 +235,74 @@ export function mountSpreadsheet(
   const formatting = readonly
     ? null
     : mountFormatToolbar(map, currentAddress, currentCell, viewport);
-  checkboxAction.onclick = () => {
-    finish(true);
-    const id = currentAddress();
-    if (
-      linkedCell(map, id) !== undefined ||
-      (!map.has('checkbox:' + id) && !canWrite(rules, id, raw(id) || 'FAUX'))
-    ) {
-      status.textContent = I18n['com.affine.spreadsheet.invalid-value']();
-      return;
+  const stopHistory = formatting
+    ? bindSheetHistory(map, [surface, controls, formatting.toolbar])
+    : undefined;
+  function selectedCells() {
+    if (!extent) return filtered.has(selection.row) ? [] : [currentAddress()];
+    const { a, b } = normalized(selection, extent);
+    const limit = 50_000;
+    if ((b.row - a.row + 1) * (b.column - a.column + 1) > limit) {
+      status.textContent = I18n['com.affine.spreadsheet.csv.cell-limit']({
+        limit: String(limit),
+      });
+      return [];
     }
-    const changed = toggleSheetCheckbox(map, id);
-    status.textContent = changed
-      ? ''
-      : I18n['com.affine.spreadsheet.checkbox.invalid']();
-    if (changed) currentCell()?.focus({ preventScroll: true });
-  };
+    const result: string[] = [];
+    for (let row = a.row; row <= b.row; row++) {
+      if (filtered.has(row)) continue;
+      for (let column = a.column; column <= b.column; column++) {
+        const merge = merged.find(m => contains(m, { row, column }));
+        const id = address(row, column);
+        if (!merge || cellAt(merge.a) === id) result.push(id);
+      }
+    }
+    return result;
+  }
+  // Check the whole selection before writing. A linked or invalid cell must
+  // never leave half a range cleared or converted to checkboxes.
+  function changeSelection(action: 'checkbox' | 'clear') {
+    const clear = action === 'clear';
+    if (readonly || finish(true) === false) return;
+    const ids = selectedCells();
+    if (!ids.length) return;
+    const remove = sheetCheckboxState(map, currentAddress()) !== undefined;
+    const changes: string[] = [];
+    for (const id of ids) {
+      if (linkedCell(map, id) !== undefined) {
+        status.textContent = I18n['com.affine.spreadsheet.linked-cell']();
+        return;
+      }
+      const active = sheetCheckboxState(map, id) !== undefined;
+      if (!clear && active !== remove) continue;
+      const state = asCheckboxState(raw(id));
+      if (!clear && !remove && state === undefined) {
+        status.textContent = I18n['com.affine.spreadsheet.checkbox.invalid']();
+        return;
+      }
+      const next = clear
+        ? ''
+        : remove
+          ? beforeCheckbox(map, id)
+          : state
+            ? 'VRAI'
+            : 'FAUX';
+      if (!canWrite(rules, id, next)) {
+        status.textContent = I18n['com.affine.spreadsheet.invalid-value']();
+        return;
+      }
+      changes.push(id);
+    }
+    editSheet(map, () => {
+      for (const id of changes) {
+        if (clear) clearSheetCell(map, id);
+        else toggleSheetCheckbox(map, id);
+      }
+    });
+    status.textContent = '';
+    currentCell()?.focus({ preventScroll: true });
+  }
+  checkboxAction.onclick = () => changeSelection('checkbox');
   if (options.compact) {
     formula.prepend(options.compact.grip);
     if (!readonly) {
@@ -289,6 +344,20 @@ export function mountSpreadsheet(
     formulaInput.readOnly = readonly || linked;
     const checkbox = sheetCheckboxState(map, currentAddress()) !== undefined;
     checkboxAction.setAttribute('aria-pressed', String(checkbox));
+    const label = checkbox
+      ? I18n['com.affine.spreadsheet.checkbox.remove']()
+      : I18n['com.affine.spreadsheet.checkbox.name']();
+    checkboxAction.setAttribute('aria-label', label);
+    if (options.compact) checkboxAction.textContent = checkbox ? '☒' : '☑';
+    else if (checkboxAction.textContent !== label) {
+      checkboxAction.textContent = label;
+      actionIcon(
+        checkboxAction,
+        checkbox
+          ? 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 9l6 6m0-6-6 6'
+          : 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 12l3 3 5-6'
+      );
+    }
     checkboxAction.title = checkbox
       ? I18n['com.affine.spreadsheet.checkbox.remove']()
       : I18n['com.affine.spreadsheet.checkbox.add']();
@@ -313,7 +382,8 @@ export function mountSpreadsheet(
       );
       input.onchange = event => {
         const checkbox = event.currentTarget as HTMLInputElement;
-        write(id, checkbox.checked ? 'VRAI' : 'FAUX');
+        if (!write(id, checkbox.checked ? 'VRAI' : 'FAUX'))
+          checkbox.checked = !checkbox.checked;
       };
       cell.replaceChildren(input);
     }
@@ -386,7 +456,7 @@ export function mountSpreadsheet(
       formulaInput.value = raw(key);
       return false;
     }
-    setSheetCell(map, key, value);
+    editSheet(map, () => setSheetCell(map, key, value));
     return true;
   }
 
@@ -420,7 +490,7 @@ export function mountSpreadsheet(
   mergeAction.onclick = () => {
     const active = selectedMerge();
     const area = active ?? normalized(selection, extent ?? selection);
-    if (toggleMerge(map, area, !!active)) select(area.a);
+    if (editSheet(map, () => toggleMerge(map, area, !!active))) select(area.a);
     else status.textContent = I18n['com.affine.spreadsheet.merge-conflict']();
   };
   function extend(to: Position) {
@@ -771,7 +841,7 @@ export function mountSpreadsheet(
       else start(event.key);
     } else if (event.key === 'F2') start();
     else if (event.key === 'Backspace' || event.key === 'Delete')
-      write(currentAddress(), '');
+      changeSelection('clear');
     else if (event.key.length === 1) start(event.key);
     else return;
     event.preventDefault();
@@ -810,8 +880,7 @@ export function mountSpreadsheet(
     const paste = () => {
       for (const [key, value] of writes) setSheetCell(map, key, value);
     };
-    if (map.doc) map.doc.transact(paste);
-    else paste();
+    editSheet(map, paste);
   };
 
   function updateLayout() {
@@ -865,6 +934,8 @@ export function mountSpreadsheet(
       write(currentAddress(), formulaInput.value, formulaOriginal);
     window.removeEventListener('pointerup', endDrag);
     window.removeEventListener('pointercancel', endDrag);
+    stopHistory?.();
+    unregisterLibrary?.();
     offProjection();
     map.unobserve(onSheetChange);
     disposeCharts?.();

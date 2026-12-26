@@ -15,6 +15,7 @@ import { render, type TemplateResult } from 'lit';
 
 import { cellStyle, clearCellStyle, setCellStyle } from './format';
 import type { SheetMap } from './model';
+import { editSheet } from './sheet-history';
 
 export function mountFormatToolbar(
   map: SheetMap,
@@ -38,7 +39,7 @@ export function mountFormatToolbar(
     node.tabIndex = 0;
     node.tooltip = label;
     node.iconContainerPadding = 6;
-    node.onclick = action;
+    node.onclick = () => editSheet(map, action);
     node.onkeydown = event => {
       if (event.key === ' ') {
         event.preventDefault();
@@ -125,7 +126,8 @@ export function mountFormatToolbar(
     input.className = 'spreadsheet-format-color';
     input.tabIndex = -1;
     input.setAttribute('aria-label', label);
-    input.onchange = () => setCellStyle(map, address(), style, input.value);
+    input.onchange = () =>
+      editSheet(map, () => setCellStyle(map, address(), style, input.value));
     const trigger = button(label, icon, () => input.click());
     trigger.append(input);
     input.onclick = event => event.stopPropagation();
@@ -195,6 +197,7 @@ export function mountFormatToolbar(
   document.addEventListener('scroll', position, true);
   window.addEventListener('resize', position);
   return {
+    toolbar,
     refresh,
     show(focus = false) {
       if (!toolbar.isConnected) document.body.append(toolbar);

@@ -10,15 +10,17 @@ In a fresh local demo workspace, open **First Folder → Explore charts**. On mo
 
 Open **All docs**, click the arrow beside **New doc** and choose **New spreadsheet**. For an existing document, choose **Spreadsheet** in its header. Choose **… → Default to Spreadsheet mode** to open that document in the sheet next time. On Mac, **New spreadsheet** is also available in the AFFiNE menu bar icon.
 
-The spreadsheet actions appear just after **…** in the document header. On narrow windows, hover over the icons for their labels. **Insert chart**, **Library** and **Checkbox** stay in this row. **Merge cells** appears when you select a range. Presentation remains available in the other document modes.
+The spreadsheet actions appear just after **…** in the document header. On narrow windows, hover over the icons for their labels. Use **Insert chart** to create a chart. Open **… → Library** to place an existing chart or import a JSON file. **Merge cells** appears when you select a range. Presentation remains available in the other document modes.
 
 | Task           | Steps                                                                                                                                                                            |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Move around    | Enter an address such as `B12` in **Go to cell** and press Enter. Use arrows to scroll across the sheet. Tab and Shift+Tab leave the grid at the last and first visible columns. |
 | Edit a cell    | Double-click it, press F2 or use **Value or formula**. Press Enter to commit the edit or Escape to cancel an in-cell edit.                                                       |
 | Use a formula  | Start with `=`. Type `=SU`, select a suggestion with the arrow keys and press Tab to complete its name. Try `=SUM(B2:B4)` or `=IF(B3>15;"High";"Low")`.                          |
-| Add a checkbox | Select a blank cell or one containing 0 or 1. Choose **Checkbox**. Click the box to toggle it or choose **Checkbox** again to remove the control.                                |
+| Add a checkbox | Select a blank cell or one containing 0 or 1. Choose **Checkbox**. Click the box to toggle it. Choose **Remove checkbox** to restore the previous value, or press Delete to clear the cell.                                |
 | Format cells   | Click a cell to open its floating toolbar. Choose text style, alignment, text color or fill. Press Escape to dismiss the toolbar.                                                |
+
+You can also select a rectangle of empty cells and choose **Checkbox** once. Select the same range and choose **Remove checkbox** to remove the controls together. A cell that was empty before stays empty when you remove its checkbox.
 
 To adjust a column, drag the right edge of its letter. To adjust a row, drag the bottom edge of its number. Double-click an edge to reset its size.
 
@@ -59,6 +61,8 @@ Use **Data** to filter, sort or group rows. Use **Style** to adjust the chart ty
 
 ### Use the keyboard
 
+Press **Cmd+Z** on Mac or **Ctrl+Z** on Windows and Linux to undo the last spreadsheet edit. Add **Shift** to redo it. While typing in a cell or the formula bar, the shortcut edits the draft. After Enter it undoes the committed edit. Edits made through the local MCP have a separate undo history.
+
 - In **Settings**, focus the **Data** or **Style** tab and use the left and right arrows to switch between them. The editor keeps your draft in both tabs. Choose **Save** to apply it or press Escape to cancel.
 - On a chart, use Tab to reach a legend entry. Press Enter or Space to hide or show that series. Focus stays on the entry so you can toggle it again. Activate a data point to inspect its source rows when available.
 - On the Edgeless canvas, focus the spreadsheet’s move or resize handle and press an arrow key. The grid moves or changes size by 12 canvas units per press.
@@ -74,7 +78,7 @@ In Page, click the plot once to select its block. Press Backspace or Delete to r
 - **Import a file.** In Spreadsheet, choose **… → Import CSV**. Use a UTF-8 file up to 10 MiB. Each import or paste accepts up to 250,000 cells, including blanks. Commas, semicolons and tabs are supported. Press **Cmd+Shift+V** on Mac or **Ctrl+Shift+V** elsewhere with a cell selected to open **Paste data**. Both operations start at A1 and overwrite cells in the imported area. Try a new document first if you need to keep existing values.
 - **Export values.** Use **… → Export → Export as CSV**. On mobile, choose **Export as CSV** directly in the document menu. CSV stores calculated values and checkbox states. A formula can display **TRUE** in English and **VRAI** in French. CSV keeps the original **VRAI** and **FAUX** values for compatibility. A leading apostrophe protects text that another spreadsheet might interpret as a formula. AFFiNE shows the original text when you import the file again. To restore checkbox controls after import, select the cells individually and choose **Checkbox**. If the file contains one cell address per line, keep the original export filename so the importer can restore the positions.
 - **Save an editable copy.** On desktop, choose **… → Export → Export to Snapshot**. Restore the `.bs.zip` file through **… → Import → Snapshot**. A snapshot preserves formulas, interactive controls, formatting and live chart links.
-- **Share a chart.** Choose **Export chart** and download a PNG or SVG. Use **Export as JSON** to keep a snapshot of the chart values and style. In the destination spreadsheet, choose **Library → Import chart from JSON**. To keep the source cells editable, transfer the full document snapshot.
+- **Share a chart.** Choose **Export chart** and download a PNG or SVG. Use **Export as JSON** to keep a snapshot of the chart values and style. In the destination spreadsheet, choose **… → Library → Import chart from JSON**. To keep the source cells editable, transfer the full document snapshot.
 
 For links to a sheet on another page, live database ranges and conditional formatting, see [Local MCP](local-mcp.md#connect-data-across-pages).
 

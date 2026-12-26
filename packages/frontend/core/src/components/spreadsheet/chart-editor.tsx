@@ -9,6 +9,7 @@ import { type ChartSnapshot, chartTypes } from './chart-model';
 
 type EditorOptions = {
   heading: string;
+  libraryOnly?: boolean;
   editing: boolean;
   disabled?: boolean;
   focusFilters?: () => void;
@@ -35,6 +36,7 @@ function attach(element: HTMLElement) {
 
 function ChartEditor({
   heading,
+  libraryOnly,
   editing,
   disabled,
   focusFilters,
@@ -94,6 +96,28 @@ function ChartEditor({
     };
   }
 
+  if (libraryOnly) {
+    return (
+      <Modal
+        open
+        title={heading}
+        width="min(420px,calc(100dvw - 24px))"
+        onOpenChange={open => {
+          if (!open) close();
+        }}
+        closeButtonOptions={{
+          'aria-label': I18n['com.affine.spreadsheet.chart.settings-close'](),
+        }}
+        contentOptions={{
+          className:
+            'spreadsheet-chart-dialog spreadsheet-chart-config spreadsheet-library-modal',
+        }}
+      >
+        <div className="spreadsheet-chart-library" ref={attach(library)} />
+        <div ref={attach(status)} />
+      </Modal>
+    );
+  }
   return (
     <Modal
       open
@@ -280,7 +304,7 @@ export function createChartEditor(snapshot: () => ChartSnapshot) {
         },
         () => {}
       );
-      preview();
+      if (!options.libraryOnly) preview();
     },
   };
 }
