@@ -1,3 +1,4 @@
+import type { SheetChart } from './chart-model';
 import type { SheetMap } from './model';
 export type LinkSpec = {
   sourceDocId: string;
@@ -7,7 +8,49 @@ export type LinkSpec = {
   columns?: string[];
   header?: boolean;
 };
+export type ChartReference = {
+  kind: 'reference';
+  sourceDocId: string;
+  chartId: string;
+};
+export function chartReference(
+  map: SheetMap,
+  key: string
+): ChartReference | undefined {
+  const raw = map.get(key);
+  if (!key.startsWith('chart:') || !raw) return;
+  try {
+    const ref = JSON.parse(raw);
+    if (
+      ref?.kind === 'reference' &&
+      typeof ref.sourceDocId === 'string' &&
+      ref.sourceDocId &&
+      typeof ref.chartId === 'string' &&
+      ref.chartId
+    )
+      return {
+        kind: 'reference',
+        sourceDocId: ref.sourceDocId,
+        chartId: ref.chartId,
+      };
+  } catch {
+    /* Invalid metadata is not a link. */
+  }
+  return;
+}
+export function chartReferences(map: SheetMap) {
+  const refs = new Map<string, ChartReference>();
+  for (const key of map.keys()) {
+    const ref = chartReference(map, key);
+    if (ref) refs.set(key, ref);
+  }
+  return refs;
+}
+export function protectedChart(map: SheetMap, key: string) {
+  return map.has('chart-protected:' + key);
+}
 type Values = {
+  charts?: Map<string, SheetChart>;
   cells: Map<string, string>;
   sources: Map<string, (cell: string) => string>;
   issues: string[];

@@ -4,12 +4,14 @@ import { app, type IpcMainInvokeEvent } from 'electron';
 
 import { LOCAL_MCP_CHANNEL } from '../../shared/type';
 import { beforeAppQuit } from '../cleanup';
+import { normalize, readOnly, readPreference, remember } from './preferences';
 import { clientPath, LocalMcpServer } from './server';
 import type { Grants } from './tools';
 
 type Owner = {
   sender: Electron.WebContents;
   directory: string;
+  workspaceId: string;
   server: LocalMcpServer;
   stop: () => void;
 };
@@ -28,7 +30,7 @@ beforeAppQuit(() => {
 });
 
 export const localMcpHandlers = {
-  async start(event: IpcMainInvokeEvent, workspace: string) {
+  async start(event: IpcMainInvokeEvent, workspace: string, restore = false) {
     const { sender } = event;
     if (
       owners.size >= 8 ||
@@ -56,7 +58,9 @@ export const localMcpHandlers = {
       typeof scope[1] !== 'string'
     )
       return null;
-    const [flavour] = scope;
+    const [flavour, workspaceId] = scope;
+    const grants = restore ? readPreference(directory) : readOnly;
+    if (!grants) return null;
     // Send document requests only to the tab that granted access. The normal
     // main-process event bus broadcasts to every subscribed tab.
     const server = new LocalMcpServer(
@@ -76,24 +80,44 @@ export const localMcpHandlers = {
       sender.off('render-process-gone', stop);
       server.stop();
     };
-    owners.set(server.session, { directory, sender, server, stop });
+    owners.set(server.session, {
+      directory,
+      workspaceId,
+      sender,
+      server,
+      stop,
+    });
     sender.once('destroyed', stop);
     sender.on('did-start-navigation', navigate);
     sender.once('render-process-gone', stop);
     try {
-      return await server.start(join(__dirname, 'local-mcp.js'));
+      const config = await server.start(join(__dirname, 'local-mcp.js'));
+      if (!owners.has(server.session)) return null;
+      if (!restore) remember(directory, grants, workspaceId);
+      server.setGrants(grants);
+      return { ...config, grants };
     } catch {
       stop();
       throw new Error('Local MCP could not start');
     }
   },
-  stop(event: IpcMainInvokeEvent, session: string) {
-    ownedBy(event, session)?.stop();
+  stop(event: IpcMainInvokeEvent, session: string, disable = false) {
+    const owner = ownedBy(event, session);
+    if (!owner) return;
+    owner.stop();
+    if (disable) remember(owner.directory, null);
   },
   setGrants(event: IpcMainInvokeEvent, session: string, grants: Grants) {
     const active = ownedBy(event, session);
-    active?.server.setGrants(grants);
-    return !!active;
+    if (!active) return false;
+    try {
+      remember(active.directory, grants, active.workspaceId);
+      active.server.setGrants(normalize(grants));
+      return true;
+    } catch {
+      active.stop();
+      return false;
+    }
   },
   reply(
     event: IpcMainInvokeEvent,

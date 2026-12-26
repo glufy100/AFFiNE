@@ -9,6 +9,7 @@ import {
   readChartDataSettings,
   readChartStyle,
 } from './chart-settings';
+import { projections } from './live-values';
 import { address, calculateSheet, coordinates, type SheetMap } from './model';
 
 export const chartPrefix = 'chart:';
@@ -358,7 +359,7 @@ function readRangeSeries(items: unknown[]): ChartRangeSeries[] {
 
 // A document can contain charts from older clients. Keep valid settings and
 // skip malformed entries without preventing the other charts from opening.
-function readSheetChart(source: string): SheetChart | undefined {
+export function readSheetChart(source: string): SheetChart | undefined {
   const saved = decode(source);
   if (!saved) return;
   if (saved.kind === 'snapshot') {
@@ -406,7 +407,7 @@ export function chartsIn(map: SheetMap) {
   const charts: { key: string; chart: SheetChart }[] = [];
   map.forEach((value, key) => {
     if (!key.startsWith(chartPrefix)) return;
-    const chart = readSheetChart(value);
+    const chart = readSheetChart(value) ?? projections(map)?.charts?.get(key);
     if (chart) charts.push({ key, chart });
   });
   return charts;

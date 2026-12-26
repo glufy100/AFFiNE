@@ -27,6 +27,12 @@ import {
   validChartRanges,
 } from '@affine/core/components/spreadsheet/chart-model';
 import { ownChartSnapshot } from '@affine/core/components/spreadsheet/chart-own-data';
+import { originalChart } from '@affine/core/components/spreadsheet/live-sources';
+import {
+  chartReference,
+  chartReferences,
+  protectedChart,
+} from '@affine/core/components/spreadsheet/live-values';
 import { calculateSheet } from '@affine/core/components/spreadsheet/model';
 import {
   spreadsheetKey,
@@ -36,12 +42,15 @@ import type { Store } from '@blocksuite/affine/store';
 import { nanoid } from 'nanoid';
 
 import {
+  type Access,
   type Args,
+  assertVisible,
   type Call,
   container,
   McpError,
   pageOf,
   requireBlock,
+  withPage,
 } from './access';
 import { surfaceOf, xywh } from './canvas';
 import { revisionOf } from './revision';
@@ -115,7 +124,14 @@ export function listCharts(store: Store, offset?: number, select?: string) {
   const blocks = store.getModelsByFlavour([
     chartBlockFlavour,
   ]) as ChartBlockModel[];
-  const all = [...blocks, ...sheet];
+  // A remote alias used by note/canvas blocks does not itself put a
+  // second visible chart on the destination spreadsheet.
+  const all = [
+    ...blocks,
+    ...sheet.filter(
+      ({ key }) => !map || !chartReference(map, key) || map.has('sheet:' + key)
+    ),
+  ];
   const entries = pageOf(
     select ? all.filter(e => ('key' in e ? e.key : e.id) === select) : all,
     offset,
@@ -129,6 +145,7 @@ export function listCharts(store: Store, offset?: number, select?: string) {
         const snapshot = chartSnapshot(entry.chart, calculate);
         return {
           chartId: entry.key,
+          definition: map && chartReference(map, entry.key),
           placement: 'spreadsheet',
           source: entry.chart,
           points: snapshot.points,
@@ -153,6 +170,7 @@ export function listCharts(store: Store, offset?: number, select?: string) {
               : undefined;
       return {
         chartId: entry.id,
+        definition: map && chartReference(map, sheetChart),
         sharedChartId:
           mode === 'sheet' && !linkedChart ? sheetChart : undefined,
         placement:
@@ -189,7 +207,8 @@ export function chartTool(
     | 'list_charts'
     | 'list_chart_sources'
     | 'delete_chart'
-  >
+  >,
+  verifiedUnused = false
 ) {
   if (call.name === 'list_charts') return listCharts(store, call.args.offset);
   if (call.name === 'list_chart_sources') {
@@ -205,6 +224,15 @@ export function chartTool(
   }
   if (call.name === 'delete_chart') {
     const { chartId } = call.args;
+    if (
+      !verifiedUnused &&
+      protectedChart(spreadsheetMap(store.spaceDoc), chartId)
+    )
+      throw new McpError(
+        'Chart definition is shared with another page.',
+        'IN_USE',
+        { chartId }
+      );
     if (chartId.startsWith(chartPrefix)) {
       const blocks = store.getModelsByFlavour([
         chartBlockFlavour,
@@ -215,7 +243,11 @@ export function chartTool(
         );
       if (
         !store.spaceDoc.share.has(spreadsheetKey) ||
-        !deleteUnlinkedChart(spreadsheetMap(store.spaceDoc), chartId)
+        !deleteUnlinkedChart(
+          spreadsheetMap(store.spaceDoc),
+          chartId,
+          verifiedUnused
+        )
       )
         throw new McpError('Unknown chart or still placed on the canvas.');
     } else {
@@ -231,6 +263,19 @@ export function chartTool(
     return { removed: chartId };
   }
   if (call.name === 'reference_chart') return referenceChart(store, call.args);
+  if (call.name === 'update_chart') {
+    const id = call.args.chartId;
+    const key = id.startsWith(chartPrefix)
+      ? id
+      : (store.getModelById(id) as ChartBlockModel | null)?.props.sheetChart;
+    const ref = key && chartReference(spreadsheetMap(store.spaceDoc), key);
+    if (ref)
+      throw new McpError(
+        'Update the original definition on its source page.',
+        'CHART_REFERENCE',
+        { sourceDocId: ref.sourceDocId, chartId: ref.chartId }
+      );
+  }
   const props = optionsFor(store, call.args);
   if (
     call.name === 'update_chart'
@@ -311,6 +356,169 @@ export function chartTool(
   };
 }
 
+// A guard contains no destination data or workspace secrets. When an owner
+// explicitly asks to delete a previously shared definition, fail closed if
+// any active page cannot be checked or still references it.
+export async function deleteSharedChart(
+  access: Access,
+  call: Call<'delete_chart'>
+) {
+  const { docId, chartId } = call.args;
+  const marker = 'chart-protected:' + chartId;
+  const protectedSource = await withPage(access, docId, store =>
+    spreadsheetMap(store.spaceDoc).get(marker)
+  );
+  if (!protectedSource)
+    return withPage(access, docId, store => chartTool(store, call), true);
+  const ids = [...access.docs.list.nonTrashDocsIds$.value];
+  for (const id of ids) {
+    if (id === docId) continue;
+    const used = await withPage(
+      access,
+      id,
+      store =>
+        store.spaceDoc.share.has(spreadsheetKey) &&
+        [...chartReferences(spreadsheetMap(store.spaceDoc)).values()].some(
+          ref => ref.chartId === chartId && ref.sourceDocId === docId
+        )
+    );
+    if (used)
+      throw new McpError(
+        'Chart definition is still used by another page.',
+        'IN_USE',
+        { chartId }
+      );
+  }
+  return withPage(
+    access,
+    docId,
+    store => {
+      if (access.docs.list.nonTrashDocsIds$.value.some(id => !ids.includes(id)))
+        throw new McpError('Workspace changed. Retry.', 'REVISION_CONFLICT');
+      const map = spreadsheetMap(store.spaceDoc);
+      if (map.get(marker) !== protectedSource)
+        throw new McpError('References changed. Retry.', 'REVISION_CONFLICT');
+      const result = chartTool(store, call, true);
+      map.delete(marker);
+      return result;
+    },
+    true
+  );
+}
+
+export async function referenceAcrossPages(
+  access: Access,
+  args: Args<'reference_chart'>,
+  ownerId: string
+) {
+  // Marking a definition protects it from accidental deletion. Both the
+  // workspace ACL and the separate edit grant must permit that metadata edit.
+  if (!access.grants?.().edit)
+    throw new McpError(
+      'Sharing across pages needs edit permission on the source.',
+      'FORBIDDEN'
+    );
+  return withPage(
+    { ...access, capture: undefined },
+    ownerId,
+    async owner => {
+      const map = spreadsheetMap(owner.spaceDoc);
+      const block = owner.getModelById(args.chartId) as ChartBlockModel | null;
+      const sourceKey =
+        block?.flavour === chartBlockFlavour &&
+        !block.props.linkedChart &&
+        block.props.sheetChart &&
+        (!block.props.sourceMode || block.props.sourceMode === 'sheet')
+          ? block.props.sheetChart
+          : args.chartId;
+      if (!originalChart(owner, sourceKey) || block?.props.lockedBySelf)
+        throw new McpError(
+          'Choose an accessible original chart, not another reference.',
+          'CHART_UNAVAILABLE'
+        );
+      return withPage(
+        access,
+        args.docId,
+        store => {
+          assertVisible(access, ownerId);
+          if (
+            !access.grants?.().edit ||
+            owner.readonly ||
+            !access.guard.can$('Doc_Read', ownerId).value ||
+            !access.guard.can$('Doc_Update', ownerId).value ||
+            !originalChart(owner, sourceKey)
+          )
+            throw new McpError(
+              'Source chart unavailable.',
+              'CHART_UNAVAILABLE'
+            );
+          const destination = spreadsheetMap(store.spaceDoc);
+          const refs = chartReferences(destination);
+          const existing = [...refs].find(
+            ([, ref]) =>
+              ref.sourceDocId === ownerId && ref.chartId === sourceKey
+          );
+          if (!existing && refs.size >= 32)
+            throw new McpError('Too many linked definitions.');
+          const key = existing?.[0] ?? chartPrefix + nanoid();
+          const parent =
+            args.placement === 'note'
+              ? container(store, args.parentId)
+              : args.placement === 'canvas'
+                ? surfaceOf(store)
+                : undefined;
+          const bounds = args.bounds ?? {
+            x: 320,
+            y: 60,
+            width: 440,
+            height: 280,
+          };
+          const ref = {
+            kind: 'reference',
+            sourceDocId: ownerId,
+            chartId: sourceKey,
+          };
+          let chartId = key;
+          if (!existing || !protectedChart(map, sourceKey))
+            map.set('chart-protected:' + sourceKey, nanoid());
+          store.transact(() => {
+            if (!existing) destination.set(key, JSON.stringify(ref));
+            if (parent)
+              chartId = store.addBlock(
+                chartBlockFlavour,
+                {
+                  sourceMode: 'sheet',
+                  sheetChart: key,
+                  ...(args.placement === 'canvas'
+                    ? { xywh: xywh(bounds) }
+                    : {}),
+                },
+                parent
+              );
+            else
+              placeChart(
+                destination,
+                key,
+                'sheet',
+                [bounds.x + bounds.width / 2, bounds.y + bounds.height / 2],
+                bounds.width,
+                bounds.height
+              );
+          });
+          return {
+            chartId,
+            sharedChartId: key,
+            definition: ref,
+            placement: args.placement,
+          };
+        },
+        true
+      );
+    },
+    true
+  );
+}
+
 function referenceChart(store: Store, args: Args<'reference_chart'>) {
   const { placement, bounds = { x: 320, y: 60, width: 440, height: 280 } } =
     args;
@@ -328,7 +536,11 @@ function referenceChart(store: Store, args: Args<'reference_chart'>) {
   const key = options
     ? chartPrefix + nanoid()
     : (block?.props.sheetChart ?? args.chartId);
-  if (!options && !chartsIn(map).some(chart => chart.key === key))
+  if (
+    !options &&
+    !chartReference(map, key) &&
+    !chartsIn(map).some(chart => chart.key === key)
+  )
     throw new McpError('Unknown spreadsheet chart.');
   const parent =
     placement === 'note'

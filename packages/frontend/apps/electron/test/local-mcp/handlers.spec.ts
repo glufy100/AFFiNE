@@ -19,6 +19,12 @@ vi.mock('../../src/main/local-mcp/server', () => ({
     stop = vi.fn();
   },
 }));
+vi.mock('../../src/main/local-mcp/preferences', () => ({
+  normalize: (v: unknown) => v,
+  readOnly: { create: false, edit: false, delete: false },
+  remember: vi.fn(),
+  readPreference: () => null,
+}));
 function makeTab() {
   const mainFrame = {};
   const sender = Object.assign(new EventEmitter(), { mainFrame });

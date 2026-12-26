@@ -1,5 +1,8 @@
 import { AuthService } from '@affine/core/modules/cloud';
-import { CollectionService } from '@affine/core/modules/collection';
+import {
+  CollectionService,
+  PinnedCollectionService,
+} from '@affine/core/modules/collection';
 import { DocCommentManagerService } from '@affine/core/modules/comment/services/doc-comment-manager';
 import { SnapshotHelper } from '@affine/core/modules/comment/services/snapshot-helper';
 import { DocsService } from '@affine/core/modules/doc';
@@ -9,8 +12,14 @@ import { GuardService } from '@affine/core/modules/permissions';
 import { TagService } from '@affine/core/modules/tag';
 import { WorkspaceService } from '@affine/core/modules/workspace';
 import { apis, events, type LocalMcpRequest } from '@affine/electron-api';
-import { LiveData, useLiveData, useService } from '@toeverything/infra';
+import {
+  LiveData,
+  useFramework,
+  useLiveData,
+  useService,
+} from '@toeverything/infra';
 import { useEffect } from 'react';
+import { firstValueFrom } from 'rxjs';
 
 import type { Services } from './access';
 import { executeTool, McpError } from './documents';
@@ -40,10 +49,21 @@ class Connection {
     private readonly services: Services
   ) {}
 
-  async start(workspace: string) {
+  private pending = Promise.resolve();
+  start(workspace: string, restore = false) {
+    const generation = this.generation;
+    const result = this.pending.then(async () => {
+      if (generation === this.generation) await this.open(workspace, restore);
+    });
+    this.pending = result.catch(() => {});
+    return result;
+  }
+
+  private async open(workspace: string, restore: boolean) {
     if (!apis?.localMcp || !events?.localMcp || this.state$.value) return;
-    const generation = ++this.generation;
-    const config = await apis.localMcp.start(workspace);
+    const generation = this.generation;
+    const config = await apis.localMcp.start(workspace, restore);
+    if (!config && restore) return;
     if (!config) throw new Error('Already in use');
     if (generation !== this.generation) {
       await apis.localMcp.stop(config.session);
@@ -52,12 +72,14 @@ class Connection {
     this.log = new SessionLog();
     this.unsubscribe = events.localMcp.request(request => {
       if (request.session === this.state$.value?.session) {
-        this.respond(request).catch(() => this.stop());
+        this.respond(request)
+          .catch(() => this.stop())
+          .catch(() => {});
       }
     });
     this.state$.next({
       ...config,
-      grants: { create: false, edit: false, delete: false },
+      grants: config.grants,
     });
   }
 
@@ -72,21 +94,22 @@ class Connection {
       this.state$.next({ ...current, grants });
     }
     if (!(await apis?.localMcp.setGrants(current.session, grants))) {
-      this.stop();
+      await this.stop();
       throw new Error('Disconnected');
     }
     if (this.state$.value?.session === current.session)
       this.state$.next({ ...current, grants });
   }
 
-  stop() {
+  stop(disable = false) {
     this.log.close();
     this.generation++;
     const current = this.state$.value;
     this.state$.next(null);
     this.unsubscribe?.();
     this.unsubscribe = undefined;
-    if (current) void apis?.localMcp.stop(current.session).catch(() => {});
+    if (current) return apis?.localMcp.stop(current.session, disable);
+    return;
   }
 
   private async respond({
@@ -108,7 +131,7 @@ class Connection {
             version !== this.versions[permission])) ||
         Date.now() > deadline
       )
-        throw new McpError('Access expired or disabled.');
+        throw new McpError('Access expired or disabled.', 'ACCESS_EXPIRED');
     };
     let failed = false;
     let text: string;
@@ -134,16 +157,26 @@ class Connection {
           call
         )
       );
-      if (permission !== 'read' && this.log.entries[0] === previous)
+      if (
+        permission !== 'read' &&
+        this.log.entries[0] === previous &&
+        !('preview' in call.args && call.args.preview) &&
+        !(call.name === 'batch_canvas' && call.args.preview !== false)
+      )
         this.log.record(call);
       // A file preview or a sync wait may finish after the grant expires.
       check();
     } catch (error) {
       failed = true;
-      text =
-        error instanceof McpError
-          ? error.message
-          : 'Document unavailable. Check access and sync status.';
+      text = JSON.stringify({
+        error:
+          error instanceof McpError
+            ? { code: error.code, message: error.message, ...error.details }
+            : {
+                code: 'UNAVAILABLE',
+                message: 'Document unavailable. Check access and sync status.',
+              },
+      });
     }
     if (this.state$.value?.session === session)
       await apis?.localMcp.reply({ session, requestId, text, failed, image });
@@ -156,9 +189,32 @@ export function useLocalMcp() {
   const organize = useService(OrganizeService);
   const workspace = useService(WorkspaceService).workspace;
   const services = {
+    framework: useFramework(),
+    status: async () => {
+      const state = await firstValueFrom(workspace.engine.doc.state$);
+      return {
+        workspaceId: workspace.id,
+        name: workspace.name$.value,
+        flavour: workspace.flavour,
+        sync:
+          workspace.flavour === 'local'
+            ? { state: 'local' }
+            : {
+                state:
+                  state.syncRetrying || state.syncErrorMessage
+                    ? 'error'
+                    : state.synced
+                      ? 'synced'
+                      : 'pending',
+                pending: state.syncing,
+                online: navigator.onLine,
+              },
+      };
+    },
     tags: useService(TagService),
     favorites: useService(FavoriteService),
     collections: useService(CollectionService),
+    pinned: useService(PinnedCollectionService),
     comments: useService(DocCommentManagerService),
     snapshots: useService(SnapshotHelper),
     synced: workspace.flavour !== 'local',
@@ -177,6 +233,11 @@ export function useLocalMcp() {
 // switching accounts must revoke access even when the settings panel is gone.
 export function LocalMcpLifetime() {
   const { connection, scope } = useLocalMcp();
-  useEffect(() => () => connection.stop(), [connection, scope]);
+  useEffect(() => {
+    void connection.start(scope, true).catch(() => {});
+    return () => {
+      void connection.stop()?.catch(() => {});
+    };
+  }, [connection, scope]);
   return null;
 }

@@ -4,11 +4,41 @@ import type { GuardService } from '@affine/core/modules/permissions';
 import type { Store } from '@blocksuite/affine/store';
 
 import type { ChartBlockModel } from '../../blocksuite/chart/model';
-import { chartSource } from '../../blocksuite/chart/table-source';
-import { chartsIn } from './chart-model';
-import { links, publish } from './live-values';
+import {
+  chartSource,
+  tableChartSnapshot,
+} from '../../blocksuite/chart/table-source';
+import { chartsIn, readSheetChart, type SheetChart } from './chart-model';
+import { ownChartSnapshot } from './chart-own-data';
+import { chartReference, chartReferences, links, publish } from './live-values';
 import { address, calculateSheet, type SheetMap } from './model';
 import { region } from './sheet-layout';
+
+// The destination only stores IDs. Resolve an original block or sheet
+// definition from its authorized store; never follow another alias.
+export function originalChart(
+  store: Store,
+  id: string
+): SheetChart | undefined {
+  const map = spreadsheetMap(store.spaceDoc);
+  if (id.startsWith('chart:')) return readSheetChart(map.get(id) ?? '');
+  const block = store.getModelById(id) as ChartBlockModel | null;
+  if (block?.flavour !== 'affine:chart') return;
+  const { sourceMode, linkedChart, sheetChart, ownChart, tableChart } =
+    block.props;
+  if (sourceMode === 'own' && ownChart)
+    return { kind: 'snapshot', snapshot: ownChartSnapshot(ownChart) };
+  if ((sourceMode === 'table' || !sourceMode) && tableChart)
+    return {
+      kind: 'snapshot',
+      snapshot: tableChartSnapshot(store, tableChart),
+    };
+  if (linkedChart) return { kind: 'range', options: linkedChart };
+  if (sheetChart) return readSheetChart(map.get(sheetChart) ?? '');
+  if (ownChart)
+    return { kind: 'snapshot', snapshot: ownChartSnapshot(ownChart) };
+  return;
+}
 
 type Binding = {
   users: number;
@@ -113,9 +143,25 @@ function createBinding(
         }
       }
     }
-    for (const [id, source] of handles)
-      if (source === store) sources.delete(id);
-    publish(map, { cells, sources, issues });
+    const charts = new Map<string, SheetChart>();
+    for (const [key, ref] of chartReferences(map)) {
+      const owner = handles.get(ref.sourceDocId);
+      const chart = owner && originalChart(owner, ref.chartId);
+      if (!chart) {
+        issues.push('Missing definition ' + key);
+        continue;
+      }
+      // Range addresses without an explicit source belong to the owner, not
+      // the destination sheet. Third-page data needs a separate read grant.
+      if (chart.kind === 'range') {
+        const sourceDocId = chart.options.sourceDocId ?? ref.sourceDocId;
+        charts.set(key, {
+          kind: 'range',
+          options: { ...chart.options, sourceDocId },
+        });
+      } else charts.set(key, chart);
+    }
+    publish(map, { cells, sources, issues, charts });
   }
   function reset() {
     for (const fn of closeHandles) fn();
@@ -124,8 +170,13 @@ function createBinding(
   }
   function sourceIds() {
     const ids = new Set(links(map).map(link => link.sourceDocId));
-    for (const { chart } of chartsIn(map))
-      if (chart.kind === 'range' && chart.options.sourceDocId)
+    for (const ref of chartReferences(map).values()) ids.add(ref.sourceDocId);
+    for (const { chart, key } of chartsIn(map))
+      if (
+        !chartReference(map, key) &&
+        chart.kind === 'range' &&
+        chart.options.sourceDocId
+      )
         ids.add(chart.options.sourceDocId);
     for (const block of store.getModelsByFlavour([
       'affine:chart',
@@ -134,6 +185,20 @@ function createBinding(
       if (source) ids.add(source);
     }
     return [...ids].sort().slice(0, 32);
+  }
+  const requested = new Set<string>();
+  function loadDependencies(token: number) {
+    const pending: Promise<void>[] = [];
+    for (const ref of chartReferences(map).values()) {
+      const owner = handles.get(ref.sourceDocId);
+      const chart = owner && originalChart(owner, ref.chartId);
+      const id =
+        chart?.kind === 'range' ? chart.options.sourceDocId : undefined;
+      if (!id || requested.has(id) || requested.size >= 32) continue;
+      requested.add(id);
+      pending.push(load(id, token));
+    }
+    return Promise.allSettled(pending);
   }
   async function load(id: string, token: number) {
     if (id === store.id) {
@@ -171,22 +236,35 @@ function createBinding(
     }
     const permissions = allowed.subscribe(permission);
     const visibility = docs.list.nonTrashDocsIds$.subscribe(permission);
-    source.spaceDoc.on('afterTransaction', refresh);
+    function sourceChanged() {
+      if (closed || token !== generation) return;
+      refresh();
+      loadDependencies(token)
+        .then(() => {
+          if (token === generation) refresh();
+        })
+        .catch(() => {
+          if (token === generation) publish(map, undefined);
+        });
+    }
+    source.spaceDoc.on('afterTransaction', sourceChanged);
     closeHandles.add(() => {
       permissions.unsubscribe();
       visibility.unsubscribe();
-      source.spaceDoc.off('afterTransaction', refresh);
+      source.spaceDoc.off('afterTransaction', sourceChanged);
     });
     permission();
   }
   function sync() {
     if (closed) return Promise.resolve();
     const ids = sourceIds();
-    const signature = JSON.stringify(ids);
+    const signature = JSON.stringify([ids, ...chartReferences(map)]);
     if (signature === previous) return binding.ready;
     previous = signature;
     const token = ++generation;
     reset();
+    requested.clear();
+    for (const id of ids) requested.add(id);
     if (!ids.length) {
       publish(map, undefined);
       binding.ready = Promise.resolve();
@@ -194,7 +272,9 @@ function createBinding(
     }
     refresh();
     binding.ready = Promise.allSettled(ids.map(id => load(id, token))).then(
-      () => {
+      async () => {
+        if (token !== generation) return;
+        await loadDependencies(token);
         if (token === generation) refresh();
       }
     );
@@ -229,7 +309,7 @@ function createBinding(
       generation++;
       reset();
       store.spaceDoc.off('afterTransaction', changed);
-      if (previous !== '[]') publish(map, undefined);
+      if (previous !== '[[]]') publish(map, undefined);
     },
   };
   return binding;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { arrange, inspectLayout, type Link } from './layout';
+import { arrange, inspectLayout, type Link, routeLinks } from './layout';
 
 const node = (x: number, y: number) => ({ x, y, width: 60, height: 40 });
 function edge(from: string, to: string): Link {
@@ -40,4 +40,31 @@ describe('Edgeless layout', () => {
     const preview = arrange(boxes, links, [...boxes.keys()], false, 40);
     expect(inspectLayout(preview, links).overlaps).toBe(0);
   });
+});
+
+it('routes around an unselected obstacle and reports overlapping labels and lines', () => {
+  const boxes = new Map([
+    ['a', node(0, 0)],
+    ['b', node(300, 0)],
+    ['c', node(150, 0)],
+  ]);
+  const link = {
+    ...edge('a', 'b'),
+    label: { width: 42, height: 20, distance: 0.5 },
+  };
+  const before = inspectLayout(boxes, [link, link]);
+  const kinds = before.collisions.map(c => c.kind);
+  expect(kinds).toEqual(
+    expect.arrayContaining([
+      'line-shape',
+      'label-shape',
+      'label-label',
+      'line-label',
+    ])
+  );
+  const rerouted = routeLinks(boxes, [link], new Set(['a']));
+  expect(inspectLayout(boxes, rerouted).intersections).toBe(0);
+  expect(
+    routeLinks(boxes, [{ ...link, locked: true }], new Set(['a']))[0].via
+  ).toEqual([]);
 });

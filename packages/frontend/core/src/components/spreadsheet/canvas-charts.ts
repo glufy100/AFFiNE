@@ -19,7 +19,7 @@ import { chartFileName, openChartExport } from './chart-interaction';
 import { chartFile, chartPrefix, chartsIn, chartSnapshot } from './chart-model';
 import { type ChartPlacementActions, mountChartDialog } from './chart-panel';
 import { sheetButton, sheetIconButton } from './controls';
-import { onProjection } from './live-values';
+import { chartReference, onProjection, protectedChart } from './live-values';
 import { calculateSheet, coordinates, type SheetMap } from './model';
 import { editSheet } from './sheet-history';
 
@@ -101,9 +101,15 @@ export function removeCanvasChart(map: SheetMap, chart: string) {
 
 // Only drop the underlying definition when no other view needs it.
 // Callers check note references in the document before reaching this point.
-export function deleteUnlinkedChart(map: SheetMap, chart: string) {
+export function deleteUnlinkedChart(
+  map: SheetMap,
+  chart: string,
+  verifiedUnused = false
+) {
   if (
-    !chartsIn(map).some(entry => entry.key === chart) ||
+    (!verifiedUnused && protectedChart(map, chart)) ||
+    (!chartReference(map, chart) &&
+      !chartsIn(map).some(entry => entry.key === chart)) ||
     map.has(placementKey(chart, 'canvas'))
   )
     return false;
@@ -188,7 +194,7 @@ export function mountCanvasCharts(
       }
     });
     const chart = found.chart;
-    if (edit && chart.kind === 'range') {
+    if (edit && !chartReference(map, key) && chart.kind === 'range') {
       action(I18n['com.affine.spreadsheet.edit'](), () => {
         settings.close();
         edit.show(key, chart.options);
@@ -219,6 +225,7 @@ export function mountCanvasCharts(
     }
     if (!readonly) {
       const linked = () =>
+        protectedChart(map, key) ||
         placement.chartInDocument?.(key) ||
         map.has(placementKey(key, view === 'sheet' ? 'canvas' : 'sheet'));
       action(
@@ -400,7 +407,7 @@ export function mountCanvasCharts(
         referenceName: I18n['com.affine.spreadsheet.cell'](),
         readData: () => sheetChartData(map, key, chart, readonly),
         settings:
-          edit && chart.kind === 'range'
+          edit && !chartReference(map, key) && chart.kind === 'range'
             ? section => edit.show(key, chart.options, undefined, section)
             : undefined,
         extras: () => openSettings(key),

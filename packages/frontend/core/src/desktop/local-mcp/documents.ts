@@ -1,6 +1,9 @@
 import { bindSources } from '@affine/core/components/spreadsheet/live-sources';
 import { hasSpreadsheetCells } from '@affine/core/components/spreadsheet/model';
-import { spreadsheetKey } from '@affine/core/modules/doc/spreadsheet-storage';
+import {
+  spreadsheetKey,
+  spreadsheetMap,
+} from '@affine/core/modules/doc/spreadsheet-storage';
 import type { LocalMcpCall } from '@affine/electron-api';
 import { type Store, Text } from '@blocksuite/affine/store';
 
@@ -8,7 +11,12 @@ import { type Access, assertVisible, McpError, withPage } from './access';
 import { auditDocument } from './audit';
 import { editNote, walk } from './blocks';
 import { canvasTool } from './canvas';
-import { chartTool, exportChart } from './charts';
+import {
+  chartTool,
+  deleteSharedChart,
+  exportChart,
+  referenceAcrossPages,
+} from './charts';
 import {
   buttonTool,
   configureButton,
@@ -19,6 +27,7 @@ import {
 import { fileTool } from './files';
 import { folderTool } from './folders';
 import { findLinks, organize } from './organization';
+import { revisionOf } from './revision';
 import { batchSpreadsheet } from './sheet-batch';
 import { rowsTool, shiftSheet } from './sheet-operations';
 import { sheetTool } from './sheets';
@@ -32,17 +41,34 @@ function pageText(store: Store) {
     .join('\n');
 }
 
-async function list(access: Access, offset = 0, query?: string) {
+async function list(
+  access: Access,
+  offset = 0,
+  query?: string,
+  matchMode?: 'title' | 'id' | 'text'
+) {
   const { docs, guard } = access;
   const ids = docs.list.nonTrashDocsIds$.value;
-  const batch = ids.slice(offset, offset + (query ? 10 : 30));
+  const started = Date.now();
+  let next = offset;
   const results = [];
-  for (const docId of batch) {
+  while (
+    next < ids.length &&
+    results.length < (query ? 10 : 30) &&
+    Date.now() - started < 12000
+  ) {
+    const docId = ids[next++];
+    if (matchMode === 'id' && query !== docId) continue;
     access.check();
     try {
-      if (!query) {
+      if (!query || matchMode === 'title' || matchMode === 'id') {
         if (!(await guard.can('Doc_Read', docId))) continue;
         assertVisible(access, docId);
+        if (
+          matchMode === 'title' &&
+          docs.list.doc$(docId).value?.title$.value !== query
+        )
+          continue;
         results.push({
           docId,
           title: docs.list.doc$(docId).value?.title$.value.slice(0, 500) ?? '',
@@ -70,8 +96,12 @@ async function list(access: Access, offset = 0, query?: string) {
       access.check();
     }
   }
-  const next = offset + batch.length;
-  return { results, nextOffset: next < ids.length ? next : null };
+  return {
+    results,
+    scanned: next - offset,
+    hasMore: next < ids.length,
+    nextOffset: next < ids.length ? next : null,
+  };
 }
 
 export async function executeTool(access: Access, call: LocalMcpCall) {
@@ -113,6 +143,7 @@ export async function executeTool(access: Access, call: LocalMcpCall) {
     'add_canvas_element',
     'connect_elements',
     'update_connector',
+    'batch_canvas',
     'layout_canvas',
     'delete_canvas_element',
     'style_canvas_element',
@@ -120,7 +151,30 @@ export async function executeTool(access: Access, call: LocalMcpCall) {
     'ungroup_canvas',
     'align_canvas',
   ]).has(call.name);
-  return dispatch(capture ? { ...access, capture: call } : access, call);
+  const target: Access['target'] =
+    'docId' in call.args && call.args.docId
+      ? {
+          docId: call.args.docId,
+          expectedRevision:
+            'expectedRevision' in call.args
+              ? call.args.expectedRevision
+              : undefined,
+        }
+      : undefined;
+  const result = await dispatch(
+    { ...access, target, ...(capture ? { capture: call } : {}) },
+    call
+  );
+  if (!access.session || !result || typeof result !== 'object') return result;
+  const page = 'items' in result ? { results: result.items } : {};
+  const paged =
+    'nextOffset' in result ? { hasMore: result.nextOffset !== null } : {};
+  return {
+    ...(target ? { docId: target.docId, revision: target.revision } : {}),
+    ...result,
+    ...page,
+    ...paged,
+  };
 }
 async function readWithLinks<T>(
   access: Access,
@@ -151,6 +205,13 @@ async function dispatch(access: Access, call: LocalMcpCall) {
   const { docs, guard, session } = access;
   access.check();
   switch (call.name) {
+    case 'workspace_status':
+      return {
+        workspace: await access.services?.status?.(),
+        permissions: { read: true, ...access.grants?.() },
+      };
+    case 'discover_tools':
+      throw new McpError('Use the local MCP transport for discovery.');
     case 'list_history':
       return { results: session?.entries ?? [] };
     case 'undo_change': {
@@ -175,6 +236,8 @@ async function dispatch(access: Access, call: LocalMcpCall) {
     case 'schedule_button':
       return buttonTool(access, call);
     case 'list_organization':
+    case 'delete_tag':
+    case 'delete_collection':
     case 'create_tag':
     case 'rename_tag':
     case 'create_collection':
@@ -233,7 +296,7 @@ async function dispatch(access: Access, call: LocalMcpCall) {
     case 'list_documents':
       return list(access, call.args.offset);
     case 'doc_search':
-      return list(access, call.args.offset, call.args.query);
+      return list(access, call.args.offset, call.args.query, call.args.match);
     case 'read_document': {
       const { docId, offset = 0 } = call.args;
       return withPage(access, docId, (store, title) => {
@@ -261,7 +324,11 @@ async function dispatch(access: Access, call: LocalMcpCall) {
         isTemplate: call.args.template,
         docProps: { paragraph: { text: new Text(text) } },
       });
-      return { docId: record.id, title };
+      return withPage(access, record.id, store => ({
+        docId: record.id,
+        title,
+        revision: revisionOf(store.spaceDoc),
+      }));
     }
     case 'append_to_document': {
       access.check(true);
@@ -301,6 +368,20 @@ async function dispatch(access: Access, call: LocalMcpCall) {
         record.title$.value !== call.args.expectedTitle
       )
         throw new McpError('Title changed. Read the document again.');
+      access.check(true);
+      if (trash)
+        await withPage(access, record.id, store => {
+          if (
+            store.spaceDoc.share.has(spreadsheetKey) &&
+            [...spreadsheetMap(store.spaceDoc).keys()].some(key =>
+              key.startsWith('chart-protected:')
+            )
+          )
+            throw new McpError(
+              'This document owns shared chart definitions. Remove the references first.',
+              'IN_USE'
+            );
+        });
       access.check(true);
       if (trash) await record.moveToTrash();
       else await record.restoreFromTrash();
@@ -363,6 +444,13 @@ async function dispatch(access: Access, call: LocalMcpCall) {
     case 'create_chart':
     case 'update_chart':
     case 'reference_chart':
+      if (call.name === 'delete_chart') return deleteSharedChart(access, call);
+      if (
+        call.name === 'reference_chart' &&
+        call.args.sourceDocId &&
+        call.args.sourceDocId !== call.args.docId
+      )
+        return referenceAcrossPages(access, call.args, call.args.sourceDocId);
       if (
         call.name === 'reference_chart' &&
         !call.args.chartId.startsWith('chart:') &&
@@ -387,11 +475,12 @@ async function dispatch(access: Access, call: LocalMcpCall) {
         call.name !== 'list_charts' && call.name !== 'list_chart_sources'
       );
     case 'export_canvas':
-      return withPage(access, call.args.docId, store =>
+      return readWithLinks(access, call.args.docId, store =>
         import('./canvas-export').then(({ exportCanvas }) =>
-          exportCanvas(store, call.args)
+          exportCanvas(access, store, call.args)
         )
       );
+    case 'batch_canvas':
     case 'layout_canvas':
     case 'update_connector':
     case 'group_canvas':

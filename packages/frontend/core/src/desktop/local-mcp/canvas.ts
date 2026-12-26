@@ -1,4 +1,5 @@
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
+import { ConnectorPathGenerator } from '@blocksuite/affine/gfx/connector';
 import {
   ConnectorElementModel,
   ConnectorMode,
@@ -11,7 +12,13 @@ import { type Store, Text } from '@blocksuite/affine/store';
 import { Text as YText } from 'yjs';
 
 import { type Args, type Call, McpError, pageOf, requireBlock } from './access';
-import { arrange, inspectLayout, type Link, requireBox } from './layout';
+import {
+  arrange,
+  inspectLayout,
+  type Link,
+  requireBox,
+  routeLinks,
+} from './layout';
 import { revisionOf } from './revision';
 
 function shapeStyle(
@@ -134,6 +141,7 @@ export function canvasTool(
   store: Store,
   call: Call<
     | 'layout_canvas'
+    | 'batch_canvas'
     | 'update_connector'
     | 'group_canvas'
     | 'ungroup_canvas'
@@ -151,6 +159,7 @@ export function canvasTool(
   if (call.name === 'list_canvas') {
     const elements = surface.elementModels.map(el => ({
       id: el.id,
+      elementId: el.id,
       kind: el.type,
       xywh: el.xywh,
       locked: el.isLocked(),
@@ -185,6 +194,8 @@ export function canvasTool(
       ...surface.children,
     ].map(model => ({
       id: model.id,
+      blockId: model.id,
+      elementId: model.id,
       kind: model.flavour,
       xywh: (model.props as Record<string, unknown>).xywh,
     }));
@@ -195,6 +206,7 @@ export function canvasTool(
   }
   store.captureSync();
   try {
+    if (call.name === 'batch_canvas') return batchCanvas(store, call.args);
     if (call.name === 'layout_canvas') return layout(store, call.args);
     if (call.name === 'update_connector') {
       const element = surface.getElementById(call.args.elementId);
@@ -380,6 +392,15 @@ export function canvasTool(
   }
 }
 
+// The normal watcher runs in a microtask. Resolve geometry before committing
+// the batch, so label placement belongs to the same revision and undo item.
+function settleLabel(surface: ReturnType<typeof surfaceOf>, id: string) {
+  const element = surface.getElementById(id);
+  if (element instanceof ConnectorElementModel && element.labelDisplay)
+    ConnectorPathGenerator.updatePath(element, null, key =>
+      surface.getElementById(key)
+    );
+}
 function layout(store: Store, args: Args<'layout_canvas'>) {
   const surface = surfaceOf(store);
   const shapes = surface.elementModels.filter(el => el.type === 'shape');
@@ -404,6 +425,17 @@ function layout(store: Store, args: Args<'layout_canvas'>) {
         to: target.id,
         start: source.position ?? [1, 0.5],
         end: target.position ?? [0, 0.5],
+        id: e.id,
+        locked: e.isLocked() || !!e.group,
+        curve: e.mode === ConnectorMode.Curve,
+        label:
+          e.labelDisplay && e.text?.length
+            ? {
+                width: e.labelXYWH?.[2] ?? 80,
+                height: e.labelXYWH?.[3] ?? 24,
+                distance: e.labelOffset?.distance ?? 0.5,
+              }
+            : undefined,
         via: e.waypoints ?? [],
       });
   }
@@ -417,18 +449,134 @@ function layout(store: Store, args: Args<'layout_canvas'>) {
     args.gap ?? 70
   );
   const positions = ids.map(id => ({ id, bounds: requireBox(next, id) }));
+  const routed =
+    args.reroute === false ? links : routeLinks(next, links, new Set(ids));
+  const routes = routed.flatMap((link, index) =>
+    link === links[index] || !link.id
+      ? []
+      : [
+          {
+            elementId: link.id,
+            source: { id: link.from, position: link.start },
+            target: { id: link.to, position: link.end },
+            waypoints: link.via,
+          },
+        ]
+  );
   const before = inspectLayout(boxes, links),
-    after = inspectLayout(next, links);
+    after = inspectLayout(next, routed);
   if (!args.preview)
     store.transact(() => {
       for (const { id, bounds } of positions)
         surface.updateElement(id, { xywh: xywh(bounds) });
+      for (const { elementId, ...props } of routes)
+        surface.updateElement(elementId, props);
+      for (const { elementId } of routes) settleLabel(surface, elementId);
     });
   return {
     positions,
+    routes,
     before,
     after,
     preview: !!args.preview,
     revision: revisionOf(store.spaceDoc),
+  };
+}
+
+function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
+  const surface = surfaceOf(store);
+  const keys = new Set<string>();
+  const shapes = new Map<string, Args<'move_canvas_element'>['bounds']>();
+  for (const op of args.operations) {
+    if (keys.has(op.key))
+      throw new McpError('Duplicate local key.', 'DUPLICATE_KEY', {
+        key: op.key,
+      });
+    keys.add(op.key);
+    if (op.kind === 'shape') shapes.set(op.key, op.bounds);
+  }
+  const connectors = args.operations.filter(op => op.kind === 'connector');
+  const links: Link[] = connectors.map(op => {
+    if (!shapes.has(op.from) || !shapes.has(op.to) || op.from === op.to)
+      throw new McpError(
+        'Connect two different shape keys from this batch.',
+        'INVALID_ENDPOINT',
+        { key: op.key }
+      );
+    if (op.mode === 'curve' && op.waypoints?.length)
+      throw new McpError('Curves cannot have waypoints.', 'INVALID_ROUTE', {
+        key: op.key,
+      });
+    return {
+      id: op.key,
+      from: op.from,
+      to: op.to,
+      start: op.fromAnchor ?? [1, 0.5],
+      end: op.toAnchor ?? [0, 0.5],
+      via: op.waypoints ?? [],
+      label: op.label
+        ? {
+            width: Math.min(280, Math.max(32, op.label.length * 9 + 12)),
+            height: 24,
+            distance: 0.5,
+          }
+        : undefined,
+    };
+  });
+  if (links.reduce((n, l) => n + l.via.length + 1, 0) > 1500)
+    throw new McpError('Too many segments.');
+  const report = inspectLayout(shapes, links);
+  const preview = args.preview !== false;
+  if (!preview && !args.expectedRevision)
+    throw new McpError(
+      'Preview first and supply expectedRevision.',
+      'REVISION_REQUIRED'
+    );
+  const created = new Map<string, string>();
+  // All input validation precedes the transaction. Forward references are fine:
+  // add nodes first, then resolve endpoints against this batch only.
+  if (!preview)
+    store.spaceDoc.transact(() => {
+      try {
+        for (const op of args.operations) {
+          if (op.kind !== 'shape') continue;
+          const id = surface.addElement({
+            type: 'shape',
+            shapeType: op.shape,
+            xywh: xywh(op.bounds),
+            ...(op.fill ? { filled: true, fillColor: op.fill } : {}),
+            ...(op.stroke ? { strokeColor: op.stroke } : {}),
+            ...shapeStyle({ ...op, docId: args.docId, kind: op.shape }),
+          });
+          created.set(op.key, id);
+          if (op.icon)
+            surface.getElementById(id)?.yMap.set('shapeIcon', op.icon);
+        }
+        for (const op of connectors) {
+          const from = created.get(op.from),
+            to = created.get(op.to);
+          if (!from || !to)
+            throw new McpError('Missing endpoint.', 'INVALID_ENDPOINT');
+          const id = surface.addElement({
+            type: 'connector',
+            ...connectorStyle({ ...op, docId: args.docId }, from, to),
+          });
+          created.set(op.key, id);
+          settleLabel(surface, id);
+        }
+      } catch (error) {
+        for (const id of [...created.values()].reverse())
+          surface.deleteElement(id);
+        throw error;
+      }
+    });
+  return {
+    preview,
+    report,
+    revision: revisionOf(store.spaceDoc),
+    results: args.operations.map(op => ({
+      ...op,
+      elementId: created.get(op.key),
+    })),
   };
 }

@@ -1,4 +1,6 @@
 import { patchText } from '@affine/core/blocksuite/linked-data/data';
+import { protectedChart } from '@affine/core/components/spreadsheet/live-values';
+import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import { type BlockModel, type Store, Text } from '@blocksuite/affine/store';
 
 import {
@@ -286,6 +288,11 @@ export function editNote(
       throw new McpError('Locked block.');
     if (call.name === 'move_block') return move(store, block, call.args);
     if (call.name === 'delete_block') {
+      if (
+        block.flavour === 'affine:chart' &&
+        protectedChart(spreadsheetMap(store.spaceDoc), block.id)
+      )
+        throw new McpError('Use delete_chart to verify references.', 'IN_USE');
       if (
         block.flavour !== call.args.flavour ||
         block.children.length ||

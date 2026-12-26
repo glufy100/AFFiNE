@@ -14,28 +14,62 @@ import { revisionOf } from './revision';
 export function auditDocument(store: Store) {
   const map = spreadsheetMap(store.spaceDoc);
   const current = projections(map);
-  const issues = [...(current?.issues ?? [])];
+  type Finding = {
+    code: string;
+    severity: 'error' | 'warning';
+    message: string;
+    action: string;
+    chartId?: string;
+    elementId?: string;
+    cell?: string;
+  };
+  const findings: Finding[] = (current?.issues ?? []).map(message => ({
+    code: 'BROKEN_LINK',
+    severity: 'error',
+    message,
+    action: 'Inspect the linked range and permissions.',
+  }));
   const calculate = calculateSheet(map);
   for (const [key, value] of map) {
     if (!coordinates(key) || !value.startsWith('=')) continue;
     const result = calculate(key);
     if (/^#(RÉF|REF|CYCLE|FORMULE|VALEUR|DIV\/0)!/.test(result))
-      issues.push(key + ' ' + result);
+      findings.push({
+        code: 'FORMULA_ERROR',
+        severity: 'error',
+        cell: key,
+        message: key + ' ' + result,
+        action: 'Review the formula and its references.',
+      });
   }
   let offset: number | null = 0;
   while (offset !== null) {
     const page = listCharts(store, offset);
     for (const chart of page.results) {
-      if (!chart.source) issues.push('Missing definition ' + chart.chartId);
-      else if (
-        'kind' in chart.source &&
-        chart.source.kind === 'range' &&
-        chart.source.options.sourceDocId &&
-        !current?.sources.has(chart.source.options.sourceDocId)
+      const { chartId, source } = chart;
+      if (
+        !source ||
+        ('kind' in source &&
+          source.kind === 'range' &&
+          source.options.sourceDocId &&
+          !current?.sources.has(source.options.sourceDocId))
       )
-        issues.push('Missing source ' + chart.chartId);
+        findings.push({
+          code: 'MISSING_CHART_SOURCE',
+          severity: 'error',
+          chartId,
+          message:
+            (source ? 'Missing source ' : 'Missing definition ') + chartId,
+          action: 'Verify the definition and source page access.',
+        });
       else if (!chart.points?.length)
-        issues.push('Empty chart ' + chart.chartId);
+        findings.push({
+          code: 'EMPTY_CHART',
+          severity: 'warning',
+          chartId,
+          message: 'Empty chart ' + chartId,
+          action: 'Check the chart ranges and numeric values.',
+        });
     }
     offset = page.nextOffset;
   }
@@ -48,12 +82,19 @@ export function auditDocument(store: Store) {
         !surface?.getElementById(end.id) &&
         !store.getModelById(end.id)
       )
-        issues.push('Missing endpoint ' + el.id);
+        findings.push({
+          code: 'MISSING_ENDPOINT',
+          severity: 'error',
+          elementId: el.id,
+          message: 'Missing endpoint ' + el.id,
+          action: 'Reconnect or remove the dangling connector.',
+        });
     }
   }
   return {
     revision: revisionOf(store.spaceDoc),
-    issues: issues.slice(0, 200),
-    total: issues.length,
+    issues: findings.slice(0, 200).map(f => f.message),
+    findings: findings.slice(0, 200),
+    total: findings.length,
   };
 }
