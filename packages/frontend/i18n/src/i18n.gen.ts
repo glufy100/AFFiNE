@@ -5846,6 +5846,42 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.spreadsheet.name"](): string;
     /**
+      * `Merge cells`
+      */
+    ["com.affine.spreadsheet.merge"](): string;
+    /**
+      * `Unmerge cells`
+      */
+    ["com.affine.spreadsheet.unmerge"](): string;
+    /**
+      * `Resize column`
+      */
+    ["com.affine.spreadsheet.resize-column"](): string;
+    /**
+      * `Resize row`
+      */
+    ["com.affine.spreadsheet.resize-row"](): string;
+    /**
+      * `Clear filters`
+      */
+    ["com.affine.spreadsheet.clear-filters"](): string;
+    /**
+      * `This value fails the validation rule.`
+      */
+    ["com.affine.spreadsheet.invalid-value"](): string;
+    /**
+      * `Unmerge existing cells before merging this range.`
+      */
+    ["com.affine.spreadsheet.merge-conflict"](): string;
+    /**
+      * `This cell is linked. Edit the source or remove its link.`
+      */
+    ["com.affine.spreadsheet.linked-cell"](): string;
+    /**
+      * `This cell changed. Review it before retrying.`
+      */
+    ["com.affine.spreadsheet.cell-changed"](): string;
+    /**
       * `New spreadsheet`
       */
     ["com.affine.spreadsheet.new"](): string;

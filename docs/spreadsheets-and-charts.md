@@ -8,7 +8,9 @@ In a fresh local demo workspace, open **First Folder → Explore charts**. On mo
 
 ## Create a spreadsheet
 
-Open **All docs**, click the arrow beside **New doc** and choose **New spreadsheet**. For an existing document, choose **Spreadsheet** in its header. Choose **Set as default** to open that document in the sheet next time.
+Open **All docs**, click the arrow beside **New doc** and choose **New spreadsheet**. For an existing document, choose **Spreadsheet** in its header. Choose **… → Default to Spreadsheet mode** to open that document in the sheet next time. On Mac, **New spreadsheet** is also available in the AFFiNE menu bar icon.
+
+The spreadsheet actions appear just after **…** in the document header. On narrow windows, hover over the icons for their labels. **Insert chart**, **Library** and **Checkbox** stay in this row. **Merge cells** appears when you select a range. Presentation remains available in the other document modes.
 
 | Task           | Steps                                                                                                                                                                            |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -18,11 +20,15 @@ Open **All docs**, click the arrow beside **New doc** and choose **New spreadshe
 | Add a checkbox | Select a blank cell or one containing 0 or 1. Choose **Checkbox**. Click the box to toggle it or choose **Checkbox** again to remove the control.                                |
 | Format cells   | Click a cell to open its floating toolbar. Choose text style, alignment, text color or fill. Press Escape to dismiss the toolbar.                                                |
 
+To adjust a column, drag the right edge of its letter. To adjust a row, drag the bottom edge of its number. Double-click an edge to reset its size.
+
+To merge a rectangle, drag across the cells, Shift-click the opposite corner, or type a range such as `A1:C2` in the address field and press Enter. Choose **Merge cells**. The top-left cell is displayed. The other values and formulas are preserved and still participate in calculations and exports. Select the merged cell and choose **Unmerge cells** to show them again.
+
 For a status column of checkboxes in D2 through D4, `=COUNTIF(D2:D4;TRUE)` counts the checked rows. Use `=SUMIF(D2:D4;TRUE;B2:B4)` to total the corresponding values in column B.
 
 ## Add a chart to a report
 
-Enter this example in A1 through C4 or copy the rows into **Paste data** and choose **Import at A1** in an empty sheet.
+Enter this example in A1 through C4 or select a cell, press **Cmd+Shift+V** on Mac or **Ctrl+Shift+V** elsewhere, paste the rows and choose **Import at A1** in an empty sheet.
 
 ```csv
 Month,Online,In person
@@ -65,10 +71,12 @@ In Page, click the plot once to select its block. Press Backspace or Delete to r
 
 ## Import, export and restore
 
-- **Import a file.** In Spreadsheet, choose **… → Import CSV**. Use a UTF-8 file up to 10 MiB. Each import or paste accepts up to 250,000 cells, including blanks. Commas, semicolons and tabs are supported. You can also use **Paste data** to preview copied rows. Both operations start at A1 and overwrite cells in the imported area. Try a new document first if you need to keep existing values.
+- **Import a file.** In Spreadsheet, choose **… → Import CSV**. Use a UTF-8 file up to 10 MiB. Each import or paste accepts up to 250,000 cells, including blanks. Commas, semicolons and tabs are supported. Press **Cmd+Shift+V** on Mac or **Ctrl+Shift+V** elsewhere with a cell selected to open **Paste data**. Both operations start at A1 and overwrite cells in the imported area. Try a new document first if you need to keep existing values.
 - **Export values.** Use **… → Export → Export as CSV**. On mobile, choose **Export as CSV** directly in the document menu. CSV stores calculated values and checkbox states. A formula can display **TRUE** in English and **VRAI** in French. CSV keeps the original **VRAI** and **FAUX** values for compatibility. A leading apostrophe protects text that another spreadsheet might interpret as a formula. AFFiNE shows the original text when you import the file again. To restore checkbox controls after import, select the cells individually and choose **Checkbox**. If the file contains one cell address per line, keep the original export filename so the importer can restore the positions.
 - **Save an editable copy.** On desktop, choose **… → Export → Export to Snapshot**. Restore the `.bs.zip` file through **… → Import → Snapshot**. A snapshot preserves formulas, interactive controls, formatting and live chart links.
 - **Share a chart.** Choose **Export chart** and download a PNG or SVG. Use **Export as JSON** to keep a snapshot of the chart values and style. In the destination spreadsheet, choose **Library → Import chart from JSON**. To keep the source cells editable, transfer the full document snapshot.
+
+For links to a sheet on another page, live database ranges and conditional formatting, see [Local MCP](local-mcp.md#connect-data-across-pages).
 
 ## Troubleshooting
 

@@ -5,6 +5,7 @@ import {
   sheetColumns,
   sheetRows,
 } from '@affine/core/components/spreadsheet/model';
+import { writePolicy } from '@affine/core/components/spreadsheet/sheet-layout';
 import {
   spreadsheetKey,
   spreadsheetMap,
@@ -159,6 +160,9 @@ export function importExcel(store: Store, args: Args<'import_xlsx'>) {
     writes.set(address(row, column), value);
   }
   const map = spreadsheetMap(store.spaceDoc);
+  const valid = writePolicy(map);
+  for (const [key, value] of writes)
+    if (!valid(key, value)) throw new McpError('Linked or invalid cell ' + key);
   store.spaceDoc.transact(() => {
     for (const [key, value] of writes) setSheetCell(map, key, value);
   });

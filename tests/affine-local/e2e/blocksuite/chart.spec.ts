@@ -38,7 +38,10 @@ test('a sheet chart stays editable in a note and on the canvas after reload', as
     await field.fill(value);
     await field.press('Enter');
   }
-  await sheet.getByRole('button', { name: 'Insert chart' }).click();
+  await page
+    .getByTestId('sheet-header-actions')
+    .getByRole('button', { name: 'Insert chart' })
+    .click();
   const plot = { name: 'Budget', exact: true };
   await expect(sheet.getByRole('group', plot)).toContainText('Janvier · 5');
   const place = async (label: string) => {
@@ -215,13 +218,14 @@ test('the in-app example keeps both sources live across modes and reopens the sa
     'February · 24'
   );
 
-  const paste = sheet.getByRole('button', { name: 'Paste data' });
+  const paste = () =>
+    sheet.locator('[data-address="A1"]').press('ControlOrMeta+Shift+v');
   const dialog = page.getByRole('dialog', { name: 'Paste data' });
-  await paste.click();
+  await paste();
   await dialog.getByRole('button', { name: 'Load example' }).click();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(sheet.locator('[data-address="B4"]')).toHaveText('15');
-  await paste.click();
+  await paste();
   await dialog.getByRole('button', { name: 'Load example' }).click();
   await dialog.getByRole('button', { name: 'Import at A1' }).click();
   await expect(sheet.getByRole('group', salesPlot)).toContainText('March · 21');
@@ -286,7 +290,7 @@ test('the document list opens an example with an editable native table and CSV i
 
   await page.getByTestId('switch-spreadsheet-mode-button').click();
   const sheet = page.getByRole('region', { name: 'Document spreadsheet' });
-  await sheet.getByRole('button', { name: 'Paste data' }).click();
+  await sheet.locator('[data-address="A1"]').press('ControlOrMeta+Shift+v');
   const dialog = page.getByRole('dialog', { name: 'Paste data' });
   await dialog
     .getByLabel('Data to import')
@@ -366,7 +370,8 @@ test('changing the default mode from the document menu leaves the spreadsheet', 
   await page.getByTestId('switch-spreadsheet-mode-button').click();
   const sheet = page.getByRole('region', { name: 'Document spreadsheet' });
   await expect(sheet).toBeVisible();
-  await sheet.getByRole('button', { name: 'Set as default' }).click();
+  await page.getByTestId('header-dropDownButton').click();
+  await page.getByTestId('editor-option-menu-spreadsheet').click();
   await page.getByTestId('header-dropDownButton').click();
   await page.getByTestId('editor-option-menu-edgeless').press('Enter');
   await expect(sheet).toBeHidden();
@@ -392,7 +397,10 @@ test('the spreadsheet exports and reimports accented text, checkbox values and c
   await field.fill('=SOMME(4;8)');
   await field.press('Enter');
   await sheet.locator('[data-address="C1"]').click();
-  await sheet.getByRole('button', { name: 'Checkbox' }).click();
+  await page
+    .getByTestId('sheet-header-actions')
+    .getByRole('button', { name: 'Checkbox' })
+    .click();
   await sheet.locator('[data-address="C1"] input').check();
   await page.getByTestId('header-dropDownButton').click();
   await page.getByTestId('export-menu').hover();
@@ -597,7 +605,10 @@ test('a live sheet chart stays in its column through edits, reload and stacking'
 
   // Charts created in a note are available through the spreadsheet library.
   await sheetButton.click();
-  await sheet.getByRole('button', { name: 'Library' }).click();
+  await page
+    .getByTestId('sheet-header-actions')
+    .getByRole('button', { name: 'Library' })
+    .click();
   const library = page.getByRole('dialog', { name: 'Insert chart' });
   await library.getByLabel('Insert into').selectOption({ label: 'Page' });
   await library.getByRole('button', { name: 'Place', exact: true }).click();

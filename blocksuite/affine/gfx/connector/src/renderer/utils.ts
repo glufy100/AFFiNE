@@ -134,6 +134,7 @@ export function getArrowOptions(
     strokeColor,
     fillColor: strokeColor,
     fillStyle: 'solid',
+    arrowSize: model.arrowSize,
     bezierParameters: getBezierParameters(path),
   };
 }
@@ -191,7 +192,7 @@ export function renderArrow(
   const { mode, end, bezierParameters, rough, strokeColor, strokeWidth } =
     options;
   const radians = Math.PI / 4;
-  const size = DEFAULT_ARROW_SIZE * (strokeWidth / 2);
+  const size = options.arrowSize ?? DEFAULT_ARROW_SIZE * (strokeWidth / 2);
   const { points: arrowPoints } = getArrowPoints(
     points,
     size,
@@ -217,7 +218,7 @@ export function renderTriangle(
   const { mode, end, bezierParameters, rough, strokeColor, strokeWidth } =
     options;
   const radians = Math.PI / 6;
-  const size = DEFAULT_ARROW_SIZE * (strokeWidth / 2);
+  const size = options.arrowSize ?? DEFAULT_ARROW_SIZE * (strokeWidth / 2);
   const { points: trianglePoints } = getArrowPoints(
     points,
     size,

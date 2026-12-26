@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 import { test } from '@affine-test/kit/electron';
+import { getPageByTitle } from '@affine-test/kit/utils/page-logic';
+import { clickSideBarAllPageButton } from '@affine-test/kit/utils/sidebar';
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { ElectronApplication } from 'playwright';
 
@@ -30,7 +32,10 @@ function connect(client: string) {
   }
   async function call(name: string, args: object) {
     const result = await rpc('tools/call', { name, arguments: args });
-    expect(result.isError, name).toBe(false);
+    expect(
+      result.isError,
+      result.isError ? name + ' ' + result.content[0].text : name
+    ).toBe(false);
     return JSON.parse(result.content[0].text);
   }
   const names = async () =>
@@ -382,5 +387,339 @@ test('quitting AFFiNE with an active bridge exits without a native crash', async
     await expect
       .poll(() => child.exitCode ?? child.signalCode, { timeout: 10000 })
       .toBe(0);
+  });
+});
+test('MCP validates and undoes batches, projects a database and shares one chart across views', async ({
+  page,
+  electronApp,
+}, testInfo) => {
+  await withBridge(
+    page,
+    electronApp,
+    async ({ rpc, call, names }, switches) => {
+      for (const i of [1, 2, 3]) await switches.nth(i).click();
+      await expect.poll(names).toContain('undo_change');
+      const { docId: sourceDocId } = await call('create_document', {
+        title: 'Sales data',
+        text: 'Orders',
+      });
+      const { docId } = await call('create_document', {
+        title: 'Dashboard',
+        text: 'Results',
+      });
+      await call('import_csv', {
+        docId: sourceDocId,
+        csv: 'Month;Sales;Cost\nJan;12;20\nFeb;14;16',
+      });
+      const { databaseId, fields, rowIds } = await call('create_database', {
+        docId: sourceDocId,
+        title: 'Inventory',
+        columns: [{ name: 'Status', type: 'rich-text' }],
+        rows: [{ title: 'Stock', values: ['Ready'] }],
+      });
+      const operations = [
+        { kind: 'link', sourceDocId, sourceRange: 'A1:C3', range: 'A1:C3' },
+        {
+          kind: 'link',
+          sourceDocId,
+          databaseId,
+          columns: [fields[0]],
+          range: 'A6:A9',
+        },
+        { kind: 'resize', axis: 'column', at: 'A1', pixels: 170 },
+        { kind: 'resize', axis: 'row', at: 'A1', pixels: 48 },
+        { kind: 'merge', range: 'A5:B5' },
+        {
+          kind: 'rule',
+          rule: {
+            kind: 'format',
+            range: 'B2:B3',
+            operator: 'greater',
+            value: '10',
+            background: '#aaffcc',
+          },
+        },
+        {
+          kind: 'rule',
+          rule: { kind: 'validation', range: 'C6:C8', operator: 'number' },
+        },
+        {
+          kind: 'cells',
+          cells: [
+            { cell: 'A5', value: 'Inventory' },
+            { cell: 'C6', value: 1 },
+            { cell: 'C7', value: 3 },
+            { cell: 'C4', value: '=SUM(B2:B3)' },
+          ],
+        },
+      ];
+      const batch = { docId, operations };
+      const preview = await call('batch_spreadsheet', {
+        ...batch,
+        preview: true,
+      });
+      await call('batch_spreadsheet', {
+        ...batch,
+        expectedRevision: preview.revision,
+      });
+      const read = async () =>
+        call('read_spreadsheet', { docId, range: 'A1:C7' });
+      const first = await read();
+      expect(first.cells[11].value).toBe('26');
+      expect(first.cells[18].value).toBe('Ready');
+      for (const cell of ['A1', 'C6']) {
+        const bad = await rpc('tools/call', {
+          name: 'batch_spreadsheet',
+          arguments: {
+            docId,
+            operations: [
+              {
+                kind: 'cells',
+                cells: [
+                  { cell: 'A4', value: 5 },
+                  { cell, value: 'bad' },
+                ],
+              },
+            ],
+          },
+        });
+        expect(bad.isError).toBe(true);
+        expect((await read()).cells[9].value).toBe('');
+      }
+      await call('batch_spreadsheet', {
+        docId,
+        operations: [
+          { kind: 'cells', cells: [{ cell: 'C6', value: 2 }] },
+          { kind: 'merge', range: 'D5:E5' },
+        ],
+      });
+      expect(
+        (
+          await rpc('tools/call', {
+            name: 'write_cells',
+            arguments: {
+              docId,
+              expectedRevision: first.revision,
+              cells: [{ cell: 'C6', value: 9 }],
+            },
+          })
+        ).isError
+      ).toBe(true);
+      const history = await call('list_history', {});
+      const last = history.results.find(
+        (item: { undoable: boolean }) => item.undoable
+      );
+      await call('undo_change', { docId, changeId: last.changeId });
+      expect((await read()).cells[17].value).toBe('1');
+      const { chartId } = await call('create_chart', {
+        docId,
+        placement: 'spreadsheet',
+        bounds: { x: 120, y: 310, width: 440, height: 270 },
+        type: 'line',
+        title: 'Live sales',
+        source: {
+          kind: 'sheet',
+          sourceDocId,
+          x: 'A2:A3',
+          series: [
+            { name: 'Sales', y: 'B2:B3' },
+            { name: 'Cost', y: 'C2:C3' },
+          ],
+        },
+      });
+      for (const placement of ['note', 'canvas']) {
+        const ref = await call('reference_chart', {
+          docId,
+          chartId,
+          placement,
+        });
+        expect(ref.sharedChartId).toBe(chartId);
+      }
+      expect((await call('audit_document', { docId })).issues).toEqual([]);
+      await page.keyboard.press('Escape');
+      await clickSideBarAllPageButton(page);
+      await getPageByTitle(page, 'Dashboard').click();
+      const chart = page
+        .locator('affine-page-root')
+        .getByRole('group', { name: 'Live sales' });
+      await expect(chart).toContainText('12');
+      await call('write_cells', {
+        docId: sourceDocId,
+        cells: [{ cell: 'B2', value: 79 }],
+      });
+      await expect(chart).toContainText('79');
+      await page.screenshot({
+        scale: 'css',
+        path: testInfo.outputPath('chart.png'),
+      });
+      const charts = (await call('list_charts', { docId })).results;
+      expect(charts).toHaveLength(3);
+      for (const c of charts) expect(JSON.stringify(c.points)).toContain('79');
+      await page.getByTestId('switch-spreadsheet-mode-button').click();
+      await expect(page.locator('[data-address="B2"]')).toHaveCSS(
+        'background-color',
+        'rgb(170, 255, 204)'
+      );
+      await expect(page.locator('[data-address="C4"]')).toHaveText('93');
+      await call('update_database_cell', {
+        docId: sourceDocId,
+        databaseId,
+        columnId: fields[0],
+        rowId: rowIds[0],
+        value: 'Sold',
+      });
+      await expect(page.locator('[data-address="A7"]')).toHaveText('Sold');
+      await page.screenshot({
+        scale: 'css',
+        path: testInfo.outputPath('dashboard.png'),
+      });
+      const grid = page.getByRole('region', { name: 'Document spreadsheet' });
+      await expect(
+        grid.getByRole('group', { name: 'Live sales' })
+      ).toContainText('79');
+      await call('batch_spreadsheet', {
+        docId,
+        operations: [
+          {
+            kind: 'rule',
+            rule: {
+              kind: 'filter',
+              range: 'B2:B3',
+              operator: 'greater',
+              value: '50',
+            },
+          },
+        ],
+      });
+      await expect(grid.locator('[data-address="B3"]')).toHaveCount(0);
+      await page
+        .getByTestId('sheet-header-actions')
+        .getByRole('button', { name: 'Clear filters' })
+        .click();
+      await expect(grid.locator('[data-address="B3"]')).toHaveText('14');
+      const editable = grid.locator('[data-address="C6"]');
+      await editable.dblclick();
+      await page.keyboard.type('77');
+      await call('write_cells', { docId, cells: [{ cell: 'C6', value: 42 }] });
+      await page.keyboard.press('Enter');
+      await expect(editable).toHaveText('42');
+      await page.getByTestId('switch-edgeless-mode-button').click();
+      await expect(
+        page
+          .locator('affine-edgeless-root')
+          .getByRole('group', { name: 'Live sales' })
+          .first()
+      ).toContainText('79');
+      await clickSideBarAllPageButton(page);
+      await getPageByTitle(page, 'Dashboard').click();
+      await page.getByTestId('switch-spreadsheet-mode-button').click();
+      await expect(grid.locator('[data-address="C4"]')).toHaveText('93');
+      await call('trash_document', {
+        docId: sourceDocId,
+        expectedTitle: 'Sales data',
+      });
+      await expect(grid.locator('[data-address="B2"]')).toHaveText('#REF!');
+      expect((await call('audit_document', { docId })).total).toBeGreaterThan(
+        0
+      );
+    }
+  );
+});
+
+test('MCP lays out and exports the rendered Edgeless diagram', async ({
+  page,
+  electronApp,
+}, testInfo) => {
+  await withBridge(page, electronApp, async ({ call, names }, switches) => {
+    for (const i of [1, 2]) await switches.nth(i).click();
+    await expect.poll(names).toContain('update_connector');
+    const { docId } = await call('create_document', {
+      title: 'Network',
+      text: 'Devices',
+      mode: 'edgeless',
+    });
+    const add = async (x: number, text: string) =>
+      (
+        await call('add_canvas_element', {
+          docId,
+          kind: 'rect',
+          bounds: { x, y: 280, width: 170, height: 90 },
+          text,
+          icon: '✦',
+          fill: '#e5efff',
+          stroke: '#3061bf',
+          fontSize: 18,
+          borderWidth: 3,
+          borderStyle: 'dash',
+        })
+      ).elementId;
+    const from = await add(10, 'Source'),
+      to = await add(62, 'Target');
+    const { elementId } = await call('connect_elements', {
+      docId,
+      from,
+      to,
+      arrows: 'none',
+      fromAnchor: [1, 0.5],
+      toAnchor: [0, 0.5],
+      label: 'Sync',
+      width: 3,
+      arrowSize: 14,
+    });
+    const preview = await call('layout_canvas', {
+      docId,
+      preview: true,
+      gap: 200,
+    });
+    expect(preview.before.overlaps).toBe(1);
+    expect(preview.after.overlaps).toBe(0);
+    await call('layout_canvas', {
+      docId,
+      gap: 200,
+      expectedRevision: preview.revision,
+    });
+    await call('update_connector', {
+      docId,
+      elementId,
+      arrows: 'both',
+      waypoints: [
+        [235, 325],
+        [235, 425],
+        [325, 425],
+        [325, 325],
+      ],
+    });
+    const connector = (await call('list_canvas', { docId })).results.find(
+      (r: { id: string }) => r.id === elementId
+    );
+    expect(connector.waypoints).toHaveLength(4);
+    expect(connector.arrowSize).toBe(14);
+    await page.keyboard.press('Escape');
+    await clickSideBarAllPageButton(page);
+    await getPageByTitle(page, 'Network').click();
+    await expect(page.locator('affine-edgeless-root')).toBeVisible();
+    await expect(page.getByTestId('title-edit-button')).toHaveText('Network');
+    await page.screenshot({
+      scale: 'css',
+      path: testInfo.outputPath('diagram.png'),
+    });
+    for (const format of ['png', 'svg']) {
+      const exportFile = await call('export_canvas', {
+        docId,
+        format,
+        ...(format === 'png'
+          ? { bounds: { x: -20, y: 230, width: 620, height: 260 } }
+          : {}),
+      });
+      const bytes = Buffer.from(exportFile.data, 'base64');
+      expect(bytes.length).toBeGreaterThan(500);
+      expect(bytes.subarray(0, 8).toString()).toContain(
+        format === 'png' ? 'PNG' : '<svg'
+      );
+      await testInfo.attach('diagram.' + format, {
+        body: bytes,
+        contentType: exportFile.mime,
+      });
+    }
   });
 });

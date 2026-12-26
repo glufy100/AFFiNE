@@ -92,11 +92,10 @@ test('the spreadsheet formats the clicked cell and groups checkbox with the othe
   await expect(format).toBeHidden();
   await expect(grid.getByText('Format', { exact: true })).toHaveCount(0);
   await expect(grid.getByText(/∑ Fonctions/)).toHaveCount(0);
-  const check = grid
-    .locator('header')
-    .getByRole('button', { name: 'Checkbox' });
-  const paste = grid.getByRole('button', { name: 'Paste data' });
-  expect((await check.boundingBox())!.y).toBe((await paste.boundingBox())!.y);
+  const actions = page.getByTestId('sheet-header-actions');
+  const check = actions.getByRole('button', { name: 'Checkbox' });
+  const library = actions.getByRole('button', { name: 'Library' });
+  expect((await check.boundingBox())!.y).toBe((await library.boundingBox())!.y);
   await check.click();
   const checkbox = cell.getByRole('checkbox');
   // The global input reset can hide the native checkmark while checked stays true.

@@ -44,6 +44,7 @@ import {
   requireBlock,
 } from './access';
 import { surfaceOf, xywh } from './canvas';
+import { revisionOf } from './revision';
 
 function optionsFor(
   store: Store,
@@ -89,6 +90,9 @@ function optionsFor(
   const options: ChartOptions = {
     ...base,
     aggregation,
+    ...(source.sourceDocId && source.sourceDocId !== store.id
+      ? { sourceDocId: source.sourceDocId }
+      : {}),
     labels: x?.toUpperCase() ?? '',
     values: series[0].y.toUpperCase(),
     rangeSeries: series.map(s => ({
@@ -102,7 +106,7 @@ function optionsFor(
   return { sourceMode: 'sheet', linkedChart: options };
 }
 
-function listCharts(store: Store, offset?: number, select?: string) {
+export function listCharts(store: Store, offset?: number, select?: string) {
   const map = store.spaceDoc.share.has(spreadsheetKey)
     ? spreadsheetMap(store.spaceDoc)
     : undefined;
@@ -119,6 +123,7 @@ function listCharts(store: Store, offset?: number, select?: string) {
   );
   return {
     ...entries,
+    revision: revisionOf(store.spaceDoc),
     results: entries.results.map(entry => {
       if ('key' in entry) {
         const snapshot = chartSnapshot(entry.chart, calculate);
@@ -148,6 +153,8 @@ function listCharts(store: Store, offset?: number, select?: string) {
               : undefined;
       return {
         chartId: entry.id,
+        sharedChartId:
+          mode === 'sheet' && !linkedChart ? sheetChart : undefined,
         placement:
           entry.parent?.flavour === 'affine:surface' ? 'canvas' : 'note',
         mode,
@@ -176,6 +183,7 @@ export async function exportChart(store: Store, args: Args<'export_chart'>) {
 export function chartTool(
   store: Store,
   call: Call<
+    | 'reference_chart'
     | 'create_chart'
     | 'update_chart'
     | 'list_charts'
@@ -222,6 +230,7 @@ export function chartTool(
     }
     return { removed: chartId };
   }
+  if (call.name === 'reference_chart') return referenceChart(store, call.args);
   const props = optionsFor(store, call.args);
   if (
     call.name === 'update_chart'
@@ -267,6 +276,19 @@ export function chartTool(
       chartBlockFlavour
     ) as ChartBlockModel;
     if (model.props.lockedBySelf) throw new McpError('Locked chart.');
+    const shared = model.props.sheetChart;
+    if (props.linkedChart && shared && !model.props.linkedChart) {
+      const map = spreadsheetMap(store.spaceDoc);
+      if (!map.has(shared)) throw new McpError('Missing shared chart.');
+      store.transact(() => {
+        map.set(
+          shared,
+          JSON.stringify({ kind: 'range', options: props.linkedChart })
+        );
+        store.updateBlock(model, { sourceMode: 'sheet' });
+      });
+      return { chartId: model.id, sharedChartId: shared };
+    }
     store.updateBlock(model, props);
     return { chartId: model.id };
   }
@@ -287,4 +309,62 @@ export function chartTool(
       container(store, call.args.parentId)
     ),
   };
+}
+
+function referenceChart(store: Store, args: Args<'reference_chart'>) {
+  const { placement, bounds = { x: 320, y: 60, width: 440, height: 280 } } =
+    args;
+  const map = spreadsheetMap(store.spaceDoc);
+  const block = args.chartId.startsWith(chartPrefix)
+    ? undefined
+    : (requireBlock(store, args.chartId, chartBlockFlavour) as ChartBlockModel);
+  const options = block?.props.linkedChart;
+  if (
+    block &&
+    (block.props.lockedBySelf ||
+      (block.props.sourceMode && block.props.sourceMode !== 'sheet'))
+  )
+    throw new McpError('Use an unlocked, range-linked chart.');
+  const key = options
+    ? chartPrefix + nanoid()
+    : (block?.props.sheetChart ?? args.chartId);
+  if (!options && !chartsIn(map).some(chart => chart.key === key))
+    throw new McpError('Unknown spreadsheet chart.');
+  const parent =
+    placement === 'note'
+      ? container(store, args.parentId)
+      : placement === 'canvas'
+        ? surfaceOf(store)
+        : undefined;
+  let chartId = key;
+  store.transact(() => {
+    if (block && options) {
+      map.set(key, JSON.stringify({ kind: 'range', options }));
+      store.updateBlock(block, {
+        sheetChart: key,
+        linkedChart: null,
+        sourceMode: 'sheet',
+      });
+    }
+    if (parent)
+      chartId = store.addBlock(
+        chartBlockFlavour,
+        {
+          sourceMode: 'sheet',
+          sheetChart: key,
+          ...(placement === 'canvas' ? { xywh: xywh(bounds) } : {}),
+        },
+        parent
+      );
+    else
+      placeChart(
+        map,
+        key,
+        'sheet',
+        [bounds.x + bounds.width / 2, bounds.y + bounds.height / 2],
+        bounds.width,
+        bounds.height
+      );
+  });
+  return { chartId, sharedChartId: key, placement };
 }

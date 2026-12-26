@@ -10,6 +10,11 @@ import {
 } from '@affine/core/components/spreadsheet/csv';
 import { setCellStyle } from '@affine/core/components/spreadsheet/format';
 import {
+  linkedCell,
+  links,
+  projections,
+} from '@affine/core/components/spreadsheet/live-values';
+import {
   address,
   calculateSheet,
   coordinates,
@@ -17,10 +22,20 @@ import {
   sheetColumns,
   sheetRows,
 } from '@affine/core/components/spreadsheet/model';
-import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
+import {
+  merges,
+  rangeOf,
+  sheetRules,
+  writePolicy,
+} from '@affine/core/components/spreadsheet/sheet-layout';
+import {
+  spreadsheetKey,
+  spreadsheetMap,
+} from '@affine/core/modules/doc/spreadsheet-storage';
 import type { Store } from '@blocksuite/affine/store';
 
 import { type Call, McpError } from './access';
+import { revisionOf } from './revision';
 
 function position(cell: string) {
   const p = coordinates(cell.toUpperCase());
@@ -50,6 +65,10 @@ export function sheetTool(
       return { cell: address(origin.row + row, origin.column + column), value };
     });
     const map = spreadsheetMap(store.spaceDoc);
+    const valid = writePolicy(map);
+    for (const entry of writes)
+      if (!valid(entry.cell, entry.value))
+        throw new McpError('Linked or invalid cell ' + entry.cell);
     store.spaceDoc.transact(() => {
       for (const entry of writes) setSheetCell(map, entry.cell, entry.value);
     });
@@ -58,6 +77,7 @@ export function sheetTool(
   if (call.name === 'write_cells') {
     const map = spreadsheetMap(store.spaceDoc);
     const seen = new Set<string>();
+    const valid = writePolicy(map);
     // Yjs batches changes but cannot roll back a failed validation.
     const entries = call.args.cells.map(entry => {
       const cell = entry.cell.toUpperCase();
@@ -73,6 +93,8 @@ export function sheetTool(
       const value = String(entry.value);
       if (entry.checkbox && asCheckboxState(value) === undefined)
         throw new McpError('Use a boolean for checkbox cells.');
+      if (!valid(cell, value))
+        throw new McpError('Linked or invalid cell ' + cell);
       return { ...entry, cell, value };
     });
     store.spaceDoc.transact(() => {
@@ -100,14 +122,14 @@ export function sheetTool(
   const [a, b = a] = call.args.range.split(':');
   const start = position(a),
     end = position(b);
-  const limit = call.name === 'export_csv' ? 2000 : 200;
+  const limit = call.name === 'export_csv' ? 10000 : 5000;
   if (
     start.row > end.row ||
     start.column > end.column ||
     (end.row - start.row + 1) * (end.column - start.column + 1) > limit
   )
     throw new McpError('Use a range of up to ' + limit + ' cells.');
-  if (!hasSpreadsheetCells(store))
+  if (!hasSpreadsheetCells(store) && !store.spaceDoc.share.has(spreadsheetKey))
     throw new McpError('No spreadsheet on this page.');
   const map = spreadsheetMap(store.spaceDoc);
   const calculate = calculateSheet(map);
@@ -117,7 +139,7 @@ export function sheetTool(
     const fields = [];
     for (let col = start.column; col <= end.column; col++) {
       const cell = address(row, col);
-      const raw = map.get(cell) ?? '';
+      const raw = linkedCell(map, cell) ?? map.get(cell) ?? '';
       const value = calculate(cell);
       if (call.name === 'export_csv') fields.push(quoteCsvField(value));
       else
@@ -131,5 +153,17 @@ export function sheetTool(
     }
     if (fields.length) lines.push(fields.join(';'));
   }
-  return call.name === 'export_csv' ? { csv: lines.join('\r\n') } : { cells };
+  return call.name === 'export_csv'
+    ? { csv: lines.join('\r\n') }
+    : {
+        cells,
+        revision: revisionOf(store.spaceDoc),
+        merges: merges(map).map(rangeOf),
+        rules: sheetRules(map),
+        links: links(map),
+        issues: projections(map)?.issues ?? [],
+        sizes: Object.fromEntries(
+          [...map].filter(([key]) => key.startsWith('size:'))
+        ),
+      };
 }

@@ -1311,6 +1311,15 @@ export class ConnectorPathGenerator extends PathGenerator {
     connector: ConnectorElementModel | LocalConnectorElementModel
   ) {
     const { mode } = connector;
+    if (mode !== ConnectorMode.Curve && connector.waypoints?.length) {
+      const [start, end] = this._computeStartEndPoint(connector);
+      if (!start || !end) return [];
+      return [
+        start,
+        ...connector.waypoints.map(point => new PointLocation(point)),
+        end,
+      ];
+    }
     if (mode === ConnectorMode.Straight) {
       return this._generateStraightConnectorPath(connector);
     } else if (mode === ConnectorMode.Orthogonal) {

@@ -65,6 +65,7 @@ describe('local MCP spreadsheet', () => {
     expect(exportCsv('B2:E2')).toEqual({ csv: '"A;B";"2";"8";"10"' });
     expect(() => importCsv('bad;offset', 'XFD1')).toThrow('bounds');
     expect(read('XFD1')).toMatchObject({ cells: [{ raw: '' }] });
-    expect(() => read('A1:A201')).toThrow('200 cells');
+    expect(read('A1:A201')).toMatchObject({ cells: expect.any(Array) });
+    expect(() => read('A1:A5001')).toThrow('5000 cells');
   });
 });

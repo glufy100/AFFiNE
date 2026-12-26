@@ -1,8 +1,11 @@
+import { bindSources } from '@affine/core/components/spreadsheet/live-sources';
 import { hasSpreadsheetCells } from '@affine/core/components/spreadsheet/model';
+import { spreadsheetKey } from '@affine/core/modules/doc/spreadsheet-storage';
 import type { LocalMcpCall } from '@affine/electron-api';
 import { type Store, Text } from '@blocksuite/affine/store';
 
 import { type Access, assertVisible, McpError, withPage } from './access';
+import { auditDocument } from './audit';
 import { editNote, walk } from './blocks';
 import { canvasTool } from './canvas';
 import { chartTool, exportChart } from './charts';
@@ -16,6 +19,7 @@ import {
 import { fileTool } from './files';
 import { folderTool } from './folders';
 import { findLinks, organize } from './organization';
+import { batchSpreadsheet } from './sheet-batch';
 import { rowsTool, shiftSheet } from './sheet-operations';
 import { sheetTool } from './sheets';
 export { type Access, McpError } from './access';
@@ -71,7 +75,6 @@ async function list(access: Access, offset = 0, query?: string) {
 }
 
 export async function executeTool(access: Access, call: LocalMcpCall) {
-  const { session } = access;
   const capture = new Set([
     'edit_block',
     'format_block',
@@ -82,6 +85,8 @@ export async function executeTool(access: Access, call: LocalMcpCall) {
     'delete_block',
     'append_to_document',
     'write_cells',
+    'batch_spreadsheet',
+    'reference_chart',
     'import_csv',
     'import_xlsx',
     'insert_sheet_axis',
@@ -107,16 +112,40 @@ export async function executeTool(access: Access, call: LocalMcpCall) {
     'move_canvas_element',
     'add_canvas_element',
     'connect_elements',
+    'update_connector',
+    'layout_canvas',
     'delete_canvas_element',
     'style_canvas_element',
     'group_canvas',
     'ungroup_canvas',
     'align_canvas',
   ]).has(call.name);
-  return dispatch(
-    capture && session ? { ...access, capture: call } : access,
-    call
-  );
+  return dispatch(capture ? { ...access, capture: call } : access, call);
+}
+async function readWithLinks<T>(
+  access: Access,
+  id: string,
+  run: (store: Store) => T,
+  write = false
+) {
+  if (write) return withPage(access, id, run, true);
+  return withPage(access, id, async store => {
+    if (
+      !store.spaceDoc.share.has(spreadsheetKey) &&
+      !store.getModelsByFlavour(['affine:chart']).length
+    )
+      return run(store);
+    const binding = bindSources(store, access.docs, access.guard);
+    try {
+      await binding.ready;
+      if (!(await access.guard.can('Doc_Read', id)))
+        throw new McpError('Document unavailable.');
+      assertVisible(access, id);
+      return await run(store);
+    } finally {
+      binding.release();
+    }
+  });
 }
 async function dispatch(access: Access, call: LocalMcpCall) {
   const { docs, guard, session } = access;
@@ -170,7 +199,7 @@ async function dispatch(access: Access, call: LocalMcpCall) {
     case 'export_xlsx':
     case 'search_data': {
       const { exchange } = await import('./exchange');
-      return withPage(
+      return readWithLinks(
         access,
         call.args.docId,
         store => exchange(access, store, call),
@@ -179,7 +208,7 @@ async function dispatch(access: Access, call: LocalMcpCall) {
     }
     case 'filter_range':
     case 'sort_range':
-      return withPage(
+      return readWithLinks(
         access,
         call.args.docId,
         store => rowsTool(store, call),
@@ -193,8 +222,12 @@ async function dispatch(access: Access, call: LocalMcpCall) {
         store => shiftSheet(store, call),
         true
       );
+    case 'audit_document':
+      return readWithLinks(access, call.args.docId, auditDocument);
+    case 'batch_spreadsheet':
+      return batchSpreadsheet(access, call.args);
     case 'export_chart':
-      return withPage(access, call.args.docId, store =>
+      return readWithLinks(access, call.args.docId, store =>
         exportChart(store, call.args)
       );
     case 'list_documents':
@@ -318,7 +351,7 @@ async function dispatch(access: Access, call: LocalMcpCall) {
     case 'write_cells':
     case 'import_csv':
     case 'export_csv':
-      return withPage(
+      return readWithLinks(
         access,
         call.args.docId,
         store => sheetTool(store, call),
@@ -329,12 +362,38 @@ async function dispatch(access: Access, call: LocalMcpCall) {
     case 'list_charts':
     case 'create_chart':
     case 'update_chart':
-      return withPage(
+    case 'reference_chart':
+      if (
+        call.name === 'reference_chart' &&
+        !call.args.chartId.startsWith('chart:') &&
+        !access.grants?.().edit
+      )
+        throw new McpError('Referencing an inline chart requires edit access.');
+      if (
+        (call.name === 'create_chart' || call.name === 'update_chart') &&
+        call.args.source.kind === 'sheet' &&
+        call.args.source.sourceDocId
+      ) {
+        const id = call.args.source.sourceDocId;
+        assertVisible(access, id);
+        if (!(await guard.can('Doc_Read', id)))
+          throw new McpError('Document unavailable.');
+        assertVisible(access, id);
+      }
+      return readWithLinks(
         access,
         call.args.docId,
         store => chartTool(store, call),
         call.name !== 'list_charts' && call.name !== 'list_chart_sources'
       );
+    case 'export_canvas':
+      return withPage(access, call.args.docId, store =>
+        import('./canvas-export').then(({ exportCanvas }) =>
+          exportCanvas(store, call.args)
+        )
+      );
+    case 'layout_canvas':
+    case 'update_connector':
     case 'group_canvas':
     case 'ungroup_canvas':
     case 'align_canvas':

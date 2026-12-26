@@ -68,7 +68,13 @@ export class SessionLog {
     let recording = true;
     const sheet =
       doc.share.has(spreadsheetKey) ||
-      ['import_csv', 'import_xlsx', 'write_cells'].includes(call.name) ||
+      [
+        'import_csv',
+        'import_xlsx',
+        'write_cells',
+        'batch_spreadsheet',
+        'reference_chart',
+      ].includes(call.name) ||
       (call.name === 'create_chart' && call.args.placement === 'spreadsheet');
     const manager = new UndoManager(
       [store.doc.yBlocks, ...(sheet ? [spreadsheetMap(doc)] : [])],

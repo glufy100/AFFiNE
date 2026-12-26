@@ -25,12 +25,6 @@
   gap: 8px;
 }
 
-.spreadsheet-title {
-  margin: 0 auto 0 0;
-  font-size: 21px;
-  font-weight: 650;
-}
-
 .spreadsheet-action {
   padding: 6px 10px;
   font: inherit;
@@ -433,10 +427,6 @@ affine-table-cell:hover .spreadsheet-reference-edit,
   .spreadsheet-panel > .affine-prototype-spreadsheet {
     padding: 8px 10px;
     gap: 8px;
-  }
-
-  .spreadsheet-title {
-    font-size: 17px;
   }
 }
 
@@ -1051,9 +1041,6 @@ dialog.spreadsheet-chart-expanded {
 }
 
 @container spreadsheet-controls (max-width: 775px) {
-  .spreadsheet-title {
-    font-size: 18px;
-  }
   .spreadsheet-actions {
     gap: 5px;
   }
@@ -1090,4 +1077,140 @@ dialog.spreadsheet-chart-expanded {
 
 .spreadsheet-grid td:has(.spreadsheet-cell-checkbox) {
   text-align: center;
+}
+
+/* Switch labels to icons based on the actual space left after title and menu,
+   including in split view. The document name remains in the main header. */
+.spreadsheet-header-actions {
+  flex: 0 1 540px;
+  min-width: 0;
+  container: sheet-actions / inline-size;
+  -webkit-app-region: no-drag;
+}
+.spreadsheet-header-actions:empty {
+  display: none;
+}
+.spreadsheet-header-actions .spreadsheet-controls {
+  container: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.spreadsheet-header-actions .spreadsheet-actions {
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+.spreadsheet-header-actions .spreadsheet-action {
+  flex: none;
+  font: 500 13px/18px var(--affine-font-family, system-ui);
+  padding: 5px 9px;
+  white-space: nowrap;
+}
+.spreadsheet-action svg {
+  display: none;
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@container sheet-actions (width < 510px) {
+  .spreadsheet-header-actions
+    .spreadsheet-action:not(.spreadsheet-primary-action) {
+    display: inline-grid;
+    place-items: center;
+    font-size: 0;
+    line-height: 0;
+    padding: 0;
+    width: 29px;
+    height: 29px;
+    background: transparent;
+    border: none;
+    color: var(--affine-text-secondary-color, #777);
+  }
+  .spreadsheet-header-actions
+    .spreadsheet-action:not(.spreadsheet-primary-action)
+    svg {
+    display: block;
+  }
+}
+@container sheet-actions (width < 303px) {
+  .spreadsheet-header-actions .spreadsheet-action.spreadsheet-primary-action {
+    display: inline-grid;
+    place-items: center;
+    font-size: 0;
+    line-height: 0;
+    padding: 0;
+    width: 29px;
+    height: 29px;
+  }
+  .spreadsheet-header-actions .spreadsheet-primary-action svg {
+    display: block;
+  }
+}
+.affine-prototype-spreadsheet:has(> .spreadsheet-formula:first-of-type) {
+  padding-top: 6px;
+}
+
+.spreadsheet-grid th > span[class^='spreadsheet-resize-'] {
+  position: absolute;
+  display: block;
+  touch-action: none;
+  user-select: none;
+  z-index: 4;
+}
+.spreadsheet-resize-column {
+  right: 0;
+  top: 0;
+  width: 7px;
+  bottom: 0;
+  cursor: col-resize;
+}
+.spreadsheet-resize-row {
+  left: 0;
+  right: 0;
+  height: 6px;
+  bottom: 0;
+  cursor: row-resize;
+}
+.spreadsheet-grid th > span:is(:hover, [data-size]) {
+  background: var(--affine-primary-color, #228be6);
+}
+.spreadsheet-grid th:has([data-size]) {
+  z-index: 6;
+}
+.spreadsheet-grid th > span[data-size]::after {
+  content: attr(data-size);
+  position: absolute;
+  right: 0;
+  top: 0;
+  background: #1472d4;
+  color: white;
+  border-radius: 4px;
+  padding: 2px 6px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.spreadsheet-grid td[data-range] {
+  box-shadow: inset 0 0 0 100vmax
+    color-mix(in srgb, var(--affine-primary-color, #228be6) 13%, transparent);
+}
+.spreadsheet-grid td[data-merged] {
+  vertical-align: middle;
+}
+.spreadsheet-grid:has(td[data-range]) {
+  user-select: none;
+}
+.spreadsheet-controls .spreadsheet-actions .spreadsheet-action[hidden],
+.spreadsheet-action[hidden] {
+  display: none;
+}
+.spreadsheet-header-actions
+  .spreadsheet-action:enabled:hover:not(.spreadsheet-primary-action) {
+  background: var(--affine-hover-color, #eaecef);
+}
+.spreadsheet-header-actions
+  .spreadsheet-action[aria-pressed='true']:not(.spreadsheet-primary-action) {
+  color: var(--affine-primary-color, #228be6);
 }

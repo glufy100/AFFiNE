@@ -22,8 +22,11 @@ test('the document menu changes the saved view independently of the visible tab'
   await expect(sheet).toBeVisible();
   await menu.click();
   await page.getByTestId('editor-option-menu-spreadsheet').click();
+  await expect(sheet).toBeVisible();
   await expect(
-    sheet.getByRole('button', { name: /Default view/ })
+    page
+      .getByTestId('sheet-header-actions')
+      .getByRole('button', { name: 'Insert chart' })
   ).toBeVisible();
   await reopen(page, 'Opening view');
   await expect(sheet).toBeVisible();
@@ -38,6 +41,24 @@ test('the document menu changes the saved view independently of the visible tab'
   await reopen(page, 'Opening view');
   await expect(page.locator('affine-page-root')).toBeVisible();
   await expect(sheet).toBeHidden();
+});
+
+test('the document menu can select the spreadsheet directly from a note', async ({
+  page,
+}) => {
+  await clickNewPageButton(page, 'Inventory');
+  const grid = page.getByRole('region', { name: 'Document spreadsheet' });
+  const more = page.getByTestId('header-dropDownButton');
+  await more.click();
+  await page.getByTestId('editor-option-menu-spreadsheet').click();
+  await expect(grid).toBeVisible();
+  await more.click();
+  await expect(page.getByTestId('editor-option-menu-spreadsheet')).toHaveCount(
+    0
+  );
+  await page.keyboard.press('Escape');
+  await reopen(page, 'Inventory');
+  await expect(grid).toBeVisible();
 });
 
 test('New spreadsheet in the native tray creates a separate sheet that reopens as a sheet', async ({
@@ -89,4 +110,66 @@ test('New spreadsheet in the native tray creates a separate sheet that reopens a
   await expect(sheet).toBeHidden();
   await reopen(page, 'Budget');
   await expect(sheet).toBeVisible();
+});
+test('sheet actions stay beside the document menu and merged cells retain their data', async ({
+  page,
+}, testInfo) => {
+  await clickNewPageButton(page, 'Architecture and inventory');
+  await page.getByTestId('switch-spreadsheet-mode-button').click();
+  const header = page.getByTestId('sheet-header-actions');
+  const insert = header.getByRole('button', { name: 'Insert chart' });
+  await expect(insert).toBeVisible();
+  const menu = await page.getByTestId('header-dropDownButton').boundingBox();
+  const first = await insert.boundingBox();
+  expect(first!.x).toBeGreaterThan(menu!.x);
+  const fits = () =>
+    header
+      .locator('.spreadsheet-controls')
+      .evaluate(el => el.scrollWidth <= el.clientWidth + 1);
+  await expect.poll(fits).toBe(true);
+  expect(Math.abs(first!.y - menu!.y)).toBeLessThan(10);
+  const grid = page.getByRole('region', { name: 'Document spreadsheet' });
+  await expect(
+    page.getByRole('button', { name: /^(Paste data|Set as default)$/ })
+  ).toHaveCount(0);
+  await expect(grid.locator('header')).toHaveCount(0);
+  const a = grid.locator('[data-address="A1"]'),
+    b = grid.locator('[data-address="B1"]');
+  await b.dblclick();
+  await page.keyboard.type('preserved');
+  await page.keyboard.press('Enter');
+  await a.click();
+  await b.click({ modifiers: ['Shift'] });
+  await expect.poll(fits).toBe(true);
+  await header
+    .getByRole('button', { name: 'Merge cells', exact: true })
+    .click();
+  await expect(a).toHaveAttribute('colspan', '2');
+  await header.getByRole('button', { name: 'Unmerge cells' }).click();
+  await expect(b).toHaveText('preserved');
+  for (const axis of ['column', 'row']) {
+    const handle = grid.locator('.spreadsheet-resize-' + axis).first();
+    const box = (await handle.boundingBox())!;
+    const dimension = axis === 'column' ? 'width' : 'height';
+    const before = (await a.boundingBox())![dimension];
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      box.x + box.width / 2 + (axis === 'column' ? 60 : 0),
+      box.y + box.height / 2 + (axis === 'row' ? 30 : 0),
+      { steps: 6 }
+    );
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await a.boundingBox())![dimension])
+      .toBeGreaterThan(before + 20);
+  }
+  await page.mouse.move(8, 8);
+  await page.screenshot({
+    path: testInfo.outputPath('sheet.png'),
+    scale: 'css',
+    clip: { x: 248, y: 40, width: 735, height: 250 },
+  });
+  await a.press('ControlOrMeta+Shift+v');
+  await expect(page.getByRole('dialog', { name: 'Paste data' })).toBeVisible();
 });

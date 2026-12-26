@@ -24,13 +24,56 @@ export function useSpreadsheetMode(editor: Parameters<typeof sheetIsOpen>[0]) {
 type ViewportOwner = Parameters<typeof sheetIsOpen>[0];
 const savedViewports = new WeakMap<ViewportOwner, SpreadsheetViewport>();
 
+// An editor may be open in more than one split view. Bind the controls to
+// its own header and keep them inside the panel when no header is mounted.
+const actionSlots = new WeakMap<
+  object,
+  { target?: HTMLElement; controls?: HTMLElement; home?: HTMLElement }
+>();
+function registerActions(
+  owner: object,
+  part: 'target' | 'controls',
+  node: HTMLElement
+) {
+  const slot = actionSlots.get(owner) ?? {};
+  actionSlots.set(owner, slot);
+  slot[part] = node;
+  if (part === 'controls') slot.home = node.parentElement ?? undefined;
+  if (slot.target && slot.controls) slot.target.append(slot.controls);
+  return () => {
+    if (slot[part] !== node) return;
+    if (part === 'controls') node.remove();
+    else if (slot.controls) slot.home?.prepend(slot.controls);
+    delete slot[part];
+    if (part === 'controls') delete slot.home;
+  };
+}
+
+export function SpreadsheetHeaderActions({ editor }: { editor: Editor }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(
+    () =>
+      ref.current ? registerActions(editor, 'target', ref.current) : undefined,
+    [editor]
+  );
+  return (
+    <div
+      ref={ref}
+      className="spreadsheet-header-actions"
+      data-testid="sheet-header-actions"
+    />
+  );
+}
+
 export function SpreadsheetPanel({
+  editor,
   map,
   readonly,
   initialCell,
   viewportOwner,
   placement,
 }: {
+  editor: Editor;
   map: SheetMap;
   readonly: boolean;
   initialCell?: string;
@@ -44,7 +87,7 @@ export function SpreadsheetPanel({
 
   useEffect(() => {
     if (!container.current) return;
-    return mountSpreadsheet(container.current, map, readonly, {
+    const dispose = mountSpreadsheet(container.current, map, readonly, {
       initialCell,
       ...(viewportOwner
         ? {
@@ -56,7 +99,16 @@ export function SpreadsheetPanel({
         : {}),
       ...placement,
     });
-  }, [map, readonly, initialCell, viewportOwner, placement, language]);
+    const controls = container.current.querySelector<HTMLElement>(
+      '.spreadsheet-controls'
+    );
+    const unregister =
+      controls && registerActions(editor, 'controls', controls);
+    return () => {
+      unregister?.();
+      dispose();
+    };
+  }, [editor, map, readonly, initialCell, viewportOwner, placement, language]);
 
   return <div ref={container} className="spreadsheet-panel" />;
 }
