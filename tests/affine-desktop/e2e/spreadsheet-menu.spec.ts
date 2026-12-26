@@ -173,3 +173,107 @@ test('sheet actions stay beside the document menu and merged cells retain their 
   await a.press('ControlOrMeta+Shift+v');
   await expect(page.getByRole('dialog', { name: 'Paste data' })).toBeVisible();
 });
+
+test('sheet undo and redo handle cell edits, checkbox removal, merged ranges and the single chart action', async ({
+  page,
+}, testInfo) => {
+  await clickNewPageButton(page, 'History');
+  await page.getByTestId('switch-spreadsheet-mode-button').click();
+  const header = page.getByTestId('sheet-header-actions');
+  const grid = page.getByRole('region', { name: 'Document spreadsheet' });
+  const cell = (key: string) => grid.locator('[data-address="' + key + '"]');
+  const add = header.getByRole('button', { name: 'Checkbox', exact: true });
+  const remove = header.getByRole('button', {
+    name: 'Remove checkbox',
+    exact: true,
+  });
+  const insert = header.getByRole('button', { name: 'Insert chart' });
+  await expect(header.getByRole('button')).toHaveCount(2);
+  await expect(header.getByRole('button', { name: 'Library' })).toHaveCount(0);
+  const undo = () => page.keyboard.press('ControlOrMeta+z');
+  const redo = () => page.keyboard.press('ControlOrMeta+Shift+z');
+  const a = cell('A1'),
+    b = cell('B1'),
+    box = a.getByRole('checkbox');
+  await a.click();
+  await add.click();
+  await expect(box).not.toBeChecked();
+  await remove.click();
+  await expect(box).toHaveCount(0);
+  await expect(a).toHaveText('');
+  await undo();
+  await expect(box).toBeVisible();
+  await redo();
+  await expect(box).toHaveCount(0);
+  await add.click();
+  await box.check();
+  await expect(box).toBeChecked();
+  await undo();
+  await expect(box).not.toBeChecked();
+  await redo();
+  await expect(box).toBeChecked();
+  await page.keyboard.press('Backspace');
+  await expect(box).toHaveCount(0);
+  await expect(a).toHaveText('');
+  await undo();
+  await expect(box).toBeChecked();
+  await remove.click();
+  await expect(a).toHaveText('');
+  await a.dblclick();
+  await page.keyboard.type('Inventory');
+  await page.keyboard.press('Enter');
+  await expect(a).toHaveText('Inventory');
+  await undo();
+  await expect(a).toHaveText('');
+  await redo();
+  await expect(a).toHaveText('Inventory');
+  await b.dblclick();
+  await page.keyboard.type('0');
+  await page.keyboard.press('Enter');
+  await b.click();
+  await add.click();
+  await remove.click();
+  await expect(b).toHaveText('0');
+  await a.click();
+  await b.click({ modifiers: ['Shift'] });
+  await header
+    .getByRole('button', { name: 'Merge cells', exact: true })
+    .click();
+  await expect(a).toHaveAttribute('colspan', '2');
+  await undo();
+  await expect(b).toHaveText('0');
+  await redo();
+  await expect(a).toHaveAttribute('colspan', '2');
+  await undo();
+  await insert.click();
+  await expect(grid.locator('affine-chart-view')).toHaveCount(1);
+  await undo();
+  await expect(grid.locator('affine-chart-view')).toHaveCount(0);
+  await redo();
+  await expect(grid.locator('affine-chart-view')).toHaveCount(1);
+  await page.getByTestId('header-dropDownButton').click();
+  await page.getByTestId('spreadsheet-library').click();
+  const library = page.getByRole('dialog', { name: 'Library' });
+  await expect(library).toBeVisible();
+  await expect(
+    library.getByRole('button', { name: 'Place', exact: true })
+  ).toBeVisible();
+  await expect(library.getByRole('tab')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(library).toBeHidden();
+  await cell('A3').click();
+  await cell('B4').click({ modifiers: ['Shift'] });
+  await add.click();
+  await expect(grid.getByRole('checkbox')).toHaveCount(4);
+  await remove.click();
+  await expect(grid.getByRole('checkbox')).toHaveCount(0);
+  await undo();
+  await expect(grid.getByRole('checkbox')).toHaveCount(4);
+  await page.keyboard.press('Delete');
+  await expect(grid.getByRole('checkbox')).toHaveCount(0);
+  await page.mouse.move(10, 10);
+  await page.screenshot({
+    path: testInfo.outputPath('sheet-history.png'),
+    clip: { x: 248, y: 40, width: 735, height: 260 },
+  });
+});

@@ -11,6 +11,7 @@ import {
   type SheetMap,
   sheetRows,
 } from './model';
+import { editSheet } from './sheet-history';
 import { writePolicy } from './sheet-layout';
 
 export const csvImportByteLimit = 10 * 1024 * 1024;
@@ -202,7 +203,6 @@ export function importSpreadsheetCsv(
   const apply = () => {
     for (const [id, value] of cells) setSheetCell(map, id, value);
   };
-  if (map.doc) map.doc.transact(apply);
-  else apply();
+  editSheet(map, apply);
   return cells.size;
 }

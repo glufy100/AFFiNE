@@ -17,6 +17,7 @@ import {
   type SheetMap,
   sheetRows,
 } from './model';
+import { editSheet } from './sheet-history';
 import { writePolicy } from './sheet-layout';
 
 function extend(source: string) {
@@ -141,7 +142,7 @@ export function sheetChartData(
           : (value: string) => {
               if (!canWrite() || (key && !map.has(key))) return false;
               if (!writePolicy(map)(address, value)) return false;
-              setSheetCell(map, address, value);
+              editSheet(map, () => setSheetCell(map, address, value));
               return true;
             },
       };
@@ -157,12 +158,14 @@ export function sheetChartData(
         ? () => {
             // A chart can be edited in another view while this tab is open.
             if (!canWrite() || map.get(key) !== previous) return;
-            map.set(
-              key,
-              JSON.stringify({
-                kind: 'range',
-                options: next,
-              } satisfies SheetChart)
+            editSheet(map, () =>
+              map.set(
+                key,
+                JSON.stringify({
+                  kind: 'range',
+                  options: next,
+                } satisfies SheetChart)
+              )
             );
           }
         : undefined,

@@ -21,6 +21,7 @@ import { type ChartPlacementActions, mountChartDialog } from './chart-panel';
 import { sheetButton, sheetIconButton } from './controls';
 import { onProjection } from './live-values';
 import { calculateSheet, coordinates, type SheetMap } from './model';
+import { editSheet } from './sheet-history';
 
 type ChartView = 'canvas' | 'sheet';
 
@@ -138,7 +139,7 @@ export function mountCanvasCharts(
   function write(key: string, placement: Placement) {
     const placementId = placementKey(key, view);
     if (!readonly && map.has(key) && map.has(placementId))
-      map.set(placementId, JSON.stringify(placement));
+      editSheet(map, () => map.set(placementId, JSON.stringify(placement)));
   }
 
   const settings = document.createElement('dialog');
@@ -233,8 +234,7 @@ export function mountCanvasCharts(
             removeCanvasChart(map, key);
             deleteUnlinkedChart(map, key);
           };
-          if (map.doc) map.doc.transact(remove);
-          else remove();
+          editSheet(map, remove);
           settings.close();
         }
       );
@@ -355,7 +355,8 @@ export function mountCanvasCharts(
           : I18n['com.affine.spreadsheet.chart.remove-canvas'](),
         CloseIcon({ width: '16', height: '16' })
       );
-      remove.onclick = () => map.delete(placementKey(key, view));
+      remove.onclick = () =>
+        editSheet(map, () => map.delete(placementKey(key, view)));
       card.remove = remove;
       const resize = sheetButton('', undefined, 'spreadsheet-canvas-resize');
       resize.title = I18n['com.affine.spreadsheet.chart.resize']();

@@ -103,7 +103,14 @@ describe('spreadsheet grid', () => {
     map.set('A2', 'Fév');
     map.set('B1', '4');
     const placeChart = vi.fn();
-    let dispose = mountSpreadsheet(host, map, false, { placeChart });
+    const openLibrary = vi.fn();
+    let dispose = mountSpreadsheet(host, map, false, {
+      placeChart,
+      registerLibrary: show => {
+        openLibrary.mockImplementation(show);
+        return () => openLibrary.mockReset();
+      },
+    });
     try {
       const field = host.querySelector<HTMLInputElement>(
         'input[aria-label="Value or formula"]'
@@ -224,7 +231,7 @@ describe('spreadsheet grid', () => {
 
       expect(cell('B2').style.fontWeight).toBe('');
       expect(map.get('B2')).toBe('=SOMME(B1;B1)');
-      button('Library').click();
+      openLibrary();
       await vi.waitFor(() =>
         expect(
           document.querySelector('.spreadsheet-chart-library')
@@ -512,5 +519,38 @@ it('keeps focus on a legend entry after a keyboard toggle', () => {
     expect(document.activeElement).toBe(legend());
   } finally {
     dialog.close();
+  }
+});
+
+it('undo skips external changes, including a newer value of the edited cell', () => {
+  const doc = new Doc();
+  const map = sheetMap({ doc: { yDoc: doc } });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const dispose = mountSpreadsheet(host, map, false);
+  const a = host.querySelector<HTMLElement>('[data-address="A1"]')!;
+  const input = host.querySelector<HTMLInputElement>(
+    '[aria-label="Value or formula"]'
+  )!;
+  const undo = () => fireEvent.keyDown(a, { key: 'z', metaKey: true });
+  const type = (value: string) => {
+    a.click();
+    fireEvent.input(input, { target: { value } });
+    fireEvent.submit(input.form!);
+  };
+  try {
+    type('first');
+    map.set('B1', 'external');
+    undo();
+    expect(map.get('A1')).toBeUndefined();
+    expect(map.get('B1')).toBe('external');
+    type('second');
+    map.set('A1', 'from MCP');
+    undo();
+    expect(map.get('A1')).toBe('from MCP');
+  } finally {
+    dispose();
+    host.remove();
+    doc.destroy();
   }
 });

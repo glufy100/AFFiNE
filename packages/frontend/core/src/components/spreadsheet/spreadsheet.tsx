@@ -49,6 +49,11 @@ function registerActions(
   };
 }
 
+const libraries = new WeakMap<Editor, () => void>();
+export function openSpreadsheetLibrary(editor: Editor) {
+  libraries.get(editor)?.();
+}
+
 export function SpreadsheetHeaderActions({ editor }: { editor: Editor }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(
@@ -89,6 +94,12 @@ export function SpreadsheetPanel({
     if (!container.current) return;
     const dispose = mountSpreadsheet(container.current, map, readonly, {
       initialCell,
+      registerLibrary(show) {
+        libraries.set(editor, show);
+        return () => {
+          if (libraries.get(editor) === show) libraries.delete(editor);
+        };
+      },
       ...(viewportOwner
         ? {
             savedViewport: savedViewports.get(viewportOwner),

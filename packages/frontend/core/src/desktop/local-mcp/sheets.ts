@@ -110,7 +110,7 @@ export function sheetTool(
           toggleSheetCheckbox(map, cell);
         setSheetCell(map, cell, value);
         if (checkbox && sheetCheckboxState(map, cell) === undefined)
-          toggleSheetCheckbox(map, cell);
+          toggleSheetCheckbox(map, cell, false);
         if (bold !== undefined)
           setCellStyle(map, cell, 'bold', bold ? '1' : '');
         if (color) setCellStyle(map, cell, 'color', color);

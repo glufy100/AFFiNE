@@ -48,16 +48,38 @@ export function setSheetCell(map: SheetMap, cell: string, value: string) {
   else write();
 }
 
-export function toggleSheetCheckbox(map: SheetMap, cell: string) {
+// Old markers were simply "1". A converted literal (e.g. 0) should come back
+// on removal, while a checkbox created on an empty cell should leave it empty.
+export function beforeCheckbox(map: SheetMap, cell: string) {
+  const marker = map.get(prefix + cell);
+  return marker?.startsWith('original:') ? marker.slice(9) : '';
+}
+export function clearSheetCell(map: SheetMap, cell: string) {
+  map.delete(prefix + cell);
+  map.delete(cell);
+}
+export function toggleSheetCheckbox(
+  map: SheetMap,
+  cell: string,
+  restoreLiteral = true
+) {
   const marker = prefix + cell;
   if (map.has(marker)) {
-    map.delete(marker);
+    const original = beforeCheckbox(map, cell);
+    const remove = () => {
+      const active = sheetCheckboxState(map, cell) !== undefined;
+      map.delete(marker);
+      if (active) setSheetCell(map, cell, original);
+    };
+    if (map.doc) map.doc.transact(remove);
+    else remove();
     return true;
   }
   const state = asCheckboxState(map.get(cell) ?? '');
   if (state === undefined) return false;
   const convert = () => {
-    map.set(marker, '1');
+    const original = map.get(cell);
+    map.set(marker, restoreLiteral && original ? 'original:' + original : '1');
     setSheetCell(map, cell, state ? 'VRAI' : 'FAUX');
   };
   if (map.doc) map.doc.transact(convert);
