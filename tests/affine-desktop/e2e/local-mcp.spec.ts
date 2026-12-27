@@ -2834,3 +2834,163 @@ test('experimental diagram library and pen selector work through the desktop UI'
     ).toBe(true);
   });
 });
+
+test('linked note widgets keep rendering and block selection in Note and Edgeless', async ({
+  page,
+  electronApp,
+}) => {
+  await withBridge(page, electronApp, async ({ names, call }, switches) => {
+    for (const i of [1, 2]) await switches.nth(i).click();
+    await expect.poll(names).toContain('create_view');
+    const { docId: sourceDocId } = await call('create_document', {
+      title: 'Linked demo source',
+      text: 'Synchronized example',
+    });
+    const { databaseId } = await call('create_database', {
+      docId: sourceDocId,
+      title: 'Inventory example',
+      columns: [{ name: 'RAM', type: 'number' }],
+      rows: [{ title: 'Test server', values: [8] }],
+    });
+    const { docId } = await call('create_document', {
+      title: 'Linked demo widgets',
+      text: 'Example note',
+    });
+    const { blockId } = await call('create_view', {
+      docId,
+      sourceDocId,
+      sourceBlockId: databaseId,
+      layout: 'table',
+    });
+    await call('create_button', {
+      docId,
+      name: 'Add example',
+      color: 'teal',
+      actions: [{ kind: 'insertAction', body: 'Clicked' }],
+    });
+    await page.keyboard.press('Escape');
+    await clickSideBarAllPageButton(page);
+    await getPageByTitle(page, 'Linked demo widgets').click();
+    const block = page.locator(
+      'affine-linked-data[data-block-id="' + blockId + '"]'
+    );
+    await expect(block).toBeVisible();
+    await expect(block).toContainText('Inventory example');
+    await block.locator('header strong').click();
+    await expect
+      .poll(async () => block.evaluate(el => (el as any).selected$.value))
+      .toBe(true);
+    await page.waitForTimeout(300);
+    expect(await block.evaluate(el => (el as any).selected$.value)).toBe(true);
+    await block.locator('input[type="search"]').fill('Test server');
+    await expect(block.locator('input[type="search"]')).toHaveValue(
+      'Test server'
+    );
+    await page.getByTestId('switch-edgeless-mode-button').click();
+    const canvas = page.locator('affine-edgeless-root');
+    await expect(canvas).toBeVisible();
+    await expect(canvas.locator('affine-linked-data')).toContainText(
+      'Inventory example'
+    );
+    await expect(canvas.locator('affine-action-button')).toContainText(
+      'Add example'
+    );
+    await expect(canvas.locator('affine-linked-data')).toBeVisible();
+    const mask = canvas.locator('edgeless-note-mask .affine-note-mask').first();
+    await mask.dblclick({ position: { x: 30, y: 30 } });
+    const canvasBlock = canvas.locator('affine-linked-data');
+    await canvasBlock.locator('header strong').click();
+    await expect
+      .poll(async () => canvasBlock.evaluate(el => (el as any).selected$.value))
+      .toBe(true);
+    await page.waitForTimeout(300);
+    expect(await canvasBlock.evaluate(el => (el as any).selected$.value)).toBe(
+      true
+    );
+  });
+});
+
+test('canvas export renders synced text, action buttons and sheet dashboards without leaking a removed source', async ({
+  page,
+  electronApp,
+}) => {
+  await withBridge(page, electronApp, async ({ names, call }, switches) => {
+    for (const i of [1, 2, 3]) await switches.nth(i).click();
+    await expect.poll(names).toContain('export_canvas');
+    const { docId: sourceDocId } = await call('create_document', {
+      title: 'Widget export source',
+      text: 'Private source marker 145',
+    });
+    const { docId } = await call('create_document', {
+      title: 'Widget export destination',
+      text: 'Preview',
+    });
+    const { results } = await call('list_blocks', { docId: sourceDocId });
+    const paragraph = results.find(
+      (r: { text?: string; flavour: string }) =>
+        r.flavour === 'affine:paragraph' &&
+        r.text === 'Private source marker 145'
+    );
+    expect(paragraph).toBeDefined();
+    await call('create_view', {
+      docId,
+      sourceDocId,
+      sourceBlockId: paragraph.blockId,
+      layout: 'sync',
+    });
+    await call('write_cells', {
+      docId: sourceDocId,
+      cells: [
+        { cell: 'A1', value: 'Service' },
+        { cell: 'B1', value: 'RAM' },
+        { cell: 'A2', value: 'Server' },
+        { cell: 'B2', value: 145 },
+      ],
+    });
+    await call('create_view', {
+      docId,
+      sourceDocId,
+      layout: 'dashboard',
+      tiles: [
+        {
+          title: 'Sheet memory',
+          field: 'B',
+          operation: 'sum',
+          display: 'metric',
+        },
+      ],
+    });
+    await call('create_button', {
+      docId,
+      name: 'Add sample',
+      color: 'teal',
+      actions: [{ kind: 'insertAction', body: 'Not in preview' }],
+    });
+    const read = async () => {
+      const result = await call('export_canvas', { docId, format: 'svg' });
+      return {
+        xml: Buffer.from(result.data, 'base64').toString(),
+        warnings: result.warnings,
+      };
+    };
+    const rendered = await read();
+    expect(rendered.xml).toContain('Private source marker 145');
+    expect(rendered.xml).toContain('Sheet memory');
+    expect(rendered.xml).toContain('Add sample');
+    expect(rendered.xml).not.toContain('Not in preview');
+    expect(rendered.warnings).toEqual([]);
+    await call('trash_document', {
+      docId: sourceDocId,
+      expectedTitle: 'Widget export source',
+    });
+    const removed = await read();
+    expect(removed.xml).not.toContain('Private source marker 145');
+    expect(removed.xml).not.toContain('Sheet memory');
+    expect(removed.xml).toContain('Add sample');
+    expect(
+      removed.warnings.filter(
+        (w: { code: string }) => w.code === 'LINKED_SOURCE_UNAVAILABLE'
+      )
+    ).toHaveLength(2);
+  });
+});

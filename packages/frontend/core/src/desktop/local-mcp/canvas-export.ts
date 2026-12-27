@@ -159,11 +159,9 @@ async function openViewSources(
   const sources = new Map([[store.id, store]]);
   const ids = new Set<string>();
   for (const model of store.getModelsByFlavour([linkedDataFlavour])) {
-    const { source, kind } = (model as LinkedDataModel).props;
+    const { source } = (model as LinkedDataModel).props;
     if (
-      kind !== 'database' ||
       !source ||
-      source.sheet ||
       source.workspaceId !== store.workspace.id ||
       source.docId === store.id
     )

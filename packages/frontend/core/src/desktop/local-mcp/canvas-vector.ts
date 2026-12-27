@@ -1,6 +1,10 @@
 import { chartBlockFlavour } from '@affine/core/blocksuite/chart/model';
 import { chartSource } from '@affine/core/blocksuite/chart/table-source';
+import { buttonSchema } from '@affine/core/blocksuite/linked-data/actions';
+import { label } from '@affine/core/blocksuite/linked-data/labels';
 import {
+  buttonFlavour,
+  type ButtonModel,
   linkedDataFlavour,
   type LinkedDataModel,
 } from '@affine/core/blocksuite/linked-data/model';
@@ -249,14 +253,40 @@ export function vectorDiagram(
     const { x, y, width, height } = box;
     if (block.flavour === linkedDataFlavour) {
       const view = block as LinkedDataModel;
-      const { kind, source } = view.props;
-      if (kind === 'database' && !source?.sheet) {
-        const target =
-          source?.workspaceId === store.workspace.id
-            ? sources.get(source.docId)
-            : undefined;
-        return drawLinkedView(parent, view, target, box, warnings, measure);
-      }
+      const { source } = view.props;
+      const target =
+        source?.workspaceId === store.workspace.id
+          ? sources.get(source.docId)
+          : undefined;
+      return drawLinkedView(parent, view, target, box, warnings, measure);
+    }
+    if (block.flavour === buttonFlavour) {
+      const config = buttonSchema.safeParse(
+        (block as ButtonModel).props.config
+      ).data;
+      const h = Math.min(height, 40);
+      const w = Math.min(width, 340);
+      const tint = {
+        blue: '#1c66b2',
+        teal: '#047465',
+        purple: '#7250aa',
+        orange: '#aa520e',
+      }[config?.color ?? 'blue'];
+      append(parent, 'rect', { x, y, width: w, height: h, fill: tint, rx: 7 });
+      const name = config?.name || label('actionButton');
+      append(
+        parent,
+        'text',
+        {
+          x: x + 12,
+          y: y + Math.min(h - 5, 25),
+          fill: 'white',
+          'font-size': 14,
+          'font-weight': 600,
+        },
+        '▶ ' + name.slice(0, Math.max(0, Math.floor(w / 8) - 4))
+      );
+      return h;
     }
     if (block.flavour === chartBlockFlavour) {
       const chart = listCharts(store, 0, block.id).results[0]?.snapshot;

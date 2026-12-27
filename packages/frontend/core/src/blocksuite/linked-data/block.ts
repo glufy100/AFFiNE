@@ -1,4 +1,5 @@
 import { getOrCreateI18n } from '@affine/i18n';
+import { watch } from '@blocksuite/affine/global/lit';
 import { RefNodeSlotsProvider } from '@blocksuite/affine/inlines/reference';
 import type {
   DatabaseBlockModel,
@@ -26,6 +27,7 @@ import {
   type Source,
 } from './model';
 import { type Access, observeSource, type SourceServices } from './source';
+import { installWidgetSelection } from './selection';
 import { styles } from './styles';
 
 export const linkedConfig =
@@ -49,6 +51,7 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     super.connectedCallback();
     this.setAttribute(RANGE_SYNC_EXCLUDE_ATTR, 'true');
     this.contentEditable = 'false';
+    installWidgetSelection(this);
     const i18n = getOrCreateI18n();
     const refresh = () => this.requestUpdate();
     i18n.on('languageChanged', refresh);
@@ -462,6 +465,6 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
               ? keyed(source.blockId, this.linked(source))
               : html`<p>${label('missing')}</p>`
       }
-    </section>`;
+    </section><affine-block-selection .selected=${watch(this.selected$)}></affine-block-selection>`;
   }
 }

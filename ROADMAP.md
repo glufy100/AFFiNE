@@ -502,3 +502,9 @@ Cinq autres scénarios existants distincts ont réussi sur les compilations inte
 - À la demande explicite de Louis, remplacement du bundle principal après réussite des contrôles. Fermeture normale de l'ancienne app via le menu, archive ZIP testée sans erreur et bundle antérieur conservé intégralement dans `~/Desktop/notes/Sauvegardes AFFiNE` (nom `AFFiNE-avant-Dot-20261227-235816`). Aucun changement du profil et aucune écriture de notes personnelles par Dot.
 - Application expérimentale relancée à 23 h 58 ; Main ouvert, 106 outils MCP réellement annoncés avec les permissions précédentes. Lecture du catalogue : 12 presets. Vérification du paquet installé et comparaison de l'ASAR avec le paquet signé.
 - État : prototype installé sur le Mac, **non fusionné** dans `affine-community`. Tests et limites ci-dessus. Reprendre les fonctionnalités restantes après retour de l'utilisateur ; ne pas assimiler cette installation à une finalisation complète de la roadmap.
+
+### Correctif complémentaire — blocs liés (28/12/2026)
+
+- Reproduction : cliquer sur l'en-tête d'une base liée n'établissait pas une sélection de bloc persistante. Le même mécanisme que les graphiques est appliqué aux vues liées et boutons, sans intercepter les contrôles d'édition.
+- Tests Electron : sélection persistant dans Note et dans une note Endless en édition, filtre utilisable, rendu base liée et bouton. Export vectoriel : blocs synchronisés, dashboard tableur et titre du bouton ; garde d'accès et retrait de la source testés. Les trois scénarios ciblés passent. TypeScript, build renderer et démarrage d'un profil isolé validés.
+- La démo dans Main « DÉMO · AFFiNE — laboratoire interactif » est composée de six pages fictives. Elle ne modifie pas les cours ou PVE. Le bloc Note/Endless standard se rendait déjà dans le test baseline ; le cas exact de disparition signalé dans une note personnelle reste à identifier si le symptôme persiste.
