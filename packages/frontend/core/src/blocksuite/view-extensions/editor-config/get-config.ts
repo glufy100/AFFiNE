@@ -4,6 +4,7 @@ import {
 } from '@affine/core/blocksuite/view-extensions/editor-config/toolbar';
 import { WorkspaceServerService } from '@affine/core/modules/cloud';
 import { EditorSettingService } from '@affine/core/modules/editor-setting';
+import { I18n } from '@affine/i18n';
 import { ToolbarMoreMenuConfigExtension } from '@blocksuite/affine/components/toolbar';
 import { EditorSettingExtension } from '@blocksuite/affine/shared/services';
 import type { ExtensionType } from '@blocksuite/store';
@@ -18,6 +19,7 @@ export function getEditorConfigExtension(
 
   return [
     EditorSettingExtension({
+      placementLabel: key => I18n[`com.affine.canvas-placement.${key}`](),
       setting$: editorSettingService.editorSetting.settingSignal,
       set: (k, v) => editorSettingService.editorSetting.set(k, v),
     }),

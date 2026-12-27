@@ -12,6 +12,7 @@ import {
 } from '@blocksuite/affine-model';
 import {
   EditPropsStore,
+  snapAxis,
   TelemetryProvider,
   ThemeProvider,
 } from '@blocksuite/affine-shared/services';
@@ -73,7 +74,7 @@ export class ShapeTool extends BaseTool<ShapeToolOption> {
     }
     // create a shape block when drag start
     const [modelX, modelY] = viewport.toModelCoord(e.point.x, e.point.y);
-    const bound = new Bound(modelX, modelY, width, height);
+    const bound = new Bound(...this._snap(modelX, modelY), width, height);
 
     const id = this.gfx.surface!.addElement({
       type: CanvasElementType.SHAPE,
@@ -107,8 +108,11 @@ export class ShapeTool extends BaseTool<ShapeToolOption> {
     if (!id || !_draggingElement) return;
 
     const draggingArea = this.controller.draggingArea$.peek();
-    const { startX, startY } = draggingArea;
-    let { endX, endY } = draggingArea;
+    const [startX, startY] = this._snap(
+      draggingArea.startX,
+      draggingArea.startY
+    );
+    let [endX, endY] = this._snap(draggingArea.endX, draggingArea.endY);
 
     if (shiftPressed) {
       const w = Math.abs(endX - startX);
@@ -154,6 +158,15 @@ export class ShapeTool extends BaseTool<ShapeToolOption> {
     this.gfx.updateElement(_draggingElement, {
       xywh: bound.serialize(),
     });
+  }
+
+  private _snap(x: number, y: number) {
+    const grid = this.std.get(EditPropsStore).canvasGrid;
+    const threshold = 8 / this.gfx.viewport.zoom;
+    return [
+      x + snapAxis(x, 0, grid.guideX, grid, threshold),
+      y + snapAxis(y, 0, grid.guideY, grid, threshold),
+    ] as const;
   }
 
   private _updateOverlayPosition(x: number, y: number) {
@@ -330,7 +343,7 @@ export class ShapeTool extends BaseTool<ShapeToolOption> {
     if (this._shapeOverlay.globalAlpha === 0)
       this._shapeOverlay.globalAlpha = 1;
     const [x, y] = this.gfx.viewport.toModelCoord(e.x, e.y);
-    this._updateOverlayPosition(x, y);
+    this._updateOverlayPosition(...this._snap(x, y));
   }
 
   override pointerOut(e: PointerEventState) {

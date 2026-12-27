@@ -1,12 +1,13 @@
 import {
   EdgelessCRUDIdentifier,
-  getBgGridGap,
+  gridStyle,
   type SurfaceBlockComponent,
   type SurfaceBlockModel,
 } from '@blocksuite/affine-block-surface';
 import type { RootBlockModel } from '@blocksuite/affine-model';
 import {
   EditorSettingProvider,
+  EditPropsStore,
   FontLoaderService,
   ThemeProvider,
   ViewportElementProvider,
@@ -68,13 +69,10 @@ export class EdgelessRootPreviewBlockComponent extends BlockComponent<RootBlockM
 
   private readonly _refreshLayerViewport = requestThrottledConnectedFrame(
     () => {
-      const { zoom, translateX, translateY } = this._viewport;
-      const gap = getBgGridGap(zoom);
-
-      this.backgroundStyle = {
-        backgroundPosition: `${translateX}px ${translateY}px`,
-        backgroundSize: `${gap}px ${gap}px`,
-      };
+      this.backgroundStyle = gridStyle(
+        this._viewport,
+        this.std.getOptional(EditPropsStore)?.canvasGrid
+      );
     },
     this
   );

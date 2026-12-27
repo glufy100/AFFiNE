@@ -947,6 +947,7 @@ export class InteractivityManager extends GfxExtension {
       | 'onResizeUpdate'
       | 'onResizeMove'
     > & {
+      lockRatio?: boolean;
       onResizeStart?: () => void;
       onResizeEnd?: () => void;
       onResizeUpdate?: (payload: {
@@ -990,7 +991,7 @@ export class InteractivityManager extends GfxExtension {
       },
       [] as ActionContextMap['elementResize']['returnType'][]
     );
-    let lockRatio = false;
+    let lockRatio = options.lockRatio ?? false;
 
     viewConfigMap.forEach(config => {
       const { lockRatio: lockRatioConfig } = config.constraint;

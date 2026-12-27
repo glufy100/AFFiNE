@@ -6,7 +6,9 @@ import {
 import {
   ConnectorElementModel,
   type RootBlockModel,
+  ShapeElementModel,
 } from '@blocksuite/affine-model';
+import { EditPropsStore } from '@blocksuite/affine-shared/services';
 import { unsafeCSSVarV2 } from '@blocksuite/affine-shared/theme';
 import type { SelectedRect } from '@blocksuite/affine-shared/types';
 import {
@@ -444,7 +446,12 @@ export class EdgelessSelectedRectWidget extends WidgetComponent<RootBlockModel> 
 
       this._allowedHandles = {
         rotatable,
-        resizeHandles,
+        resizeHandles:
+          elements.length === 1 &&
+          elements[0] instanceof ShapeElementModel &&
+          this.std.get(EditPropsStore).canvasGrid.lockRatio
+            ? resizeHandles.filter(handle => handle.includes('-'))
+            : resizeHandles,
       };
     } else {
       this._allowedHandles = null;
@@ -531,6 +538,11 @@ export class EdgelessSelectedRectWidget extends WidgetComponent<RootBlockModel> 
 
   override firstUpdated() {
     const { _disposables, selection, gfx } = this;
+    _disposables.add(
+      this.std.get(EditPropsStore).slots.storageUpdated.subscribe(({ key }) => {
+        if (key === 'canvasGrid') this._updateHandles();
+      })
+    );
 
     _disposables.add(
       // viewport zooming / scrolling
@@ -642,6 +654,11 @@ export class EdgelessSelectedRectWidget extends WidgetComponent<RootBlockModel> 
               });
             } else {
               interaction.handleElementResize({
+                lockRatio:
+                  handle.includes('-') &&
+                  elements.length === 1 &&
+                  elements[0] instanceof ShapeElementModel &&
+                  this.std.get(EditPropsStore).canvasGrid.lockRatio,
                 elements,
                 handle,
                 event: e,

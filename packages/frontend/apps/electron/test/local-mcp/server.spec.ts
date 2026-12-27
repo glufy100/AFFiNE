@@ -366,3 +366,36 @@ it('requires the union of grants for multi-page previews and writes', () => {
       ?.requiredGrants
   ).toEqual(['edit', 'create', 'delete']);
 });
+
+it('accepts placement geometry and limits grid spacing and rotation', () => {
+  const edit = { ...read, edit: true };
+  const layout = (gridStep: number) =>
+    parseCall(
+      'layout_canvas',
+      { docId: 'D', mode: 'grid', elementIds: ['a'], gridStep },
+      edit
+    );
+  expect(layout(4)).toBeDefined();
+  expect(layout(256)).toBeDefined();
+  expect(layout(0)).toBeUndefined();
+  expect(layout(2.5)).toBeUndefined();
+  const shape = (rotate: number) =>
+    parseCall(
+      'batch_canvas',
+      {
+        docId: 'D',
+        operations: [
+          {
+            kind: 'shape',
+            shape: 'rect',
+            key: 'A',
+            bounds: { x: -25, y: 10, width: 42, height: 60 },
+            rotate,
+          },
+        ],
+      },
+      create
+    );
+  expect(shape(90)).toBeDefined();
+  expect(shape(361)).toBeUndefined();
+});

@@ -253,6 +253,36 @@ Replace the example IDs with the IDs from your page. An endpoint can be an exist
 
 Each action needs its corresponding creation, editing or removal grant, including during preview. Only unlocked, ungrouped shapes and connectors can be changed this way. To remove a connected shape, explicitly delete or redirect every attached link in the same batch. A remaining link causes `IN_USE`. An unknown ID, a stale revision or a missing grant rejects the whole batch. Re-read the page on conflict, then preview again and apply with the new revision. A successful batch uses one undo item.
 
+### Grid, guides and exact placement
+
+Open **Grid and snapping** beside the zoom controls in Edgeless. In a narrow window, expand the zoom toolbar first. Keep adaptive dots, choose dots or lines with a spacing of 4–256 canvas units, or hide the background. At low zoom the display skips some grid lines. The underlying step stays the same.
+
+- Toggle the grid, object edges and centers, and guides separately. Enter X for a vertical guide or Y for a horizontal guide. Clear the number to remove that guide. Connector endpoints keep their own anchors. For a moving shape, a matching object edge or center wins over equal spacing, a fixed guide and the grid, in that order.
+- Select an unlocked, ungrouped shape and open **Position and size** on its toolbar. Enter X, Y, width, height or rotation in degrees. Press Enter to apply. **Lock proportions** couples width and height and keeps the corner handles. Arrow keys move the selection by one canvas unit, Shift plus an arrow by ten. Use the existing alignment menu for multiple objects.
+- Settings are local to the workspace and page on this device. They do not change another person's view. Dot uses explicit coordinates and spacing, independent of the current viewport.
+
+Use `list_canvas` for element IDs. For example, preview an equal horizontal distribution with `layout_canvas`.
+
+```json
+{
+  "docId": "diagram-id",
+  "mode": "distribute",
+  "elementIds": ["left-id", "middle-id", "right-id"],
+  "direction": "right"
+}
+```
+
+| Mode | Options |
+| --- | --- |
+| `inspect` | Report the whole diagram without moving anything. |
+| `align` | Set `edge` to `left`, `centerX`, `right`, `top`, `centerY` or `bottom`. |
+| `distribute` | Use `right` or `down`. Omit `gap` for equal spacing across three or more shapes, or set a gap of 16–800 units. |
+| `resolve` | Move overlapping selected shapes right or down past stationary obstacles. Check the remaining collisions. |
+| `grid` | Set `gridStep` to an integer from 4 to 256. Align the visible top-left bounds to the nearest grid point. |
+| `arrange` | Lay out selected shapes by connectivity. |
+
+Explicit movement modes require `elementIds`. For compatibility, omitting both `mode` and `elementIds` arranges all eligible shapes. Check `positions`, `movedIds`, `routes` and `after`. Apply with `preview: false` and `expectedRevision` from the preview. A change returns a `changeId` for `undo_change` with the same `docId` under the usual undo permissions. For exact coordinates, dimensions and rotation, use `batch_canvas` with an operation such as `{"kind":"update_shape","elementId":"shape-id","bounds":{"x":20,"y":40,"width":120,"height":60},"rotate":30}`. New shapes also accept `rotate`.
+
 ### Arrange and export
 
 For an existing diagram, call `layout_canvas` with `preview: true`. Compare the before and after reports for overlapping shapes, crossing lines and intersections involving labels. The layout recalculates anchors and waypoints on affected unlocked links. Set `reroute: false` to retain manual routes. Locked or grouped shapes stay fixed. These checks approximate text bounds, shapes and curved paths. Inspect the final image for remaining overlaps.

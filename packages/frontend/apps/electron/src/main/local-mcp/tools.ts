@@ -365,6 +365,14 @@ const domains = [
   'files',
   'collaboration',
 ] as const;
+const alignmentEdge = z.enum([
+  'left',
+  'right',
+  'top',
+  'bottom',
+  'centerX',
+  'centerY',
+]);
 const canvasOperations = z
   .array(
     z.discriminatedUnion('kind', [
@@ -373,6 +381,7 @@ const canvasOperations = z
         key: id,
         shape: z.enum(['rect', 'ellipse', 'diamond', 'triangle']),
         bounds: box,
+        rotate: z.number().min(-360).max(360).optional(),
         text: text.optional(),
         fill: hex.optional(),
         stroke: hex.optional(),
@@ -498,10 +507,15 @@ const tools = [
   tool(
     'layout_canvas',
     'edit',
-    'Preview by default. Arrange unlocked shapes by connectivity and inspect collisions. Apply with preview:false and the returned revision as expectedRevision.',
+    'Preview by default. Arrange by connectivity (default), inspect, align by edge, distribute, resolve overlaps or snap to gridStep in model units. Provide elementIds for selection-only edits. For distribute and resolve use direction right or down. Locked and grouped shapes stay fixed. Apply with preview:false and expectedRevision, then use undo_change with the returned changeId.',
     {
       ...doc,
       elementIds: z.array(id).min(1).max(200).optional(),
+      mode: z
+        .enum(['arrange', 'inspect', 'align', 'distribute', 'resolve', 'grid'])
+        .optional(),
+      edge: alignmentEdge.optional(),
+      gridStep: z.number().int().min(4).max(256).optional(),
       direction: z.enum(['right', 'down']).optional(),
       reroute: z
         .boolean()
@@ -698,7 +712,7 @@ const tools = [
     {
       ...doc,
       elementIds: z.array(id).min(2).max(100),
-      edge: z.enum(['left', 'right', 'top', 'bottom', 'centerX', 'centerY']),
+      edge: alignmentEdge,
     }
   ),
   tool('group_canvas', 'edit', 'Group unlocked shapes on a canvas.', {
@@ -1407,7 +1421,13 @@ const examples: Record<string, object> = {
     chartId: 'chart:key',
     placement: 'note',
   },
-  layout_canvas: { docId: 'D', preview: true, direction: 'down' },
+  layout_canvas: {
+    docId: 'D',
+    preview: true,
+    mode: 'distribute',
+    direction: 'right',
+    elementIds: ['A', 'B', 'C'],
+  },
   export_canvas: { docId: 'D', format: 'png', imageOnly: true },
   batch_canvas: {
     docId: 'D',

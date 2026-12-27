@@ -36,6 +36,7 @@ export {
   getLastPropsKey,
   getSurfaceBlock,
   getSurfaceComponent,
+  gridStyle,
   normalizeWheelDeltaY,
 } from './utils';
 export { AStarRunner } from './utils/a-star.js';

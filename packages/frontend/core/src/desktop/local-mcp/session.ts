@@ -109,6 +109,12 @@ export class SessionLog {
     run: () => T,
     onRecorded?: (changeId: string) => void
   ) {
+    if (
+      (call.name === 'layout_canvas' &&
+        (call.args.mode === 'inspect' || call.args.preview !== false)) ||
+      (call.name === 'batch_canvas' && call.args.preview !== false)
+    )
+      return run();
     // Creating an undo scope would materialize a sheet on an empty page.
     if (
       call.name === 'batch_spreadsheet' &&
@@ -140,7 +146,11 @@ export class SessionLog {
     } catch (error) {
       // Yjs transactions group notifications but do not roll back exceptions.
       // Undo only writes captured during this synchronous batch.
-      if (call.name === 'batch_canvas' || call.name === 'batch_blocks') {
+      if (
+        call.name === 'batch_canvas' ||
+        call.name === 'batch_blocks' ||
+        call.name === 'layout_canvas'
+      ) {
         recording = false;
         while (manager.undoStack.length && manager.undo()) {
           // A single batch normally produces only one stack item.
