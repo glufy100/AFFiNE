@@ -1,12 +1,3 @@
-import {
-  calculateSheet,
-  coordinates,
-} from '@affine/core/components/spreadsheet/model';
-import {
-  spreadsheetKey,
-  spreadsheetMap,
-} from '@affine/core/modules/doc/spreadsheet-storage';
-import type { AttachmentBlockModel } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 
 import {
@@ -145,82 +136,15 @@ async function pdf(lines: string[]) {
   return { mime: 'application/pdf', data: encoded(await file.save()) };
 }
 
-async function search(access: Access, store: Store, args: Args<'search_data'>) {
-  const { query, offset = 0 } = args;
-  const needle = query.toLowerCase();
-  const found = [];
-  const map = store.spaceDoc.share.has(spreadsheetKey)
-    ? spreadsheetMap(store.spaceDoc)
-    : undefined;
-  const calc = map && calculateSheet(map);
-  const cells = map ? Array.from(map.keys()).filter(id => coordinates(id)) : [];
-  const files = (
-    store.getModelsByFlavour(['affine:attachment']) as AttachmentBlockModel[]
-  ).filter(
-    f =>
-      f.props.type?.startsWith('text/') ||
-      /\.(md|txt|csv|json)$/i.test(f.props.name)
-  );
-  const stop =
-    offset + 100 < cells.length
-      ? offset + 100
-      : Math.min(
-          cells.length + files.length,
-          Math.max(offset, cells.length) + 4
-        );
-  for (let i = offset; i < stop; i++) {
-    access.check();
-    const cell = cells[i];
-    if (cell) {
-      const raw = map?.get(cell) ?? '';
-      const value = calc?.(cell) ?? '';
-      if ((raw + '\n' + value).toLowerCase().includes(needle))
-        found.push({
-          cell,
-          raw: raw.slice(0, 256),
-          value: value.slice(0, 256),
-        });
-    } else {
-      const file = files[i - cells.length];
-      const id = file.props.sourceId;
-      if (!id) continue;
-      const blob = await store.blobSync.get(id);
-      if (!blob || blob.size > 8388608) continue;
-      const text = await blob.text();
-      if (store.getModelById(file.id) !== file || file.props.sourceId !== id)
-        continue;
-      const index = text.toLowerCase().indexOf(needle);
-      if (index >= 0)
-        found.push({
-          blockId: file.id,
-          name: file.props.name,
-          index,
-          snippet: text.slice(
-            Math.max(index - 50, 0),
-            index + needle.length + 100
-          ),
-        });
-    }
-  }
-  return {
-    results: found,
-    nextOffset: stop < cells.length + files.length ? stop : null,
-  };
-}
 export function exchange(
   access: Access,
   store: Store,
   call: Call<
-    | 'import_xlsx'
-    | 'export_xlsx'
-    | 'import_document'
-    | 'export_document'
-    | 'search_data'
+    'import_xlsx' | 'export_xlsx' | 'import_document' | 'export_document'
   >
 ) {
   if (call.name === 'import_xlsx') return importExcel(store, call.args);
   if (call.name === 'export_xlsx') return exportExcel(store, call.args.range);
-  if (call.name === 'search_data') return search(access, store, call.args);
   if (call.name === 'export_document') {
     const lines = linesOf(store, call.args.format === 'markdown');
     if (lines.join('\n').length > 300000)

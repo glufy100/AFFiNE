@@ -1,46 +1,121 @@
-import { projections } from '@affine/core/components/spreadsheet/live-values';
+import { chartSource } from '@affine/core/blocksuite/chart/table-source';
+import {
+  readSheetChart,
+  validChartRanges,
+} from '@affine/core/components/spreadsheet/chart-model';
+import {
+  chartReference,
+  links,
+  projections,
+} from '@affine/core/components/spreadsheet/live-values';
 import {
   calculateSheet,
   coordinates,
 } from '@affine/core/components/spreadsheet/model';
-import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
+import { region } from '@affine/core/components/spreadsheet/sheet-layout';
+import {
+  spreadsheetKey,
+  spreadsheetMap,
+} from '@affine/core/modules/doc/spreadsheet-storage';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
-import { ConnectorElementModel } from '@blocksuite/affine/model';
+import {
+  ConnectorElementModel,
+  GroupElementModel,
+} from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 
 import { listCharts } from './charts';
 import { revisionOf } from './revision';
 
+export type Finding = {
+  code: string;
+  severity: 'error' | 'warning';
+  message: string;
+  action: string;
+  chartId?: string;
+  elementId?: string;
+  cell?: string;
+  blockId?: string;
+  range?: string;
+  rowId?: string;
+  columnId?: string;
+  evidence?: Record<string, unknown>;
+};
+
 export function auditDocument(store: Store) {
-  const map = spreadsheetMap(store.spaceDoc);
-  const current = projections(map);
-  type Finding = {
-    code: string;
-    severity: 'error' | 'warning';
-    message: string;
-    action: string;
-    chartId?: string;
-    elementId?: string;
-    cell?: string;
-  };
+  const map = store.spaceDoc.share.has(spreadsheetKey)
+    ? spreadsheetMap(store.spaceDoc)
+    : undefined;
+  const current = map && projections(map);
   const findings: Finding[] = (current?.issues ?? []).map(message => ({
     code: 'BROKEN_LINK',
     severity: 'error',
     message,
     action: 'Inspect the linked range and permissions.',
   }));
-  const calculate = calculateSheet(map);
-  for (const [key, value] of map) {
-    if (!coordinates(key) || !value.startsWith('=')) continue;
-    const result = calculate(key);
-    if (/^#(RÉF|REF|CYCLE|FORMULE|VALEUR|DIV\/0)!/.test(result))
-      findings.push({
-        code: 'FORMULA_ERROR',
-        severity: 'error',
-        cell: key,
-        message: key + ' ' + result,
-        action: 'Review the formula and its references.',
-      });
+  if (map) {
+    const validLinks = new Set<string>();
+    for (const link of links(map)) {
+      validLinks.add('link:' + link.range);
+      const a = region(link.range),
+        b = link.sourceRange ? region(link.sourceRange) : undefined;
+      if (
+        !a ||
+        !!link.sourceRange === !!link.databaseId ||
+        (link.sourceRange &&
+          (!b ||
+            a.b.row - a.a.row !== b.b.row - b.a.row ||
+            a.b.column - a.a.column !== b.b.column - b.a.column))
+      )
+        findings.push({
+          code: 'INVALID_RANGE',
+          severity: 'error',
+          range: link.range,
+          message: 'Invalid linked rectangle ' + link.range,
+          action: 'Choose matching source and target dimensions.',
+        });
+    }
+    const calculate = calculateSheet(map);
+    for (const [key, value] of map) {
+      if (key.startsWith('link:') && !validLinks.has(key))
+        findings.push({
+          code: 'INVALID_LINK',
+          severity: 'error',
+          range: key.slice(5),
+          message: 'Malformed data link ' + key,
+          action: 'Inspect the source and destination range.',
+        });
+      if (key.startsWith('sheet:chart:') && !map.has(key.slice(6)))
+        findings.push({
+          code: 'ORPHAN_CHART',
+          severity: 'warning',
+          chartId: key.slice(6),
+          message: 'Chart placement without a definition.',
+          action: 'Restore the chart definition or review its placement.',
+        });
+      if (
+        key.startsWith('chart:') &&
+        !chartReference(map, key) &&
+        !readSheetChart(value)
+      )
+        findings.push({
+          code: 'INVALID_CHART',
+          severity: 'error',
+          chartId: key,
+          message: 'Unreadable chart definition.',
+          action: 'Check the chart type, axes and series ranges.',
+        });
+      if (!coordinates(key) || !value.startsWith('=')) continue;
+      const result = calculate(key);
+      if (/^#(RÉF|REF|CYCLE|FORMULE|VALEUR|DIV\/0)!/.test(result))
+        findings.push({
+          code: 'FORMULA_ERROR',
+          severity: 'error',
+          cell: key,
+          message: key + ' ' + result,
+          action: 'Review the formula and its references.',
+        });
+    }
   }
   let offset: number | null = 0;
   while (offset !== null) {
@@ -48,7 +123,30 @@ export function auditDocument(store: Store) {
     for (const chart of page.results) {
       const { chartId, source } = chart;
       if (
+        source &&
+        'kind' in source &&
+        source.kind === 'range' &&
+        !validChartRanges(source.options)
+      ) {
+        findings.push({
+          code: 'INVALID_RANGE',
+          severity: 'error',
+          chartId,
+          message: 'Invalid chart axes or series lengths.',
+          action: 'Check X and Y ranges, filters and series.',
+        });
+        continue;
+      }
+      const table = source && 'sourceId' in source ? source : undefined;
+      const columns =
+        table && chartSource(store, table.sourceId, table.header)?.columns;
+      if (
         !source ||
+        (table &&
+          (!columns ||
+            [table.category, table.measure, table.series].some(
+              id => id && !columns.some(c => c.id === id)
+            ))) ||
         ('kind' in source &&
           source.kind === 'range' &&
           source.options.sourceDocId &&
@@ -75,6 +173,19 @@ export function auditDocument(store: Store) {
   }
   const surface = getSurfaceBlock(store);
   for (const el of surface?.elementModels ?? []) {
+    if (el instanceof GroupElementModel) {
+      for (const id of el.children.keys()) {
+        if (!surface?.getElementById(id) && !store.getModelById(id))
+          findings.push({
+            code: 'ORPHAN_MEMBER',
+            severity: 'warning',
+            elementId: el.id,
+            evidence: { member: id },
+            message: 'Group member unavailable.',
+            action: 'Check group membership and restore the missing object.',
+          });
+      }
+    }
     if (!(el instanceof ConnectorElementModel)) continue;
     for (const end of [el.source, el.target]) {
       if (
@@ -91,10 +202,5 @@ export function auditDocument(store: Store) {
         });
     }
   }
-  return {
-    revision: revisionOf(store.spaceDoc),
-    issues: findings.slice(0, 200).map(f => f.message),
-    findings: findings.slice(0, 200),
-    total: findings.length,
-  };
+  return { revision: revisionOf(store.spaceDoc), findings };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { rangeCycles } from './audit-rules';
 import { type Access, executeTool } from './documents';
 
 // Keep editor widgets out of the headless workspace permission tests.
@@ -39,6 +40,42 @@ function fixture() {
 }
 
 describe('local MCP workspace permissions', () => {
+  it('never opens unreadable pages during a workspace search or audit', async () => {
+    const { access, docs, guard } = fixture();
+    guard.can.mockResolvedValue(false);
+    await expect(
+      executeTool(access, { name: 'doc_search', args: { query: 'hidden' } })
+    ).resolves.toMatchObject({ results: [] });
+    await expect(
+      executeTool(access, {
+        name: 'audit_document',
+        args: { scope: 'workspace' },
+      })
+    ).resolves.toMatchObject({ scanned: 0, findings: [] });
+    await expect(
+      executeTool(access, { name: 'audit_document', args: {} })
+    ).rejects.toMatchObject({ code: 'INVALID_SCOPE' });
+    expect(docs.open).not.toHaveBeenCalled();
+  });
+
+  it('only flags overlapping linked ranges in a dependency cycle', () => {
+    const first = {
+      docId: 'a',
+      range: 'A1:A2',
+      sourceDocId: 'b',
+      sourceRange: 'B1:B2',
+    };
+    const other = {
+      docId: 'b',
+      range: 'B2',
+      sourceDocId: 'a',
+      sourceRange: 'C2',
+    };
+    expect(rangeCycles([first, other])).toEqual([]);
+    const loop = { ...other, sourceRange: 'A2' };
+    expect(rangeCycles([first, loop])).toEqual([first, loop]);
+  });
+
   it('does not open a trashed, inaccessible or foreign note', async () => {
     const { access, docs, ids, guard } = fixture();
     const read = (docId: string) =>

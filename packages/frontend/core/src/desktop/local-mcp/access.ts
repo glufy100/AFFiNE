@@ -21,6 +21,7 @@ export type Call<K extends LocalMcpCall['name']> = Extract<
 >;
 export type Args<K extends LocalMcpCall['name']> = Call<K>['args'];
 export type Services = {
+  workspaceId?: string;
   status?: () => Promise<unknown>;
   tags: TagService;
   favorites: FavoriteService;

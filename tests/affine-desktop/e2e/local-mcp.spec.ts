@@ -2261,3 +2261,260 @@ test('sheet and layout require an explicit apply and a current revision', async 
     }
   );
 });
+
+test('scoped MCP search finds live fields and paginates inside a page', async ({
+  page,
+  electronApp,
+}) => {
+  await withBridge(
+    page,
+    electronApp,
+    async ({ call, rpc, names }, switches) => {
+      for (const i of [1, 2]) await switches.nth(i).click();
+      await expect.poll(names).toContain('write_cells');
+      const { workspace } = await call('workspace_status', {});
+      const { folderId } = await call('create_folder', { name: 'Lab' });
+      const child = await call('create_folder', {
+        parentId: folderId,
+        name: 'Nested',
+      });
+      const { tagId } = await call('create_tag', { name: 'Network' });
+      const { docId } = await call('create_document', {
+        title: 'Fictional marker',
+        text: 'Marker',
+      });
+      const outside = await call('create_document', {
+        title: 'Marker outside',
+        text: 'Marker was active on Monday. Marker was offline on Tuesday.',
+      });
+      await call('link_document', { docId, folderId: child.folderId });
+      await call('set_tag', { docId, tagId, enabled: true });
+      const { databaseId, fields, rowIds } = await call('create_database', {
+        docId,
+        title: 'Inventory',
+        columns: [{ name: 'Status', type: 'rich-text' }],
+        rows: [{ title: 'Router', values: ['Marker'] }],
+      });
+      await call('write_cells', {
+        docId,
+        cells: [
+          { cell: 'A2', value: 'Marker' },
+          { cell: 'B2', value: '=2+2' },
+        ],
+      });
+      const shape = async (x: number, text: string) =>
+        (
+          await call('add_canvas_element', {
+            docId,
+            kind: 'rect',
+            bounds: { x, y: 260, width: 140, height: 80 },
+            text,
+          })
+        ).elementId;
+      const from = await shape(10, 'Marker');
+      const to = await shape(240, 'Sink');
+      const { elementId } = await call('connect_elements', {
+        docId,
+        from,
+        to,
+        label: 'Marker',
+      });
+      const revision = async () =>
+        (await call('list_blocks', { docId })).revision;
+      const before = await revision();
+      const search = {
+        folderId,
+        tagId,
+        workspaceId: workspace.workspaceId,
+        query: 'marker',
+        match: 'exact',
+        limit: 2,
+      };
+      const started = Date.now();
+      const hits = [];
+      let offset: number | null = 0;
+      do {
+        const data = await call('doc_search', { ...search, offset });
+        if (data.hasMore) expect(data.nextOffset).toBeGreaterThan(offset);
+        hits.push(...data.results);
+        offset = data.nextOffset;
+      } while (offset !== null);
+      console.log('SEARCH_MS', Date.now() - started);
+      expect(hits.map(h => h.type).sort()).toEqual([
+        'cell',
+        'connector',
+        'database',
+        'note',
+        'shape',
+      ]);
+      for (const hit of hits)
+        expect(hit).toMatchObject({
+          docId,
+          revision: before,
+          snippet: 'Marker',
+          link: expect.stringContaining(docId),
+        });
+      expect(hits.find(h => h.type === 'database')).toMatchObject({
+        blockId: databaseId,
+        rowId: rowIds[0],
+        columnId: fields[0],
+        property: 'Status',
+      });
+      expect(hits.find(h => h.type === 'shape').elementId).toBe(from);
+      expect(hits.find(h => h.type === 'connector').elementId).toBe(elementId);
+      expect(
+        (
+          await call('doc_search', {
+            query: '4',
+            match: 'exact',
+            types: ['cell'],
+            docId,
+          })
+        ).results[0]
+      ).toMatchObject({ cell: 'B2', raw: '=2+2' });
+      const notes = await call('doc_search', {
+        query: 'marker',
+        types: ['note'],
+      });
+      expect(notes.results).toContainEqual(
+        expect.objectContaining({
+          docId: outside.docId,
+          occurrences: [
+            expect.objectContaining({ index: 0 }),
+            expect.objectContaining({ index: 29 }),
+          ],
+        })
+      );
+      for (const name of ['doc_search', 'search_data', 'audit_document']) {
+        const args =
+          name === 'audit_document' ? { docId } : { docId, query: 'marker' };
+        const error = await rpc('tools/call', {
+          name,
+          arguments: { ...args, workspaceId: 'other' },
+        });
+        expect(error.structuredContent.error.code).toBe('WORKSPACE_MISMATCH');
+      }
+      expect(await revision()).toBe(before);
+      await call('write_cells', {
+        docId,
+        cells: [{ cell: 'A2', value: 'Changed' }],
+      });
+      expect(
+        (await call('doc_search', { ...search, types: ['cell'] })).results
+      ).toEqual([]);
+      expect(
+        (await call('search_data', { docId, query: 'Changed', exact: true }))
+          .results[0].cell
+      ).toBe('A2');
+    }
+  );
+});
+
+test('scoped MCP audit distinguishes networks and reports broken sources without writes', async ({
+  page,
+  electronApp,
+}) => {
+  await withBridge(
+    page,
+    electronApp,
+    async ({ call, rpc, names }, switches) => {
+      for (const i of [1, 2, 3]) await switches.nth(i).click();
+      await expect.poll(names).toContain('trash_document');
+      const { folderId } = await call('create_folder', {
+        name: 'Fictional rack',
+      });
+      const create = async (title: string) =>
+        (await call('create_document', { title, text: 'Example' })).docId;
+      const a = await create('Sheet');
+      const b = await create('Database');
+      const source = await create('Temporary source');
+      for (const docId of [a, b])
+        await call('link_document', { docId, folderId });
+      await call('import_csv', {
+        docId: a,
+        csv: 'IP;Network\n192.0.2.1;Lab\n192.0.2.1;Guests\n192.0.2.2;Guests',
+      });
+      await call('create_database', {
+        docId: b,
+        title: 'Assets',
+        columns: [
+          { name: 'IP', type: 'rich-text' },
+          { name: 'Network', type: 'rich-text' },
+        ],
+        rows: [
+          { title: 'Switch', values: ['192.0.2.1', 'Lab'] },
+          { title: 'AP', values: ['192.0.2.2', 'Lab'] },
+        ],
+      });
+      const {
+        blocks: [blockId],
+      } = await call('add_blocks', {
+        docId: b,
+        blocks: [{ kind: 'text', text: 'Target' }],
+      });
+      await call('insert_page_mention', {
+        docId: b,
+        blockId,
+        expectedText: 'Target',
+        targetDocId: source,
+      });
+      const { databaseId } = await call('create_database', {
+        docId: source,
+        title: 'Devices',
+        columns: [{ name: 'Port', type: 'number' }],
+        rows: [{ title: 'Router', values: [1] }],
+      });
+      await call('create_view', {
+        docId: a,
+        sourceDocId: source,
+        sourceBlockId: databaseId,
+        layout: 'table',
+      });
+      await call('trash_document', {
+        docId: source,
+        expectedTitle: 'Temporary source',
+      });
+      const rule = { kind: 'ipv4', field: 'IP', groupBy: ['Network'] };
+      const revisions = async () => [
+        (await call('list_blocks', { docId: a })).revision,
+        (await call('list_blocks', { docId: b })).revision,
+      ];
+      const before = await revisions();
+      const started = Date.now();
+      const result = await call('audit_document', {
+        folderId,
+        duplicates: [rule],
+      });
+      console.log('AUDIT_MS', Date.now() - started);
+      expect(result.scanned).toBe(2);
+      expect(result.checked).toEqual([5]);
+      expect(
+        result.findings.map((f: { code: string }) => f.code).sort()
+      ).toEqual(['BROKEN_REFERENCE', 'BROKEN_VIEW', 'DUPLICATE_IP']);
+      expect(result.findings).toContainEqual(
+        expect.objectContaining({
+          code: 'DUPLICATE_IP',
+          evidence: expect.objectContaining({
+            value: '192.0.2.1',
+            group: ['Lab'],
+          }),
+        })
+      );
+      const ignored = await call('audit_document', {
+        scope: 'workspace',
+        duplicates: [{ ...rule, ignore: ['192.0.2.1'] }],
+      });
+      expect(
+        ignored.findings.some(
+          (f: { code: string }) => f.code === 'DUPLICATE_IP'
+        )
+      ).toBe(false);
+      const invalid = await rpc('tools/call', {
+        name: 'audit_document',
+        arguments: { folderId, duplicates: [{ kind: 'ipv4', field: 'IP' }] },
+      });
+      expect(invalid.structuredContent.error.code).toBe('INVALID_ARGUMENT');
+      expect(await revisions()).toEqual(before);
+    }
+  );
+});

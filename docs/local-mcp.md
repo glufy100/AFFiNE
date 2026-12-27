@@ -31,6 +31,61 @@ To stop access now and on future launches, turn off **Read and search** in that 
 
 The command uses the Codex and Node executables bundled with ChatGPT on Mac when available. Otherwise install the Codex CLI and Node.js 22 or later. To configure Codex manually, choose **Copy config.toml** and add the section once to `~/.codex/config.toml`. For clients that use `mcpServers` and stdio, choose **Copy JSON**.
 
+## Search and audit with Dot
+
+Only **Read and search** is required. Ask Dot to check `workspace_status` first. The optional `workspaceId` is an assertion about this connection. A different ID returns `WORKSPACE_MISMATCH`. Connect to another authorized workspace separately. Open `discover_tools` with `{"domain":"notes"}` for schemas and examples.
+
+### Find a value and its evidence
+
+Try “Find every mention of 192.0.2.1 in the Lab folder, including drawings and tables. Show the sources and dates. Leave everything unchanged.”
+
+1. Get the folder ID from `list_folder` and optional tag ID from `list_organization`. Replace the sample IDs below.
+2. Run `doc_search`. This example compares the entire value, ignoring case and surrounding whitespace.
+
+```json
+{
+  "query": "192.0.2.1",
+  "match": "exact",
+  "folderId": "F",
+  "tagId": "T",
+  "types": ["database", "cell", "shape", "connector"],
+  "limit": 10
+}
+```
+
+3. Use `match: "text"` (default) for a substring in a longer paragraph. Omit `types` to include all six types, including `title` and `note`. Use `docId` for one document. Folder and tag filters intersect, and folders include descendants. The title and ID modes still compare exact page metadata.
+4. Read each hit's `snippet`, `type`, `location`, page title, `docId` and relative AFFiNE `link`. Depending on the hit, use `blockId`, `rowId`, `columnId`, `property`, `cell` or `elementId` to inspect the origin. A page can now appear more than once. Note substring matches include up to eight `occurrences` per block. If `moreOccurrences` is true, inspect the whole block. Compare the source text and dates yourself. The page's optional `updatedAt` describes its last edit, not the date of the claim.
+5. For a known sheet or text attachment, use `search_data` with `{"docId":"D","query":"Budget"}`. Add `"exact":true` for whole values. Both searches inspect raw formulas and calculated cells. Only `search_data` opens text attachments, at most four per call, up to 8 MiB each.
+
+Keep all filters unchanged and pass `nextOffset` back as `offset` while `hasMore` is true, even after an empty response. Treat this number as an opaque cursor. Restart from the beginning after an edit or a permissions change. There is no cross-page snapshot. The tool reads current document data to include recent edits and structured fields the text index cannot reliably match. A global search returns 10 hits by default (up to 100), visiting at most 200 candidate pages or about 12 seconds per call. Narrow `types` on `SEARCH_LIMIT` (100,000 inspected fields on one page).
+
+### Inspect references and duplicate records
+
+Try “Audit the Lab folder. Compare IP addresses within each routing domain. Show both records, ignore the shared test address, and suggest fixes without editing.”
+
+Call `audit_document` with exactly one target. Use `{"docId":"D"}` for one page, `{"folderId":"F"}` for a folder tree or `{"scope":"workspace"}` for the connected workspace. An empty request cannot silently expand to every page. Add `tagId` to narrow the selection. Only a single-page audit accepts `expectedRevision`.
+
+```json
+{
+  "folderId": "F",
+  "duplicates": [
+    {
+      "kind": "ipv4",
+      "field": "IP",
+      "groupBy": ["Network"],
+      "ignore": ["192.0.2.254"]
+    }
+  ]
+}
+```
+
+- Replace `IP` and `Network` with unique property names or first-row headings in your data. Use up to four grouping fields, such as routing domain and VLAN together. The same field names allow comparisons across pages. IP rules require an explicit group. No network is inferred from an address. The ignore list applies to the whole rule.
+- Use `{"kind":"value","field":"Asset ID"}` for exact, case-sensitive identifiers. Grouping is optional for this rule. Only original rows are compared. Missing or ambiguous headings, blank groups, malformed IPv4 addresses and excluded values do not count. Inspect `checked` in rule order. Zero comparisons do not establish uniqueness.
+- Inspect `findings` for severity, code, location, revision, evidence and suggested action. A repeated value identifies the previous record in `evidence.previous`. A target marked unavailable may be private, missing or in the trash. Verify access before proposing a correction. Ordinary reciprocal mentions do not count as spreadsheet cycles.
+- An audit returns up to 200 findings by default. Set `limit` to 1–100 for smaller batches and follow `nextOffset`. Each call checks the full selected scope so comparisons cross page boundaries. On `AUDIT_LIMIT`, narrow the scope. Limits include 200 readable pages, 12 seconds, 1,000 range edges, 100,000 row checks and 10,000 findings. Separate audits cannot compare records across their boundaries.
+
+Search and audit never repair a document. Review the evidence and obtain a fresh preview for any separate edit.
+
 ## Choose what the client can do
 
 Turn on only the permissions needed for the task. The tool list changes as you change permissions. Restart the client if it keeps showing the old list. AFFiNE checks access again when a tool runs. The switches cannot grant rights your workspace account lacks.
