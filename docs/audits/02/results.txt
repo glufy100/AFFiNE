@@ -1,0 +1,46 @@
+AFFiNE Community | 2026-12-27 | macOS arm64 | isolated local workspaces
+Local checkpoint: roadmap/02-search-audit
+Selected log lines from separate runs. Repeated tests are not additional cases.
+
+[guard]
+✓  1 tests/affine-desktop/e2e/local-mcp.spec.ts:411:1 › MCP validates and undoes batches, projects a database and shares one chart across views (6.5s)
+✓  2 tests/affine-desktop/e2e/local-mcp.spec.ts:649:1 › MCP lays out and exports the rendered Edgeless diagram (7.7s)
+✓  3 tests/affine-desktop/e2e/local-mcp.spec.ts:748:1 › MCP renders a closed page and atomically routes and undoes a diagram (4.3s)
+✓  4 tests/affine-desktop/e2e/local-mcp.spec.ts:1200:1 › MCP distinguishes cell errors, paginates matches and protects organization items (6.0s)
+✘  5 tests/affine-desktop/e2e/local-mcp.spec.ts:2174:1 › sheet and layout require an explicit apply and a current revision (3.9s)
+1 failed
+4 passed (29.5s)
+Fixture setup failed before the assertions. Initialized a test cell after the empty-sheet preview check, then reran that case.
+
+[guard-new]
+✓  1 tests/affine-desktop/e2e/local-mcp.spec.ts:2174:1 › sheet and layout require an explicit apply and a current revision (3.7s)
+1 passed (4.9s)
+
+[stage]
+✓  1 tests/affine-desktop/e2e/local-mcp.spec.ts:104:1 › local MCP respects live grants and updates linked charts only (4.0s)
+✓  2 tests/affine-desktop/e2e/local-mcp.spec.ts:411:1 › MCP validates and undoes batches, projects a database and shares one chart across views (5.2s)
+✓  3 tests/affine-desktop/e2e/local-mcp.spec.ts:1200:1 › MCP distinguishes cell errors, paginates matches and protects organization items (5.4s)
+SEARCH_MS 27
+✓  4 tests/affine-desktop/e2e/local-mcp.spec.ts:2264:1 › scoped MCP search finds live fields and paginates inside a page (8.6s)
+✘  5 tests/affine-desktop/e2e/local-mcp.spec.ts:2404:1 › scoped MCP audit distinguishes networks and reports broken sources without writes (6.7s)
+1 failed
+4 passed (31.0s)
+The fixture used concurrent reads with a sequential stdio client. Serialized the two reads and reran the audit.
+
+[audit]
+AUDIT_MS 3
+✓  1 tests/affine-desktop/e2e/local-mcp.spec.ts:2404:1 › scoped MCP audit distinguishes networks and reports broken sources without writes (3.6s)
+1 passed (4.5s)
+
+[final]
+✓  1 tests/affine-desktop/e2e/local-mcp.spec.ts:2174:1 › sheet and layout require an explicit apply and a current revision (3.3s)
+SEARCH_MS 6
+✓  2 tests/affine-desktop/e2e/local-mcp.spec.ts:2265:1 › scoped MCP search finds live fields and paginates inside a page (2.7s)
+AUDIT_MS 7
+✓  3 tests/affine-desktop/e2e/local-mcp.spec.ts:2413:1 › scoped MCP audit distinguishes networks and reports broken sources without writes (2.7s)
+3 passed (9.5s)
+
+[units]
+✓ packages/frontend/core/src/desktop/local-mcp/documents.spec.ts (7 tests | 5 skipped) 3ms
+Test Files  1 passed (1)
+Tests  2 passed | 5 skipped (7)

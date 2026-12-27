@@ -16,6 +16,26 @@ const doc = { docId: id, expectedRevision: id.optional() };
 const block = { ...doc, blockId: id };
 const target = { ...doc, parentId: id.optional() };
 const offset = z.number().int().min(0).max(10_000_000).optional();
+const searchScope = {
+  workspaceId: id
+    .optional()
+    .describe('Must match workspace_status. Never switches workspace.'),
+  folderId: id.optional().describe('Folder ID including descendants.'),
+  tagId: id.optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+};
+const duplicateRule = z.strictObject({
+  kind: z.enum(['ipv4', 'value']),
+  field: id,
+  groupBy: z
+    .array(id)
+    .max(4)
+    .optional()
+    .describe(
+      'Compare only within the same nonempty network or domain fields.'
+    ),
+  ignore: z.array(z.string().trim().min(1).max(256)).max(100).optional(),
+});
 const title = z.string().trim().min(1).max(200);
 const text = z.string().max(12000);
 const body = text.refine(s => !!s.trim());
@@ -518,8 +538,14 @@ const tools = [
   tool(
     'search_data',
     'read',
-    'Search a page’s cells, including formulas, and UTF-8 attachments. Results include addresses and excerpts.',
-    { ...doc, query: title, offset }
+    'Search one page’s raw and calculated cells and UTF-8 attachments. Use doc_search for cross-page results.',
+    {
+      ...doc,
+      query: title,
+      offset,
+      exact: z.boolean().optional(),
+      workspaceId: id.optional(),
+    }
   ),
   tool(
     'insert_sheet_axis',
@@ -738,11 +764,20 @@ const tools = [
   tool(
     'doc_search',
     'read',
-    'Search readable pages. Follow nextOffset while hasMore. Use match for an exact title or ID.',
+    'Find occurrences in authorized pages, properties, cells and diagrams. Follow nextOffset while hasMore. Use exact for a whole field, title or id for page metadata.',
     {
       query: z.string().trim().min(1).max(256),
-      offset,
-      match: z.enum(['text', 'title', 'id']).optional(),
+      offset: z.number().int().nonnegative().optional(),
+      ...searchScope,
+      docId: id.optional(),
+      types: z
+        .array(
+          z.enum(['title', 'note', 'database', 'cell', 'shape', 'connector'])
+        )
+        .min(1)
+        .max(6)
+        .optional(),
+      match: z.enum(['text', 'exact', 'title', 'id']).optional(),
     }
   ),
   tool(
@@ -876,8 +911,22 @@ const tools = [
   tool(
     'audit_document',
     'read',
-    'Check spreadsheet links, errors, empty charts and missing references. Returns the current page revision.',
-    doc
+    'Read-only audit. Specify docId, folderId or scope:workspace. Inspect broken references, ranges, orphaned objects, cycles and optional duplicate rules. Return evidence, severity and suggestions.',
+    {
+      ...searchScope,
+      docId: id.optional(),
+      expectedRevision,
+      scope: z.enum(['document', 'folder', 'workspace']).optional(),
+      offset,
+      duplicates: z
+        .array(duplicateRule)
+        .min(1)
+        .max(5)
+        .optional()
+        .describe(
+          'Database properties or first-row sheet headers. IPv4 requires groupBy.'
+        ),
+    }
   ),
   tool(
     'batch_spreadsheet',
@@ -1254,7 +1303,16 @@ function domainFor(name: string): Domain {
 }
 const examples: Record<string, object> = {
   workspace_status: {},
-  doc_search: { query: 'Demo', match: 'title' },
+  doc_search: {
+    query: '192.0.2.1',
+    match: 'exact',
+    types: ['database', 'cell', 'shape'],
+  },
+  search_data: { docId: 'D', query: 'Budget' },
+  audit_document: {
+    folderId: 'F',
+    duplicates: [{ kind: 'ipv4', field: 'IP', groupBy: ['Network'] }],
+  },
   create_document: { title: 'Demo', text: 'Overview' },
   batch_blocks: {
     docId: 'D',

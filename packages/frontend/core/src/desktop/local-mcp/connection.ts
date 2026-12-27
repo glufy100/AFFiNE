@@ -193,6 +193,7 @@ export function useLocalMcp() {
   const organize = useService(OrganizeService);
   const workspace = useService(WorkspaceService).workspace;
   const services = {
+    workspaceId: workspace.id,
     status: async () => {
       const state = await firstValueFrom(workspace.engine.doc.state$);
       return {

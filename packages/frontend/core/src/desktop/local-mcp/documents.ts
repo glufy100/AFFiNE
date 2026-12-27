@@ -1,4 +1,3 @@
-import { bindSources } from '@affine/core/components/spreadsheet/live-sources';
 import { hasSpreadsheetCells } from '@affine/core/components/spreadsheet/model';
 import {
   spreadsheetKey,
@@ -8,7 +7,6 @@ import type { LocalMcpCall } from '@affine/electron-api';
 import { type Store, Text } from '@blocksuite/affine/store';
 
 import { type Access, assertVisible, McpError, withPage } from './access';
-import { auditDocument } from './audit';
 import { editNote, walk } from './blocks';
 import { canvasTool } from './canvas';
 import {
@@ -28,9 +26,12 @@ import { fileTool } from './files';
 import { folderTool } from './folders';
 import { findLinks, organize } from './organization';
 import { revisionOf } from './revision';
+import { readWithLinks } from './scope';
+import { searchData, searchDocuments } from './search';
 import { batchSpreadsheet } from './sheet-batch';
 import { rowsTool, shiftSheet } from './sheet-operations';
 import { sheetTool } from './sheets';
+import { auditScope } from './workspace-audit';
 export { type Access, McpError } from './access';
 // Only traverse blocks in this page. Never follow synced links or open
 // attachments and embedded pages using the source document's permissions.
@@ -41,12 +42,7 @@ function pageText(store: Store) {
     .join('\n');
 }
 
-async function list(
-  access: Access,
-  offset = 0,
-  query?: string,
-  matchMode?: 'title' | 'id' | 'text'
-) {
+async function list(access: Access, offset = 0) {
   const { docs, guard } = access;
   const ids = docs.list.nonTrashDocsIds$.value;
   const started = Date.now();
@@ -54,47 +50,20 @@ async function list(
   const results = [];
   while (
     next < ids.length &&
-    results.length < (query ? 10 : 30) &&
+    results.length < 30 &&
     Date.now() - started < 12000
   ) {
     const docId = ids[next++];
-    if (matchMode === 'id' && query !== docId) continue;
     access.check();
-    try {
-      if (!query || matchMode === 'title' || matchMode === 'id') {
-        if (!(await guard.can('Doc_Read', docId))) continue;
-        assertVisible(access, docId);
-        if (
-          matchMode === 'title' &&
-          docs.list.doc$(docId).value?.title$.value !== query
-        )
-          continue;
-        results.push({
-          docId,
-          title: docs.list.doc$(docId).value?.title$.value.slice(0, 500) ?? '',
-          template: !!docs.list.doc$(docId).value?.getProperties()?.isTemplate,
-        });
-      } else {
-        const match = await withPage(access, docId, (store, title) => {
-          const text = title + '\n' + pageText(store);
-          const index = text.toLowerCase().indexOf(query.toLowerCase());
-          if (index >= 0)
-            return {
-              docId,
-              title: title.slice(0, 500),
-              snippet: text.slice(
-                Math.max(index - 90, 0),
-                index + query.length + 100
-              ),
-            };
-          return;
-        });
-        if (match) results.push(match);
-      }
-    } catch (error) {
-      if (!(error instanceof McpError)) throw error;
-      access.check();
-    }
+    if (!(await guard.can('Doc_Read', docId))) continue;
+    access.check();
+    if (!docs.list.nonTrashDocsIds$.value.includes(docId)) continue;
+    const doc = docs.list.doc$(docId).value;
+    results.push({
+      docId,
+      title: doc?.title$.value.slice(0, 500) ?? '',
+      template: !!doc?.getProperties()?.isTemplate,
+    });
   }
   return {
     results,
@@ -178,31 +147,6 @@ export async function executeTool(access: Access, call: LocalMcpCall) {
     ...paged,
   };
 }
-async function readWithLinks<T>(
-  access: Access,
-  id: string,
-  run: (store: Store) => T,
-  write = false
-) {
-  if (write) return withPage(access, id, run, true);
-  return withPage(access, id, async store => {
-    if (
-      !store.spaceDoc.share.has(spreadsheetKey) &&
-      !store.getModelsByFlavour(['affine:chart']).length
-    )
-      return run(store);
-    const binding = bindSources(store, access.docs, access.guard);
-    try {
-      await binding.ready;
-      if (!(await access.guard.can('Doc_Read', id)))
-        throw new McpError('Document unavailable.');
-      assertVisible(access, id);
-      return await run(store);
-    } finally {
-      binding.release();
-    }
-  });
-}
 async function dispatch(access: Access, call: LocalMcpCall) {
   const { docs, guard, session } = access;
   access.check();
@@ -261,8 +205,7 @@ async function dispatch(access: Access, call: LocalMcpCall) {
     case 'import_document':
     case 'export_document':
     case 'import_xlsx':
-    case 'export_xlsx':
-    case 'search_data': {
+    case 'export_xlsx': {
       const { exchange } = await import('./exchange');
       return readWithLinks(
         access,
@@ -288,7 +231,7 @@ async function dispatch(access: Access, call: LocalMcpCall) {
         true
       );
     case 'audit_document':
-      return readWithLinks(access, call.args.docId, auditDocument);
+      return auditScope(access, call.args);
     case 'batch_spreadsheet':
       return batchSpreadsheet(access, call.args);
     case 'export_chart':
@@ -297,8 +240,10 @@ async function dispatch(access: Access, call: LocalMcpCall) {
       );
     case 'list_documents':
       return list(access, call.args.offset);
+    case 'search_data':
+      return searchData(access, call.args);
     case 'doc_search':
-      return list(access, call.args.offset, call.args.query, call.args.match);
+      return searchDocuments(access, call.args);
     case 'read_document': {
       const { docId, offset = 0 } = call.args;
       return withPage(access, docId, (store, title) => {
