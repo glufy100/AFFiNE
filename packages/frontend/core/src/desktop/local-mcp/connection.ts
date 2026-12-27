@@ -159,7 +159,10 @@ class Connection {
         permission !== 'read' &&
         this.log.entries[0] === previous &&
         !('preview' in call.args && call.args.preview) &&
-        !(call.name === 'batch_canvas' && call.args.preview !== false)
+        !(
+          (call.name === 'batch_canvas' || call.name === 'batch_blocks') &&
+          call.args.preview !== false
+        )
       )
         this.log.record(call);
       // A file preview or a sync wait may finish after the grant expires.

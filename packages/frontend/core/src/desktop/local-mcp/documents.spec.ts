@@ -69,6 +69,42 @@ describe('local MCP workspace permissions', () => {
     expect(docs.open).not.toHaveBeenCalled();
   });
 
+  it('refuses note batch previews on read-only pages and locked or database ancestors', async () => {
+    const { access, page, guard } = fixture();
+    const batch = () =>
+      executeTool(access, {
+        name: 'batch_blocks',
+        args: {
+          docId: 'note',
+          operations: [
+            { blockId: 'line', expectedText: 'Before', text: 'After' },
+          ],
+        },
+      });
+    await expect(batch()).rejects.toMatchObject({ code: 'DOCUMENT_READ_ONLY' });
+    guard.can.mockResolvedValue(true);
+    const parent = {
+      id: 'parent',
+      flavour: 'affine:note',
+      props: { lockedBySelf: true },
+    };
+    Object.assign(page.blockSuiteDoc, {
+      getModelById: () => ({
+        id: 'line',
+        props: {},
+        flavour: 'affine:paragraph',
+        parent,
+      }),
+    });
+    await expect(batch()).rejects.toMatchObject({
+      code: 'BLOCK_LOCKED',
+      details: { field: 'operations.0' },
+    });
+    parent.flavour = 'affine:database';
+    parent.props.lockedBySelf = false;
+    await expect(batch()).rejects.toThrow('outside a database');
+  });
+
   it('checks create and update rights separately, even in a writable session', async () => {
     const { access, page, docs, guard, release } = fixture();
     await expect(

@@ -1696,3 +1696,290 @@ test('MCP keeps charts vectorial, warns about original bitmap attachments and fi
     expect(part).not.toContain('Samples');
   });
 });
+
+test('MCP previews note edits without writes and undoes the entire batch', async ({
+  page,
+  electronApp,
+}) => {
+  await withBridge(
+    page,
+    electronApp,
+    async ({ names, call, rpc }, switches) => {
+      await switches.nth(1).click();
+      await expect.poll(names).toContain('create_document');
+      expect(await names()).not.toContain('batch_blocks');
+      const { docId } = await call('create_document', {
+        title: 'Fictional edit batch',
+        text: 'Updates',
+      });
+      const {
+        blocks: [heading, task, fold, code],
+      } = await call('add_blocks', {
+        docId,
+        blocks: [
+          { kind: 'text', text: 'Draft' },
+          { kind: 'todo', text: 'Review', checked: false },
+          { kind: 'toggle', text: 'Details' },
+          { kind: 'code', text: 'let n = 1' },
+        ],
+      });
+      await switches.nth(2).click();
+      await switches.nth(3).click();
+      await expect.poll(names).toContain('undo_change');
+      const batch = {
+        docId,
+        operations: [
+          {
+            blockId: heading,
+            expectedText: 'Draft',
+            text: 'Ready today',
+            format: { kind: 'h2', bold: true, start: 6, end: 11 },
+          },
+          { blockId: task, expectedText: 'Review', checked: true },
+          { blockId: fold, expectedText: 'Details', collapsed: true },
+          { blockId: code, expectedText: 'let n = 1', text: 'let n = 2' },
+        ],
+      };
+      const list = () => call('list_blocks', { docId });
+      const history = async () => (await call('list_history', {})).results;
+      const before = await list();
+      const log = await history();
+      const preview = await call('batch_blocks', batch);
+      expect(preview).toMatchObject({
+        preview: true,
+        revision: before.revision,
+      });
+      expect(preview.results[0]).toMatchObject({
+        before: { text: 'Draft' },
+        after: { text: 'Ready today', type: 'h2' },
+      });
+      expect(await history()).toEqual(log);
+      expect(preview.changeId).toBeUndefined();
+      const apply = {
+        ...batch,
+        preview: false,
+        expectedRevision: preview.revision,
+      };
+      const reject = async (args: object, code: string) => {
+        const result = await rpc('tools/call', {
+          name: 'batch_blocks',
+          arguments: args,
+        });
+        expect(result.isError).toBe(true);
+        expect(result.structuredContent.error.code).toBe(code);
+      };
+      await reject({ ...batch, preview: false }, 'REVISION_REQUIRED');
+      await reject(
+        { ...apply, operations: [...batch.operations, batch.operations[0]] },
+        'DUPLICATE_TARGET'
+      );
+      await reject(
+        {
+          ...apply,
+          operations: [
+            batch.operations[0],
+            { ...batch.operations[1], expectedText: 'stale' },
+          ],
+        },
+        'TEXT_CONFLICT'
+      );
+      await reject(
+        {
+          ...apply,
+          operations: [
+            batch.operations[0],
+            {
+              ...batch.operations[1],
+              format: { start: 0, end: 222, bold: true },
+            },
+          ],
+        },
+        'INVALID_OPERATION'
+      );
+      expect(await list()).toEqual(before);
+      expect(await history()).toEqual(log);
+      await page.keyboard.press('Escape');
+      await clickSideBarAllPageButton(page);
+      await getPageByTitle(page, 'Fictional edit batch').click();
+      const editor = page.locator('affine-page-root');
+      await expect(editor).toContainText('Draft');
+      // Opening the editor normalizes a code block's default language.
+      // Compare undo against the exact page state at the time of application.
+      const opened = await list();
+      const current = await call('batch_blocks', batch);
+      expect(current.revision).toBe(opened.revision);
+      const committed = await call('batch_blocks', {
+        ...apply,
+        expectedRevision: current.revision,
+      });
+      await expect(editor).toContainText('Ready today');
+      await expect(editor).toContainText('let n = 2');
+      const after = await list();
+      expect(after.revision).toBe(committed.revision);
+      expect(after.results).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            blockId: heading,
+            text: 'Ready today',
+            type: 'h2',
+            marks: expect.arrayContaining([
+              expect.objectContaining({ bold: true, start: 6, end: 11 }),
+            ]),
+          }),
+          expect.objectContaining({ blockId: task, checked: true }),
+          expect.objectContaining({ blockId: fold, collapsed: true }),
+        ])
+      );
+      expect(committed.changeId).toBeTruthy();
+      const entries = await history();
+      expect(entries).toHaveLength(log.length + 1);
+      expect(entries[0]).toMatchObject({
+        tool: 'batch_blocks',
+        changeId: committed.changeId,
+        undoable: true,
+      });
+      await call('undo_change', { docId, changeId: entries[0].changeId });
+      await expect(editor).toContainText('Draft');
+      expect((await list()).results).toEqual(opened.results);
+      const pending = await call('batch_blocks', batch);
+      await call('edit_block', {
+        docId,
+        blockId: heading,
+        expectedText: 'Draft',
+        text: 'Independent edit',
+      });
+      await reject(
+        { ...apply, expectedRevision: pending.revision },
+        'REVISION_CONFLICT'
+      );
+      await expect(editor).toContainText('Independent edit');
+      expect((await list()).results).toContainEqual(
+        expect.objectContaining({ blockId: task, checked: false })
+      );
+    }
+  );
+});
+
+test('MCP exports filtered linked databases on closed pages without leaking missing sources', async ({
+  page,
+  electronApp,
+}, info) => {
+  await withBridge(page, electronApp, async ({ names, call }, switches) => {
+    for (const i of [1, 2, 3]) await switches.nth(i).click();
+    await expect.poll(names).toContain('trash_document');
+    const title = 'Fictional inventory';
+    const { docId: sourceDocId } = await call('create_document', {
+      title,
+      text: 'Source only',
+    });
+    const { docId } = await call('create_document', {
+      title: 'Fictional report',
+      text: 'Project review',
+    });
+    const { databaseId, fields, rowIds } = await call('create_database', {
+      docId: sourceDocId,
+      title: 'Equipment & budget',
+      columns: [
+        { name: 'Status', type: 'select', options: ['Ready', 'Pending'] },
+        { name: 'Cost', type: 'number' },
+        { name: 'Done', type: 'checkbox' },
+      ],
+      rows: [
+        { title: 'Room 10', values: ['Ready', 125, true] },
+        { title: 'Hidden row', values: ['Pending', 987, false] },
+        { title: 'Room 2', values: ['Ready', 75, false] },
+      ],
+    });
+    const view = {
+      docId,
+      sourceDocId,
+      sourceBlockId: databaseId,
+      layout: 'table',
+      filter: 'Ready',
+      order: 'asc',
+    };
+    const { blockId } = await call('create_view', view);
+    const render = async (name: string) => {
+      const result = await call('export_canvas', { docId, format: 'svg' });
+      const xml = Buffer.from(result.data, 'base64').toString();
+      expect(xml).not.toMatch(
+        /<image|data:image|foreignObject|Hidden row|Source only/
+      );
+      await writeFile(info.outputPath(name + '.svg'), xml);
+      const png = await call('export_canvas', { docId, format: 'png' });
+      await writeFile(
+        info.outputPath(name + '.png'),
+        Buffer.from(png.data, 'base64')
+      );
+      return { xml, warnings: result.warnings };
+    };
+    const table = await render('linked-table');
+    expect(table.warnings).toEqual([]);
+    expect(table.xml).toContain('Equipment &amp; budget');
+    expect(table.xml).toContain('Status');
+    expect(table.xml).toContain('Ready');
+    expect(table.xml).toContain('125');
+    expect(table.xml.indexOf('Room 2')).toBeGreaterThan(-1);
+    expect(table.xml.indexOf('Room 2')).toBeLessThan(
+      table.xml.indexOf('Room 10')
+    );
+    await call('update_database_cell', {
+      docId: sourceDocId,
+      databaseId,
+      columnId: fields[1],
+      rowId: rowIds[0],
+      value: 234,
+    });
+    for (const layout of ['list', 'gallery']) {
+      await call('update_view', { ...view, blockId, layout, order: 'desc' });
+      const { xml } = await render('linked-' + layout);
+      expect(xml).toContain('data-view="' + layout + '"');
+      expect(xml).toContain('>234<');
+      expect(xml).not.toContain('>125<');
+      expect(xml.indexOf('Room 10')).toBeLessThan(xml.indexOf('Room 2'));
+    }
+    await call('update_view', {
+      ...view,
+      blockId,
+      layout: 'dashboard',
+      tiles: [
+        {
+          field: fields[1],
+          operation: 'sum',
+          display: 'metric',
+          title: 'Budget subtotal',
+        },
+        {
+          field: fields[1],
+          group: 'title',
+          operation: 'sum',
+          display: 'bars',
+          title: 'Costs per room',
+        },
+      ],
+    });
+    const { xml } = await render('linked-dashboard');
+    expect(xml).toContain('Budget subtotal');
+    expect(xml).toContain('>309<');
+    expect(xml).toContain('Costs per room');
+    const crop = await call('export_canvas', {
+      docId,
+      format: 'svg',
+      bounds: { x: 10, y: 275, width: 420, height: 90 },
+    });
+    expect(Buffer.from(crop.data, 'base64').toString()).toContain(
+      'Costs per room'
+    );
+    await call('trash_document', { docId: sourceDocId, expectedTitle: title });
+    const unavailable = await render('linked-unavailable');
+    expect(unavailable.warnings).toContainEqual({
+      elementId: blockId,
+      code: 'LINKED_SOURCE_UNAVAILABLE',
+    });
+    expect(unavailable.xml).not.toMatch(
+      /Equipment|Budget subtotal|Room 10|309/
+    );
+    await call('restore_document', { docId: sourceDocId });
+    expect((await render('linked-restored')).xml).toContain('>309<');
+  });
+});

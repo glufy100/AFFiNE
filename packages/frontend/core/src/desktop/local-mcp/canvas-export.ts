@@ -1,5 +1,13 @@
+import {
+  linkedDataFlavour,
+  type LinkedDataModel,
+} from '@affine/core/blocksuite/linked-data/model';
+import { observeSource } from '@affine/core/blocksuite/linked-data/source';
 import type { ImageBlockModel } from '@blocksuite/affine/model';
+import { NoteDisplayMode } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
+import { GfxBlockElementModel } from '@blocksuite/std/gfx';
+import { Subscription } from 'rxjs';
 
 import {
   type Access,
@@ -130,18 +138,117 @@ function png(canvas: HTMLCanvasElement) {
   return data;
 }
 
+// Retain each source once, only while this export is running. The same
+// subscription as the editor drops its store on trash or permission changes.
+async function openViewSources(
+  access: Access,
+  store: Store,
+  args: Args<'export_canvas'>,
+  subscriptions: Subscription
+) {
+  const sources = new Map([[store.id, store]]);
+  const ids = new Set<string>();
+  for (const model of store.getModelsByFlavour([linkedDataFlavour])) {
+    const { source, kind } = (model as LinkedDataModel).props;
+    if (
+      kind !== 'database' ||
+      !source ||
+      source.sheet ||
+      source.workspaceId !== store.workspace.id ||
+      source.docId === store.id
+    )
+      continue;
+    const note =
+      model.parent?.flavour === 'affine:column'
+        ? model.parent.parent?.parent
+        : model.parent;
+    if (
+      !(note instanceof GfxBlockElementModel) ||
+      note.flavour !== 'affine:note' ||
+      ('displayMode' in note.props &&
+        note.props.displayMode === NoteDisplayMode.DocOnly)
+    )
+      continue;
+    const area = args.bounds;
+    if (
+      area &&
+      (note.x + note.w < area.x ||
+        note.x > area.x + area.width ||
+        note.y > area.y + area.height)
+    )
+      continue;
+    ids.add(source.docId);
+  }
+  if (ids.size > 16)
+    throw new McpError(
+      'Select a smaller area with at most 16 linked pages.',
+      'CANVAS_LIMIT'
+    );
+  const current = new Map<string, Store>();
+  await Promise.all(
+    [...ids].map(async id => {
+      const ready = new Promise<void>(resolve => {
+        subscriptions.add(
+          observeSource(access, id).subscribe({
+            next(state) {
+              if (state.status === 'ready') current.set(id, state.store);
+              else current.delete(id);
+              if (state.status !== 'loading') resolve();
+            },
+            error() {
+              current.delete(id);
+              resolve();
+            },
+          })
+        );
+      });
+      // A missing or offline page should not prevent exporting other items.
+      await timeout(ready, 2500).catch(() => undefined);
+      access.check();
+      const page = current.get(id);
+      if (page && page.id === id && page.workspace.id === store.workspace.id)
+        sources.set(id, page);
+    })
+  );
+  const revisions = new Map(
+    [...sources].map(([id, page]) => [id, revisionOf(page.spaceDoc)])
+  );
+  function verify() {
+    for (const [id, page] of sources) {
+      if (page === store) continue;
+      assertVisible(access, id);
+      if (current.get(id) !== page || !access.guard.can$('Doc_Read', id).value)
+        throw new McpError(
+          'Linked page access changed during export.',
+          'FORBIDDEN'
+        );
+      checkRevision(page, revisions.get(id));
+    }
+  }
+  verify();
+  return { sources, verify };
+}
+
 async function render(
   access: Access,
   store: Store,
-  args: Args<'export_canvas'>
+  args: Args<'export_canvas'>,
+  subscriptions: Subscription
 ) {
   const revision = revisionOf(store.spaceDoc);
+  const { sources, verify } = await openViewSources(
+    access,
+    store,
+    args,
+    subscriptions
+  );
+  checkRevision(store, revision);
   const {
     svg,
     bounds: area,
     warnings,
     images,
-  } = vectorDiagram(store, args.bounds);
+  } = vectorDiagram(store, args.bounds, sources);
   const { x, y, width, height } = area;
   if (
     ![x, y, width, height].every(Number.isFinite) ||
@@ -198,6 +305,7 @@ async function render(
     throw new McpError('Access revoked.', 'FORBIDDEN');
   assertVisible(access, store.id);
   checkRevision(store, revision);
+  verify();
   access.setImage?.(image);
   return {
     area,
@@ -218,13 +326,16 @@ export async function exportCanvas(
   store: Store,
   args: Args<'export_canvas'>
 ) {
+  const subscriptions = new Subscription();
   try {
-    return await render(access, store, args);
+    return await render(access, store, args, subscriptions);
   } catch (error) {
     if (error instanceof McpError) throw error;
     throw new McpError(
       'Could not render the diagram. Retry or specify bounds.',
       'CANVAS_RENDER'
     );
+  } finally {
+    subscriptions.unsubscribe();
   }
 }

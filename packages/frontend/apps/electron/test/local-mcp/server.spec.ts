@@ -75,6 +75,36 @@ describe('local MCP', () => {
     }
   });
 
+  it('restricts note batches to edits and advertises a valid example', () => {
+    const edit = { ...read, edit: true };
+    const args = {
+      docId: 'note',
+      operations: [{ blockId: 'line', expectedText: 'Draft', text: 'Updated' }],
+    };
+    for (const grant of [read, create, { ...read, delete: true }])
+      expect(parseCall('batch_blocks', args, grant)).toBeUndefined();
+    expect(parseCall('batch_blocks', args, edit)?.permission).toBe('edit');
+    for (const operations of [
+      [],
+      Array.from({ length: 101 }, () => args.operations[0]),
+      [{ ...args.operations[0], format: { link: 'file:///tmp/test' } }],
+      [{ blockId: 'other', text: 'no expected text' }],
+      [{ ...args.operations[0], docId: 'other' }],
+      [{ ...args.operations[0], kind: 'delete' }],
+    ])
+      expect(
+        parseCall('batch_blocks', { ...args, operations }, edit)
+      ).toBeUndefined();
+    const sample = discover(edit, false, 'notes').results[0].tools.find(
+      t => typeof t !== 'string' && t.name === 'batch_blocks'
+    );
+    expect(
+      sample &&
+        typeof sample !== 'string' &&
+        parseCall(sample.name, sample.example, edit)?.permission
+    ).toBe('edit');
+  });
+
   it('only exposes synced workspace commands when supported, and enforces combined grants', () => {
     const full = { create: true, edit: true, delete: true };
     const local = describeTools(full);

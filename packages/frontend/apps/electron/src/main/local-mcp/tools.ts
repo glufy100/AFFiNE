@@ -58,6 +58,44 @@ const inline = {
   bold: z.boolean().optional(),
   italic: z.boolean().optional(),
 };
+const blockEdit = {
+  expectedText: text,
+  text: text.optional(),
+  checked: z.boolean().optional(),
+  collapsed: z.boolean().optional(),
+};
+const blockFormat = {
+  kind: z
+    .enum([
+      'text',
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'h6',
+      'quote',
+      'toggle',
+      'bulleted',
+      'numbered',
+      'todo',
+    ])
+    .optional(),
+  start: z.number().int().nonnegative().optional(),
+  end: z.number().int().nonnegative().optional(),
+  bold: z.boolean().optional(),
+  italic: z.boolean().optional(),
+  underline: z.boolean().optional(),
+  strike: z.boolean().optional(),
+  code: z.boolean().optional(),
+  link: z
+    .string()
+    .max(2048)
+    .regex(/^https?:\/\//i)
+    .url()
+    .nullable()
+    .optional(),
+};
 const lines = z.array(z.strictObject(inline)).min(1).max(100);
 const cell = z.string().regex(/^[A-Za-z]{1,3}[1-9]\d{0,6}$/);
 const range = z
@@ -414,7 +452,7 @@ const tools = [
   tool(
     'export_canvas',
     'read',
-    'Export the whole canvas or bounds, even on a closed page. Returns a PNG preview and base64 PNG or editable SVG. imageOnly skips the full file. See warnings for simplified blocks and raster originals.',
+    'Export the whole canvas or bounds, even on a closed page. Returns a PNG preview and base64 PNG or editable SVG. imageOnly skips the full file. Linked database views respect filters, ordering and source access. Check warnings for unavailable or truncated views, simplified blocks and raster originals.',
     {
       ...doc,
       format: z.enum(['png', 'svg']),
@@ -780,10 +818,26 @@ const tools = [
     'Patch a text, code or list block by exact previous text, or check a task or fold a toggle.',
     {
       ...block,
-      expectedText: text,
-      text: text.optional(),
-      checked: z.boolean().optional(),
-      collapsed: z.boolean().optional(),
+      ...blockEdit,
+    }
+  ),
+  tool(
+    'batch_blocks',
+    'edit',
+    'Edit up to 100 existing note blocks on one page. Use list_blocks for blockId and exact expectedText. Include each block once. Optional format applies to the resulting text. Preview by default, then apply with preview:false and expectedRevision. Undo the whole batch with undo_change and the returned changeId while all three write permissions are enabled.',
+    {
+      ...doc,
+      preview: z.boolean().optional(),
+      operations: z
+        .array(
+          z.strictObject({
+            blockId: id,
+            ...blockEdit,
+            format: z.strictObject(blockFormat).optional(),
+          })
+        )
+        .min(1)
+        .max(100),
     }
   ),
   tool(
@@ -799,36 +853,7 @@ const tools = [
     {
       ...block,
       expectedText: text,
-      kind: z
-        .enum([
-          'text',
-          'h1',
-          'h2',
-          'h3',
-          'h4',
-          'h5',
-          'h6',
-          'quote',
-          'toggle',
-          'bulleted',
-          'numbered',
-          'todo',
-        ])
-        .optional(),
-      start: z.number().int().nonnegative().optional(),
-      end: z.number().int().nonnegative().optional(),
-      bold: z.boolean().optional(),
-      italic: z.boolean().optional(),
-      underline: z.boolean().optional(),
-      strike: z.boolean().optional(),
-      code: z.boolean().optional(),
-      link: z
-        .string()
-        .max(2048)
-        .regex(/^https?:\/\//i)
-        .url()
-        .nullable()
-        .optional(),
+      ...blockFormat,
     }
   ),
   tool(
@@ -1231,6 +1256,19 @@ const examples: Record<string, object> = {
   workspace_status: {},
   doc_search: { query: 'Demo', match: 'title' },
   create_document: { title: 'Demo', text: 'Overview' },
+  batch_blocks: {
+    docId: 'D',
+    preview: true,
+    operations: [
+      {
+        blockId: 'B',
+        expectedText: 'Draft',
+        text: 'Ready',
+        format: { kind: 'h2' },
+      },
+      { blockId: 'T', expectedText: 'Review', checked: true },
+    ],
+  },
   add_columns: {
     docId: 'D',
     columns: [

@@ -1,5 +1,9 @@
 import { chartBlockFlavour } from '@affine/core/blocksuite/chart/model';
 import { chartSource } from '@affine/core/blocksuite/chart/table-source';
+import {
+  linkedDataFlavour,
+  type LinkedDataModel,
+} from '@affine/core/blocksuite/linked-data/model';
 import { parsePlacement } from '@affine/core/components/spreadsheet/canvas-layout';
 import { sheetCheckboxState } from '@affine/core/components/spreadsheet/cell-checkbox';
 import { renderChart } from '@affine/core/components/spreadsheet/chart-image';
@@ -44,12 +48,10 @@ import { GfxBlockElementModel } from '@blocksuite/std/gfx';
 
 import { McpError } from './access';
 import { surfaceOf } from './canvas';
+import { append, ink, ns } from './canvas-svg';
+import { drawLinkedView } from './canvas-views';
 import { listCharts } from './charts';
 import { at, type Box } from './layout';
-
-const ns = 'http://www.w3.org/2000/svg';
-const ink = '#253247';
-type Attributes = Record<string, string | number>;
 
 // All text goes through textContent. Only literal colors can become SVG paints,
 // so a document cannot introduce external resources or style declarations.
@@ -65,20 +67,6 @@ function color(value: unknown, fallback: string) {
     /^(?:#[a-f0-9]{3,8}|rgba?\([\d.,%\s]+\)|transparent)$/i.test(value)
     ? value
     : fallback;
-}
-
-function append<K extends keyof SVGElementTagNameMap>(
-  parent: SVGElement,
-  tag: K,
-  attrs: Attributes,
-  text?: string
-) {
-  const el = document.createElementNS(ns, tag);
-  for (const [key, val] of Object.entries(attrs))
-    el.setAttribute(key, String(val));
-  if (text) el.textContent = text;
-  parent.append(el);
-  return el;
 }
 
 export type CanvasWarning = { elementId: string; code: string };
@@ -169,7 +157,11 @@ function drawSheet(parent: SVGElement, map: SheetMap, box: Box) {
 
 // Use the document model directly. No editor, layout polling, network font
 // loading or HTML screenshots are needed, even for an unopened page.
-export function vectorDiagram(store: Store, crop?: Box) {
+export function vectorDiagram(
+  store: Store,
+  crop: Box | undefined,
+  sources: ReadonlyMap<string, Store>
+) {
   const surface = surfaceOf(store);
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('font-family', 'system-ui, sans-serif');
@@ -251,6 +243,17 @@ export function vectorDiagram(store: Store, crop?: Box) {
     box: Box
   ): number {
     const { x, y, width, height } = box;
+    if (block.flavour === linkedDataFlavour) {
+      const view = block as LinkedDataModel;
+      const { kind, source } = view.props;
+      if (kind === 'database' && !source?.sheet) {
+        const target =
+          source?.workspaceId === store.workspace.id
+            ? sources.get(source.docId)
+            : undefined;
+        return drawLinkedView(parent, view, target, box, warnings, measure);
+      }
+    }
     if (block.flavour === chartBlockFlavour) {
       const chart = listCharts(store, 0, block.id).results[0]?.snapshot;
       if (chart) {
@@ -402,7 +405,22 @@ export function vectorDiagram(store: Store, crop?: Box) {
     const frame = block.flavour === 'affine:frame';
     include(x, y - (frame ? 28 : 0));
     include(x + width, y + height);
-    if (!visible({ ...box, y: y - 28, height: height + 28 })) continue;
+    const isNote = block.flavour === 'affine:note';
+    // Unopened notes can grow when a linked view is measured. Defer the
+    // bottom-edge check until we know the actual exported height.
+    if (
+      !visible({ ...box, y: y - 28, height: height + 28 }) &&
+      !(
+        isNote &&
+        crop &&
+        y + height < crop.y &&
+        x <= crop.x + crop.width &&
+        x + width >= crop.x
+      )
+    )
+      continue;
+    const warningStart = warnings.length;
+    const imageStart = images.length;
     if (frame) {
       append(frameLayer, 'rect', {
         ...box,
@@ -419,7 +437,7 @@ export function vectorDiagram(store: Store, crop?: Box) {
       continue;
     }
     const group = append(content, 'g', { 'data-element-id': id });
-    if (block.flavour !== 'affine:note') {
+    if (!isNote) {
       blockContent(group, block, box);
       continue;
     }
@@ -464,8 +482,16 @@ export function vectorDiagram(store: Store, crop?: Box) {
           height: h,
         }) + 4;
     }
-    if (!collapsed && cursor + 12 > height) {
-      const expanded = Math.ceil(cursor + 12);
+    const expanded = collapsed
+      ? height
+      : Math.max(height, Math.ceil(cursor + 12));
+    if (!visible({ ...box, height: expanded })) {
+      group.remove();
+      warnings.length = warningStart;
+      images.length = imageStart;
+      continue;
+    }
+    if (expanded > height) {
       paper.setAttribute('height', String(expanded));
       note.setAttribute('height', String(expanded));
       include(x + width, y + expanded);

@@ -62,7 +62,8 @@ export class SessionLog {
     store: Store,
     call: LocalMcpCall,
     retain: () => () => void,
-    run: () => T
+    run: () => T,
+    onRecorded?: (changeId: string) => void
   ) {
     const doc = store.spaceDoc;
     let recording = true;
@@ -89,7 +90,7 @@ export class SessionLog {
     } catch (error) {
       // Yjs transactions group notifications but do not roll back exceptions.
       // Undo only writes captured during this synchronous batch.
-      if (call.name === 'batch_canvas') {
+      if (call.name === 'batch_canvas' || call.name === 'batch_blocks') {
         recording = false;
         while (manager.undoStack.length && manager.undo()) {
           // A single batch normally produces only one stack item.
@@ -101,6 +102,7 @@ export class SessionLog {
       if (manager.undoStack.length === 1 && !this.closed) {
         const item = this.record(call);
         item.undoable = true;
+        onRecorded?.(item.changeId);
         const stop = () => this.forget(item);
         doc.on('update', stop);
         this.managers.set(item.changeId, {

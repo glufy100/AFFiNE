@@ -42,6 +42,45 @@ describe('local MCP activity', () => {
     expect(release).toHaveBeenCalledTimes(2);
     doc.destroy();
   });
+  it('rolls back a note batch on a synchronous failure without recording a change', () => {
+    const history = new SessionLog();
+    const doc = new Doc();
+    const blocks = doc.getMap('blocks');
+    const page = {
+      id: 'note',
+      spaceDoc: doc,
+      doc: { yBlocks: blocks },
+    } as unknown as Store;
+    blocks.set('line', 'Before');
+    const retain = vi.fn(() => vi.fn());
+    expect(() =>
+      history.capture(
+        page,
+        {
+          name: 'batch_blocks',
+          args: {
+            docId: 'note',
+            operations: [
+              { blockId: 'line', expectedText: 'Before', text: 'After' },
+            ],
+          },
+        },
+        retain,
+        () => {
+          doc.transact(() => {
+            blocks.set('line', 'After');
+            throw new Error('injected failure');
+          }, doc.clientID);
+        }
+      )
+    ).toThrow('injected failure');
+    expect(blocks.get('line')).toBe('Before');
+    expect(history.entries).toHaveLength(0);
+    expect(retain).not.toHaveBeenCalled();
+    history.close();
+    doc.destroy();
+  });
+
   it('runs only the scheduled count and cancels pending runs on revocation', async () => {
     vi.useFakeTimers();
     const history = new SessionLog();
