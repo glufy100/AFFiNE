@@ -8952,7 +8952,135 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workbench.tab.page-menu-open"](): string;
     /**
-      * `3 · Automate a task`
+      * `Edit a budget row here: the original database and its dashboard in Note update immediately.`
+      */
+    ["com.affine.workshop.canvasBudgetHint"](): string;
+    /**
+      * `02  ·  Live budget`
+      */
+    ["com.affine.workshop.canvasData"](): string;
+    /**
+      * `01  ·  Plan the event`
+      */
+    ["com.affine.workshop.canvasFlow"](): string;
+    /**
+      * `Click **Edgeless** at the top: the board has a flowchart, an editable linked database, the shared chart and four pens. Double-click a note to edit its blocks. Drag a shape to move it; its connectors follow.`
+      */
+    ["com.affine.workshop.canvasGuide"](): string;
+    /**
+      * `Idea`
+      */
+    ["com.affine.workshop.canvasIdea"](): string;
+    /**
+      * `04  ·  Draw freely`
+      */
+    ["com.affine.workshop.canvasInk"](): string;
+    /**
+      * `03  ·  Sales forecast`
+      */
+    ["com.affine.workshop.canvasMetrics"](): string;
+    /**
+      * `Plan`
+      */
+    ["com.affine.workshop.canvasPlan"](): string;
+    /**
+      * `Ready?`
+      */
+    ["com.affine.workshop.canvasReady"](): string;
+    /**
+      * `02 · Explore your canvas`
+      */
+    ["com.affine.workshop.canvasSection"](): string;
+    /**
+      * `PROJECT BOARD  /  The event`
+      */
+    ["com.affine.workshop.canvasTitle"](): string;
+    /**
+      * `Open the shape library for network and flowchart presets. Select a connector to adjust its corners, dotted line and endpoint. Group objects to move them together. Try Shift while dragging the eraser to cut an ink stroke.`
+      */
+    ["com.affine.workshop.canvasTools"](): string;
+    /**
+      * `You are ready!`
+      */
+    ["com.affine.workshop.finish"](): string;
+    /**
+      * `Create a blank page from the sidebar, or use / to add native blocks. This guide is yours to experiment with. Your other pages and workspaces stay separate.`
+      */
+    ["com.affine.workshop.finishText"](): string;
+    /**
+      * `Fountain pen`
+      */
+    ["com.affine.workshop.fountain"](): string;
+    /**
+      * `Your ideas, connected`
+      */
+    ["com.affine.workshop.hero"](): string;
+    /**
+      * `01 · Build your note`
+      */
+    ["com.affine.workshop.journey"](): string;
+    /**
+      * `February forecast: `
+      */
+    ["com.affine.workshop.liveValue"](): string;
+    /**
+      * `Highlighter`
+      */
+    ["com.affine.workshop.marker"](): string;
+    /**
+      * `Discover AFFiNE`
+      */
+    ["com.affine.workshop.menu"](): string;
+    /**
+      * `02 · Edgeless`
+      */
+    ["com.affine.workshop.modeCanvas"](): string;
+    /**
+      * `Draw, connect and move editable ideas.`
+      */
+    ["com.affine.workshop.modeCanvasText"](): string;
+    /**
+      * `01 · Note`
+      */
+    ["com.affine.workshop.modeNote"](): string;
+    /**
+      * `Write notes, plan tasks and link databases.`
+      */
+    ["com.affine.workshop.modeNoteText"](): string;
+    /**
+      * `03 · Spreadsheet`
+      */
+    ["com.affine.workshop.modeSheet"](): string;
+    /**
+      * `Edit B3 to update the chart in all three modes.`
+      */
+    ["com.affine.workshop.modeSheetText"](): string;
+    /**
+      * `Pen`
+      */
+    ["com.affine.workshop.pen"](): string;
+    /**
+      * `Pencil`
+      */
+    ["com.affine.workshop.pencil"](): string;
+    /**
+      * `Checked`
+      */
+    ["com.affine.workshop.sheetDone"](): string;
+    /**
+      * `B5 already contains a SUM formula. Change B3 from 18 to 24 and the total changes from 45 to 51. Check a cell in column C and change its formatting.`
+      */
+    ["com.affine.workshop.sheetHint"](): string;
+    /**
+      * `Sales forecast`
+      */
+    ["com.affine.workshop.sheetTitle"](): string;
+    /**
+      * `Total`
+      */
+    ["com.affine.workshop.sheetTotal"](): string;
+    /**
+      * `Make repeated tasks easier`
       */
     ["com.affine.workshop.actions"](): string;
     /**
@@ -8960,7 +9088,7 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.add"](): string;
     /**
-      * `**Edgeless.** Drag the spreadsheet icon from the header onto the canvas. Move and resize it with its handles. Use **Place on canvas** in a chart’s menu. Find more examples in **First Folder → Explore charts**.`
+      * `The shared chart is already on the canvas. Drag the spreadsheet icon from the top into Edgeless to place a live sheet.`
       */
     ["com.affine.workshop.canvas"](): string;
     ["com.affine.workshop.chart"](): string;
@@ -8978,7 +9106,7 @@ export function useAFFiNEI18N(): {
     ["com.affine.workshop.csv"](): string;
     ["com.affine.workshop.dashboard"](): string;
     /**
-      * `2 · Follow a budget`
+      * `Live data, without duplication`
       */
     ["com.affine.workshop.data"](): string;
     /**
@@ -8994,7 +9122,7 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.flowers"](): string;
     /**
-      * `**First Folder** also contains hands-on guides. Open the workshop below or **Explore charts**. Moving a link changes its place in the sidebar.`
+      * `The welcome guide in this folder lets you experiment with all three modes. Drag its link in the sidebar.`
       */
     ["com.affine.workshop.folder"](): string;
     /**
@@ -9002,12 +9130,15 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.food"](): string;
     /**
-      * `In B5 enter **=SUM(B2:B4)**. The result is **51** after the change. Select C2 and choose **Checkbox**. Click the box to toggle it. Use the floating toolbar to format a cell.`
+      * `Formula example: =SUM(B2:B4).`
       */
     ["com.affine.workshop.formula"](): string;
+    /**
+      * `**One document, three ways to create.** Explore this interactive sample: plan a small event, draw the plan and work with real data. Everything here is fictional and editable. Switch modes using the buttons at the top.`
+      */
     ["com.affine.workshop.intro"](): string;
     /**
-      * `1 · Arrange the page`
+      * `A place for each idea`
       */
     ["com.affine.workshop.layout"](): string;
     ["com.affine.workshop.layoutCommands"](): string;
@@ -9046,7 +9177,7 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.sheet"](): string;
     /**
-      * `4 · Turn cells into a chart`
+      * `03 · Calculate, then visualize`
       */
     ["com.affine.workshop.sheets"](): string;
     ["com.affine.workshop.style"](): string;
@@ -9064,11 +9195,11 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.time"](): string;
     /**
-      * `Editor workshop`
+      * `Welcome to AFFiNE`
       */
     ["com.affine.workshop.title"](): string;
     /**
-      * `**Try it yourself.** Open the workshop to arrange columns, track a project and turn spreadsheet cells into a live chart.`
+      * `**Try it yourself.** Open Welcome to AFFiNE to explore one document in Note, Edgeless and Spreadsheet.`
       */
     ["com.affine.workshop.welcome"](): string;
     /**
@@ -10276,7 +10407,7 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.integration.local-mcp.read"](): string;
     /**
-      * `Read pages, spreadsheets, folders, images and attachments. Your AI client may send results to its provider. Closing this tab stops access.`
+      * `Read pages, spreadsheets, folders, images and attachments. Your AI client may send results to its provider. MCP and its permissions resume when this workspace reopens. Switch this off to revoke access across restarts.`
       */
     ["com.affine.integration.local-mcp.details"](): string;
     /**

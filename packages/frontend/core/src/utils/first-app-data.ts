@@ -41,6 +41,7 @@ export async function buildShowcaseWorkspace(
   const defaultDoc = docsService.list.docs$.value.find(p =>
     p.title$.value.startsWith('Getting Started')
   );
+  let defaultDocId = defaultDoc?.id;
   const folderTutorialDoc = docsService.list.docs$.value.find(p =>
     p.title$.value.startsWith('How to use folder and Tags')
   );
@@ -69,6 +70,7 @@ export async function buildShowcaseWorkspace(
           firstFolderNode,
           workspace.scope.get(WorkspaceLocalState)
         );
+        defaultDocId = id;
         await introduceWorkshop(docsService, defaultDoc.id, id, 'welcome');
         await introduceWorkshop(
           docsService,
@@ -85,7 +87,7 @@ export async function buildShowcaseWorkspace(
 
   dispose();
 
-  return { meta, defaultDocId: defaultDoc?.id };
+  return { meta, defaultDocId };
 }
 
 const logger = new DebugLogger('createFirstAppData');

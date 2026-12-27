@@ -4,6 +4,7 @@ import { EmbedSyncedDocConfigExtension } from '@blocksuite/affine/blocks/embed-d
 import { NoteConfigExtension } from '@blocksuite/affine/blocks/note';
 import { EDGELESS_BLOCK_CHILD_PADDING } from '@blocksuite/affine/blocks/root';
 import { Bound, Vec } from '@blocksuite/affine/global/gfx';
+import { NoteDisplayMode } from '@blocksuite/affine/model';
 import {
   DocModeProvider,
   EditPropsStore,
@@ -52,7 +53,12 @@ export function patchForEdgelessNoteConfig(
             .get(DocModeProvider)
             .getPrimaryMode(std.store.id);
 
-          if (primaryMode !== 'page' || !note || note.props.edgeless.collapse) {
+          if (
+            primaryMode !== 'page' ||
+            !note ||
+            note.props.displayMode === NoteDisplayMode.DocOnly ||
+            note.props.edgeless.collapse
+          ) {
             return false;
           }
 

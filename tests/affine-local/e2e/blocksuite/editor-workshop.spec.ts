@@ -2,20 +2,19 @@ import { test } from '@affine-test/kit/playwright';
 import { waitForEditorLoad } from '@affine-test/kit/utils/page-logic';
 import { expect } from '@playwright/test';
 
-test('Getting Started opens one interactive workshop with a live budget and a sheet chart', async ({
+test('first launch opens the interactive welcome guide with a live budget and a sheet chart', async ({
   page,
 }) => {
   await page.goto('/');
   await waitForEditorLoad(page);
   const root = page.locator('affine-page-root');
-  await expect(root).toContainText('Try it yourself.');
+  await expect(root).toContainText('Your ideas, connected');
   const sidebar = page.getByRole('navigation').first();
-  const link = sidebar.getByText('Editor workshop', { exact: true });
+  const link = sidebar.getByText('Welcome to AFFiNE', { exact: true });
   const folder = sidebar.getByText('First Folder', { exact: true });
   if (!(await link.isVisible())) await folder.click();
   await expect(link).toHaveCount(1);
-  await root.getByText('Editor workshop', { exact: true }).first().click();
-  await expect(root.locator('affine-columns affine-column')).toHaveCount(2);
+  await expect(root.locator('affine-columns affine-column')).toHaveCount(5);
   const synced = root
     .locator('affine-linked-data')
     .first()
@@ -23,7 +22,7 @@ test('Getting Started opens one interactive workshop with a live budget and a sh
     .first();
   await expect(synced).toHaveValue('Garden');
   await synced.fill('Terrace');
-  await expect(root.locator('affine-columns')).toContainText('Terrace');
+  await expect(root.locator('affine-columns').nth(1)).toContainText('Terrace');
   const tiles = root.locator('.dash-grid output');
   await expect(tiles).toHaveText(['2', '20']);
   const button = root.locator('affine-action-button').first();
@@ -50,9 +49,9 @@ test('Getting Started opens one interactive workshop with a live budget and a sh
   await sidebar
     .getByText('How to use folder and Tags', { exact: true })
     .click();
-  await expect(root).toContainText('hands-on guides');
+  await expect(root).toContainText('welcome guide');
   await expect(
-    root.getByText('Editor workshop', { exact: true })
+    root.getByText('Welcome to AFFiNE', { exact: true })
   ).toBeVisible();
 });
 
@@ -64,9 +63,8 @@ test.describe('French onboarding', () => {
     await page.goto('/');
     await waitForEditorLoad(page);
     const root = page.locator('affine-page-root');
-    await expect(root).toContainText('À toi de jouer.');
-    await root.getByText('Atelier AFFiNE', { exact: true }).first().click();
-    await expect(root.locator('affine-columns')).toContainText('Jardin');
+    await expect(root).toContainText('Tes idées, connectées');
+    await expect(root.locator('affine-columns').nth(1)).toContainText('Jardin');
     await expect(root.locator('affine-database')).toContainText('Goûter');
     await expect(root.locator('.dash-grid output')).toHaveText(['2', '20']);
     await expect(
