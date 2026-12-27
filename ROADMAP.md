@@ -40,7 +40,7 @@ Repère initial : les tests Dot du 27 décembre à 11 h 27 ont observé 101 outi
 | 02 | Recherche globale et audit MCP | 01 | Validée avec les limites documentées |
 | 03 | Transactions multi-documents et fiabilité MCP | 01–02 | Prête pour validation avec limites |
 | 04 | Grille et placement | 01–03 | Prête pour validation avec limites |
-| 05 | Connecteurs avancés | 04 | À faire |
+| 05 | Connecteurs avancés | 04 | Prototype partiel, tests ciblés |
 | 06 | Groupes, conteneurs et calques | 04–05 | À faire |
 | 07 | Formes et composants réutilisables | 05–06 | À faire |
 | 08 | Dessin, stylos et plume vectorielle | 04, 06–07 | À faire |
@@ -471,3 +471,10 @@ Cinq autres scénarios existants distincts ont réussi sur les compilations inte
 **Limites :** la régression générale, les cas visuels détaillés (zoom, déplacement, raccourcis), les mesures de gros canvas, les autres plateformes et la synchronisation distante restent à vérifier à l'étape 09 ou par Louis lors de son essai. La sauvegarde antérieure au remplacement est dans `~/Desktop/notes/Sauvegardes AFFiNE`. Aucun retour arrière du profil ni migration de données effectués. Ne commencer l'étape 05 qu'après validation de Louis.
 
 **Démarrage : exécuter uniquement l'étape 01.**
+
+### Prototype Dot étape 05 — Connecteurs
+- Branche `dot/edgeless-advanced`, à partir de `dc3addd`. App principale inchangée.
+- Rayon de coin orthogonal et pointillés persistants et optionnels, même géométrie pour canvas, DOM et export SVG ; contrôles dans la barre du connecteur. Réinitialisation de la route manuelle. Poignées des segments internes orthogonaux avec préservation des extrémités, annulation et refus si une édition concurrente a modifié la route.
+- MCP : rayon, style de trait, extrémités individuelles, distance du texte ; lecture de ces propriétés. Les points existants et le geste Shift upstream sont préservés.
+- 16 tests géométriques ciblés passés, lint ciblé et TypeScript Core/Electron/BlockSuite OK. Les tests UI et les exports intégrés ne sont pas encore exécutés.
+- Reste à implémenter : saut aux croisements, évitement multiforme plus performant, nouvelle bibliothèque de marqueurs, ajout de points au premier/dernier segment et gestion avancée des transformations. Ne pas considérer l'étape achevée intégralement.

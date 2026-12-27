@@ -353,6 +353,15 @@ const connectorStyle = {
   stroke: hex.optional(),
   width: z.number().min(0.5).max(24).optional(),
   arrowSize: z.number().min(3).max(96).optional(),
+  cornerRadius: z.number().min(0).max(128).optional(),
+  lineStyle: z.enum(['solid', 'dash', 'dot']).optional(),
+  startStyle: z
+    .enum(['None', 'Arrow', 'Circle', 'Diamond', 'Triangle'])
+    .optional(),
+  endStyle: z
+    .enum(['None', 'Arrow', 'Circle', 'Diamond', 'Triangle'])
+    .optional(),
+  labelDistance: z.number().min(0).max(1).optional(),
 };
 const domains = [
   'workspace',

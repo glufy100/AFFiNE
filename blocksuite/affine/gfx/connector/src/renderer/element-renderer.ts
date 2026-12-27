@@ -23,6 +23,7 @@ import { getAffinePlaceholderFillColor } from '@blocksuite/affine-shared/theme';
 import {
   getBezierParameters,
   type PointLocation,
+  roundedPolylinePath,
 } from '@blocksuite/global/gfx';
 import { deltaInsertsToChunks } from '@blocksuite/std/inline';
 
@@ -138,13 +139,21 @@ function renderPoints(
   stroke: string
 ) {
   const { seed, strokeWidth, roughness, rough } = model;
+  const radius =
+    model.mode === ConnectorMode.Orthogonal ? (model.cornerRadius ?? 0) : 0;
+  const rounded = radius > 0 ? roundedPolylinePath(points, radius) : null;
+  const pattern = model.dotted
+    ? [1, Math.max(4, strokeWidth * 2)]
+    : dash
+      ? [12, 12]
+      : undefined;
 
   if (rough) {
     const options = {
       seed,
       roughness,
       stroke,
-      strokeLineDash: dash ? [12, 12] : undefined,
+      strokeLineDash: pattern,
       strokeWidth,
     };
     if (curve) {
@@ -153,6 +162,8 @@ function renderPoints(
         `M${b[0][0]},${b[0][1]} C${b[1][0]},${b[1][1]} ${b[2][0]},${b[2][1]} ${b[3][0]},${b[3][1]}`,
         options
       );
+    } else if (rounded) {
+      rc.path(rounded, options);
     } else {
       rc.linearPath(points as unknown as [number, number][], options);
     }
@@ -162,7 +173,12 @@ function renderPoints(
     ctx.lineWidth = strokeWidth;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    dash && ctx.setLineDash([12, 12]);
+    if (pattern) ctx.setLineDash(pattern);
+    if (rounded) {
+      ctx.stroke(new Path2D(rounded));
+      ctx.restore();
+      return;
+    }
     ctx.beginPath();
     if (curve) {
       points.forEach((point, index) => {

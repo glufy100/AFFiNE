@@ -418,3 +418,7 @@ The bridge uses standard input and output and a private local socket or named pi
 The desktop bridge exposes up to 95 tools in a local workspace or 100 in a synced workspace, depending on permissions. It works without installing a server update.
 
 The separate server MCP endpoint has its own authentication, access rules and deployment. The extended server offers 13 read tools covering document lists, search, note text, blocks, canvas, charts, chart sources, attachment metadata, database rows, sheet ranges, sheet search, CSV and Markdown. It reads stored workspace data. It does not provide the desktop editing and automation suite. Installing the Mac app does not upgrade a remote server.
+
+
+### Experimental connector styling
+`connect_elements`, `update_connector` and connector operations in `batch_canvas` accept optional `cornerRadius` (0–128 canvas units, orthogonal routes), `lineStyle` (solid/dash/dot), `startStyle` and `endStyle` (None/Arrow/Circle/Diamond/Triangle), and `labelDistance` (0–1 along the route). Existing settings remain unchanged when fields are omitted. Use an empty `waypoints` array to restore automatic routing. The selected connector toolbar also exposes corner radius, dotted line, route reset and internal orthogonal segment handles.

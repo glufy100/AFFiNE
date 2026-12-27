@@ -334,6 +334,55 @@ export const connectorToolbarConfig = {
       ],
     },
     {
+      id: 'd.route-options',
+      content(ctx) {
+        const models = ctx.getSurfaceModelsByType(ConnectorElementModel);
+        if (!models.length) return null;
+        const radius = getMostCommonValue(models, 'cornerRadius') ?? 0;
+        const dot = getMostCommonValue(models, 'dotted') ?? false;
+        return html`
+          ${
+            models.every(m => m.mode === ConnectorMode.Orthogonal)
+              ? html`
+                  <label
+                    title="Corner radius"
+                    style="display:flex;align-items:center;gap:4px"
+                  >
+                    <span>R</span>
+                    <input
+                      aria-label="Corner radius"
+                      type="number"
+                      min="0"
+                      max="128"
+                      .value=${String(radius)}
+                      style="width:48px"
+                      @change=${(e: Event) => {
+                        const value = (e.target as HTMLInputElement)
+                          .valueAsNumber;
+                        if (Number.isFinite(value))
+                          updateModelsWith(
+                            ctx,
+                            models,
+                            'cornerRadius',
+                            Math.max(0, Math.min(128, value))
+                          );
+                      }}
+                    />
+                  </label>
+                `
+              : null
+          }
+          <edgeless-tool-icon-button
+            .active=${dot}
+            .tooltip=${'Dotted line'}
+            @click=${() => updateModelsWith(ctx, models, 'dotted', !dot)}
+            >···</edgeless-tool-icon-button
+          >
+          ${models.some(m => m.waypoints?.length) ? html`<edgeless-tool-icon-button .tooltip=${'Reset manual route'} @click=${() => updateModelsWith(ctx, models, 'waypoints', [])}>↺</edgeless-tool-icon-button>` : null}
+        `;
+      },
+    },
+    {
       id: 'g.text',
       tooltip: 'Add text',
       icon: AddTextIcon(),

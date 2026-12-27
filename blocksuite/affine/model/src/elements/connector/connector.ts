@@ -101,6 +101,8 @@ export type ConnectorElementProps = BaseElementProps & {
 
   waypoints?: [number, number][];
   arrowSize?: number;
+  cornerRadius?: number;
+  dotted?: boolean;
   frontEndpointStyle?: PointStyle;
   rearEndpointStyle?: PointStyle;
 } & ConnectorLabelProps;
@@ -430,6 +432,12 @@ export class ConnectorElementModel extends GfxPrimitiveElementModel<ConnectorEle
 
   @field()
   accessor arrowSize: number | undefined = undefined;
+
+  @field()
+  accessor cornerRadius: number | undefined = undefined;
+
+  @field()
+  accessor dotted: boolean | undefined = undefined;
 
   @field('None' as PointStyle)
   accessor frontEndpointStyle!: PointStyle;

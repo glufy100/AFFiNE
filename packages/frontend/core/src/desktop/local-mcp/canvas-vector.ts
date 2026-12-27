@@ -43,6 +43,7 @@ import {
   getBezierParameters,
   getBezierPoint,
   Polyline,
+  roundedPolylinePath,
 } from '@blocksuite/global/gfx';
 import { GfxBlockElementModel } from '@blocksuite/std/gfx';
 
@@ -629,9 +630,19 @@ export function vectorDiagram(
       'stroke-linejoin': 'round',
     };
     append(group, 'path', {
-      d: 'M ' + points[0] + (curve ? ' C ' : ' L ') + points.slice(1).join(' '),
+      d:
+        el.mode === ConnectorMode.Orthogonal && el.cornerRadius
+          ? roundedPolylinePath(points, el.cornerRadius)
+          : 'M ' +
+            points[0] +
+            (curve ? ' C ' : ' L ') +
+            points.slice(1).join(' '),
       ...style,
-      'stroke-dasharray': el.strokeStyle === 'dash' ? '8 5' : 'none',
+      'stroke-dasharray': el.dotted
+        ? `1 ${Math.max(4, el.strokeWidth * 2)}`
+        : el.strokeStyle === 'dash'
+          ? '12 12'
+          : 'none',
     });
     for (const [end, prev, kind] of [
       [0, 1, el.frontEndpointStyle],

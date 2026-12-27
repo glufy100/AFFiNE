@@ -9,7 +9,11 @@ import {
   type LocalConnectorElementModel,
   type PointStyle,
 } from '@blocksuite/affine-model';
-import { PointLocation, SVGPathBuilder } from '@blocksuite/global/gfx';
+import {
+  PointLocation,
+  roundedPolylinePath,
+  SVGPathBuilder,
+} from '@blocksuite/global/gfx';
 
 import { isConnectorWithLabel } from '../connector-manager';
 import { DEFAULT_ARROW_SIZE } from './utils';
@@ -373,11 +377,16 @@ export const connectorBaseDomRenderer = (
     return adjustedPoint;
   });
 
-  const pathData = createConnectorPath(adjustedPoints, mode);
+  const pathData =
+    mode === ConnectorMode.Orthogonal && model.cornerRadius
+      ? roundedPolylinePath(adjustedPoints, model.cornerRadius)
+      : createConnectorPath(adjustedPoints, mode);
   path.setAttribute('d', pathData);
   path.setAttribute('stroke', strokeColor);
   path.setAttribute('stroke-width', String(strokeWidth));
-  if (strokeStyle === 'dash') {
+  if (model.dotted) {
+    path.setAttribute('stroke-dasharray', `1,${Math.max(4, strokeWidth * 2)}`);
+  } else if (strokeStyle === 'dash') {
     path.setAttribute('stroke-dasharray', '12,12');
   } else {
     path.removeAttribute('stroke-dasharray');
