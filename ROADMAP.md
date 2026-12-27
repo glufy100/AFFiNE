@@ -496,3 +496,9 @@ Cinq autres scénarios existants distincts ont réussi sur les compilations inte
 - La bibliothèque de formes et le menu de stylos sont testés par de vrais clics, et les formes/traits sont ensuite relus par le MCP. L'édition d'une cellule fictive se reflète dans le libellé et l'export SVG ; l'export d'un composant ne contient pas la valeur liée. Import Draw.io minimal testé avec des données fictives.
 - Build macOS : couches Electron et renderer de production réussis, empaquetage ASAR sur la coque Mac existante, signature et lancement dans un profil neuf. Module natif arm64 antérieur réutilisé. Main non utilisé pour les essais d'écriture. Journal local : `~/Documents/AFFiNE-Dot-validation`.
 - Version expérimentale, sans prétendre livrer intégralement les étapes 05–09. Les fonctionnalités non implémentées restent explicitement listées. Les tests iPad/Apple Pencil, synchronisation distante et toutes les plateformes restent à mener.
+
+#### Installation expérimentale vérifiée
+
+- À la demande explicite de Louis, remplacement du bundle principal après réussite des contrôles. Fermeture normale de l'ancienne app via le menu, archive ZIP testée sans erreur et bundle antérieur conservé intégralement dans `~/Desktop/notes/Sauvegardes AFFiNE` (nom `AFFiNE-avant-Dot-20261227-235816`). Aucun changement du profil et aucune écriture de notes personnelles par Dot.
+- Application expérimentale relancée à 23 h 58 ; Main ouvert, 106 outils MCP réellement annoncés avec les permissions précédentes. Lecture du catalogue : 12 presets. Vérification du paquet installé et comparaison de l'ASAR avec le paquet signé.
+- État : prototype installé sur le Mac, **non fusionné** dans `affine-community`. Tests et limites ci-dessus. Reprendre les fonctionnalités restantes après retour de l'utilisateur ; ne pas assimiler cette installation à une finalisation complète de la roadmap.
