@@ -1228,15 +1228,30 @@ export class ConnectorPathGenerator extends PathGenerator {
     super();
   }
 
+  // A read-only exporter needs the same anchors and bends as the editor
+  // without writing derived bounds or label positions to the document.
+  static computePath(
+    connector: ConnectorElementModel | LocalConnectorElementModel,
+    getElementById: (id: string) => GfxModel | null
+  ) {
+    return (
+      new ConnectorPathGenerator({ getElementById })._generateConnectorPath(
+        connector
+      ) ?? []
+    );
+  }
+
   static updatePath(
     connector: ConnectorElementModel | LocalConnectorElementModel,
     path: PointLocation[] | null,
     elementGetter?: (id: string) => GfxModel | null
   ) {
-    const instance = new ConnectorPathGenerator({
-      getElementById: elementGetter ?? (() => null),
-    });
-    const points = path ?? instance._generateConnectorPath(connector) ?? [];
+    const points =
+      path ??
+      ConnectorPathGenerator.computePath(
+        connector,
+        elementGetter ?? (() => null)
+      );
     const bound =
       connector.mode === ConnectorMode.Curve
         ? getBezierCurveBoundingBox(getBezierParameters(points))

@@ -22,7 +22,10 @@ import {
 import { revisionOf } from './revision';
 
 function shapeStyle(
-  args: Args<'style_canvas_element'> | Args<'add_canvas_element'>,
+  args: Pick<
+    Args<'style_canvas_element'>,
+    'text' | 'icon' | 'borderWidth' | 'borderStyle' | 'fontSize'
+  >,
   oldText = '',
   oldIcon = ''
 ) {
@@ -67,7 +70,10 @@ function connectorStyle(
     : (old?.mode ?? ConnectorMode.Orthogonal);
   const waypoints = args.waypoints ?? old?.waypoints ?? [];
   if (mode === ConnectorMode.Curve && waypoints.length)
-    throw new McpError('Use straight or orthogonal mode for waypoints.');
+    throw new McpError(
+      'Use straight or orthogonal mode for waypoints.',
+      'INVALID_ROUTE'
+    );
   const label = args.label;
   const arrows = args.arrows;
   const points = arrows
@@ -401,6 +407,32 @@ function settleLabel(surface: ReturnType<typeof surfaceOf>, id: string) {
       surface.getElementById(key)
     );
 }
+function diagramLink(
+  e: ConnectorElementModel,
+  boxes: Map<string, Args<'move_canvas_element'>['bounds']>
+): Link | undefined {
+  const { source, target } = e;
+  if (source.id && target.id && boxes.has(source.id) && boxes.has(target.id))
+    return {
+      from: source.id,
+      to: target.id,
+      start: source.position ?? [1, 0.5],
+      end: target.position ?? [0, 0.5],
+      id: e.id,
+      locked: e.isLocked() || !!e.group,
+      curve: e.mode === ConnectorMode.Curve,
+      label:
+        e.labelDisplay && e.text?.length
+          ? {
+              width: e.labelXYWH?.[2] ?? 80,
+              height: e.labelXYWH?.[3] ?? 24,
+              distance: e.labelOffset?.distance ?? 0.5,
+            }
+          : undefined,
+      via: e.waypoints ?? [],
+    };
+  return;
+}
 function layout(store: Store, args: Args<'layout_canvas'>) {
   const surface = surfaceOf(store);
   const shapes = surface.elementModels.filter(el => el.type === 'shape');
@@ -418,26 +450,8 @@ function layout(store: Store, args: Args<'layout_canvas'>) {
   const links: Link[] = [];
   for (const e of surface.elementModels) {
     if (!(e instanceof ConnectorElementModel)) continue;
-    const { source, target } = e;
-    if (source.id && target.id && boxes.has(source.id) && boxes.has(target.id))
-      links.push({
-        from: source.id,
-        to: target.id,
-        start: source.position ?? [1, 0.5],
-        end: target.position ?? [0, 0.5],
-        id: e.id,
-        locked: e.isLocked() || !!e.group,
-        curve: e.mode === ConnectorMode.Curve,
-        label:
-          e.labelDisplay && e.text?.length
-            ? {
-                width: e.labelXYWH?.[2] ?? 80,
-                height: e.labelXYWH?.[3] ?? 24,
-                distance: e.labelOffset?.distance ?? 0.5,
-              }
-            : undefined,
-        via: e.waypoints ?? [],
-      });
+    const link = diagramLink(e, boxes);
+    if (link) links.push(link);
   }
   if (links.reduce((n, l) => n + l.via.length + 1, 0) > 1500)
     throw new McpError('Too many segments to check safely.');
@@ -483,92 +497,232 @@ function layout(store: Store, args: Args<'layout_canvas'>) {
   };
 }
 
+type BatchOp = Args<'batch_canvas'>['operations'][number];
+type CanvasSurface = ReturnType<typeof surfaceOf>;
+
+function batchTarget(
+  surface: CanvasSurface,
+  id: string,
+  type?: 'shape' | 'connector'
+) {
+  const item = surface.getElementById(id);
+  if (
+    !item ||
+    (type
+      ? item.type !== type
+      : item.type !== 'shape' && item.type !== 'connector')
+  )
+    throw new McpError(
+      'Choose an existing shape or connector on this page.',
+      'INVALID_TARGET',
+      { elementId: id }
+    );
+  if (item.isLocked() || item.group)
+    throw new McpError(
+      'Choose an unlocked, ungrouped element.',
+      'ELEMENT_LOCKED',
+      { elementId: id }
+    );
+  return item;
+}
+
+function shapePatch(
+  op: Extract<BatchOp, { kind: 'shape' | 'update_shape' }>,
+  previous?: ReturnType<typeof batchTarget>
+) {
+  return {
+    ...(op.shape ? { shapeType: op.shape } : {}),
+    ...(op.bounds ? { xywh: xywh(op.bounds) } : {}),
+    ...(op.fill ? { filled: true, fillColor: op.fill } : {}),
+    ...(op.stroke ? { strokeColor: op.stroke } : {}),
+    ...('rotate' in op && op.rotate !== undefined ? { rotate: op.rotate } : {}),
+    ...shapeStyle(
+      op,
+      previous?.yMap.get('text')?.toString(),
+      String(previous?.yMap.get('shapeIcon') ?? '')
+    ),
+  };
+}
+
 function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
   const surface = surfaceOf(store);
-  const keys = new Set<string>();
-  const shapes = new Map<string, Args<'move_canvas_element'>['bounds']>();
-  for (const op of args.operations) {
-    if (keys.has(op.key))
-      throw new McpError('Duplicate local key.', 'DUPLICATE_KEY', {
-        key: op.key,
-      });
-    keys.add(op.key);
-    if (op.kind === 'shape') shapes.set(op.key, op.bounds);
-  }
-  const connectors = args.operations.filter(op => op.kind === 'connector');
-  const links: Link[] = connectors.map(op => {
-    if (!shapes.has(op.from) || !shapes.has(op.to) || op.from === op.to)
-      throw new McpError(
-        'Connect two different shape keys from this batch.',
-        'INVALID_ENDPOINT',
-        { key: op.key }
-      );
-    if (op.mode === 'curve' && op.waypoints?.length)
-      throw new McpError('Curves cannot have waypoints.', 'INVALID_ROUTE', {
-        key: op.key,
-      });
-    return {
-      id: op.key,
-      from: op.from,
-      to: op.to,
-      start: op.fromAnchor ?? [1, 0.5],
-      end: op.toAnchor ?? [0, 0.5],
-      via: op.waypoints ?? [],
-      label: op.label
-        ? {
-            width: Math.min(280, Math.max(32, op.label.length * 9 + 12)),
-            height: 24,
-            distance: 0.5,
-          }
-        : undefined,
-    };
-  });
-  if (links.reduce((n, l) => n + l.via.length + 1, 0) > 1500)
-    throw new McpError('Too many segments.');
-  const report = inspectLayout(shapes, links);
   const preview = args.preview !== false;
   if (!preview && !args.expectedRevision)
     throw new McpError(
       'Preview first and supply expectedRevision.',
       'REVISION_REQUIRED'
     );
+
+  // Compute the final graph first. Existing IDs and temporary keys use one
+  // namespace so a typo cannot silently redirect an edge to a different node.
+  const boxes = new Map(
+    surface.elementModels
+      .filter(e => e.type === 'shape')
+      .map(e => [e.id, { x: e.x, y: e.y, width: e.w, height: e.h }])
+  );
+  const keys = new Set<string>();
+  const touched = new Set<string>();
+  const removed = new Set<string>();
+  const moved = new Set<string>();
+  const modifiedLinks = new Set<string>();
+  const nodes: Extract<BatchOp, { kind: 'shape' | 'update_shape' }>[] = [];
+  const edges: Extract<BatchOp, { kind: 'connector' | 'update_connector' }>[] =
+    [];
+  for (const op of args.operations) {
+    if ('key' in op) {
+      if (
+        keys.has(op.key) ||
+        surface.getElementById(op.key) ||
+        store.getModelById(op.key)
+      )
+        throw new McpError('Use unique temporary keys.', 'DUPLICATE_KEY', {
+          key: op.key,
+        });
+      keys.add(op.key);
+    } else {
+      if (touched.has(op.elementId))
+        throw new McpError(
+          'Combine edits to the same element in one operation.',
+          'DUPLICATE_TARGET',
+          { elementId: op.elementId }
+        );
+      touched.add(op.elementId);
+      batchTarget(
+        surface,
+        op.elementId,
+        op.kind === 'delete'
+          ? undefined
+          : op.kind === 'update_shape'
+            ? 'shape'
+            : 'connector'
+      );
+      if (op.kind === 'delete') {
+        removed.add(op.elementId);
+        boxes.delete(op.elementId);
+        continue;
+      }
+      if (Object.keys(op).length === 2)
+        throw new McpError('Provide at least one change.', 'EMPTY_UPDATE', {
+          elementId: op.elementId,
+        });
+    }
+    if (op.kind === 'shape' || op.kind === 'update_shape') {
+      const id = op.kind === 'shape' ? op.key : op.elementId;
+      if (op.bounds) boxes.set(id, op.bounds);
+      if (op.bounds || op.shape || ('rotate' in op && op.rotate !== undefined))
+        moved.add(id);
+      nodes.push(op);
+    } else {
+      if (op.kind === 'update_connector') modifiedLinks.add(op.elementId);
+      edges.push(op);
+    }
+  }
+
+  const links: Link[] = [];
+  const recalculate = new Set<string>();
+  for (const e of surface.elementModels) {
+    if (
+      !(e instanceof ConnectorElementModel) ||
+      removed.has(e.id) ||
+      modifiedLinks.has(e.id)
+    )
+      continue;
+    const a = e.source.id,
+      b = e.target.id;
+    if ((a && removed.has(a)) || (b && removed.has(b)))
+      throw new McpError(
+        'Delete or reconnect this link in the same batch.',
+        'IN_USE',
+        { elementId: e.id }
+      );
+    if ((a && moved.has(a)) || (b && moved.has(b))) {
+      batchTarget(surface, e.id, 'connector');
+      recalculate.add(e.id);
+    }
+    const link = diagramLink(e, boxes);
+    if (link) links.push(link);
+  }
+
+  const planned = edges.map(op => {
+    const old =
+      op.kind === 'update_connector'
+        ? (surface.getElementById(op.elementId) as ConnectorElementModel)
+        : undefined;
+    const from = op.from ?? old?.source.id,
+      to = op.to ?? old?.target.id;
+    const key = op.kind === 'connector' ? op.key : op.elementId;
+    if (!from || !to || from === to || !boxes.has(from) || !boxes.has(to))
+      throw new McpError(
+        'Connect two different, surviving shape IDs or keys.',
+        'INVALID_ENDPOINT',
+        { key }
+      );
+    const props = connectorStyle(
+      { ...op, docId: args.docId, from, to },
+      from,
+      to,
+      old
+    );
+    const label =
+      op.label ?? (old?.labelDisplay ? old.text?.toString() : undefined);
+    links.push({
+      id: key,
+      from,
+      to,
+      start: props.source.position,
+      end: props.target.position,
+      via: props.waypoints,
+      curve: props.mode === ConnectorMode.Curve,
+      label: label
+        ? {
+            width: props.labelXYWH?.[2] ?? old?.labelXYWH?.[2] ?? 80,
+            height: props.labelXYWH?.[3] ?? old?.labelXYWH?.[3] ?? 24,
+            distance: old?.labelOffset?.distance ?? 0.5,
+          }
+        : undefined,
+    });
+    return { op, from, to, props };
+  });
+  if (
+    boxes.size > 500 ||
+    links.reduce((n, l) => n + l.via.length + 1, 0) > 1500
+  )
+    throw new McpError(
+      'Diagram too large for batch collision checks.',
+      'CANVAS_LIMIT'
+    );
+  const report = inspectLayout(boxes, links);
   const created = new Map<string, string>();
-  // All input validation precedes the transaction. Forward references are fine:
-  // add nodes first, then resolve endpoints against this batch only.
+  const resolve = (key: string) => created.get(key) ?? key;
   if (!preview)
     store.spaceDoc.transact(() => {
-      try {
-        for (const op of args.operations) {
-          if (op.kind !== 'shape') continue;
-          const id = surface.addElement({
-            type: 'shape',
-            shapeType: op.shape,
-            xywh: xywh(op.bounds),
-            ...(op.fill ? { filled: true, fillColor: op.fill } : {}),
-            ...(op.stroke ? { strokeColor: op.stroke } : {}),
-            ...shapeStyle({ ...op, docId: args.docId, kind: op.shape }),
-          });
-          created.set(op.key, id);
-          if (op.icon)
-            surface.getElementById(id)?.yMap.set('shapeIcon', op.icon);
-        }
-        for (const op of connectors) {
-          const from = created.get(op.from),
-            to = created.get(op.to);
-          if (!from || !to)
-            throw new McpError('Missing endpoint.', 'INVALID_ENDPOINT');
-          const id = surface.addElement({
-            type: 'connector',
-            ...connectorStyle({ ...op, docId: args.docId }, from, to),
-          });
-          created.set(op.key, id);
-          settleLabel(surface, id);
-        }
-      } catch (error) {
-        for (const id of [...created.values()].reverse())
-          surface.deleteElement(id);
-        throw error;
+      for (const op of nodes) {
+        const update = op.kind === 'update_shape';
+        const previous = update
+          ? batchTarget(surface, op.elementId, 'shape')
+          : undefined;
+        const props = shapePatch(op, previous);
+        const id = update
+          ? op.elementId
+          : surface.addElement({ type: 'shape', ...props });
+        if (update) surface.updateElement(id, props);
+        else created.set(op.key, id);
+        if (op.icon !== undefined)
+          surface.getElementById(id)?.yMap.set('shapeIcon', op.icon);
       }
+      for (const { op, from, to, props } of planned) {
+        props.source.id = resolve(from);
+        props.target.id = resolve(to);
+        const update = op.kind === 'update_connector';
+        const id = update
+          ? op.elementId
+          : surface.addElement({ type: 'connector', ...props });
+        if (update) surface.updateElement(id, props);
+        else created.set(op.key, id);
+        recalculate.add(id);
+      }
+      for (const id of recalculate) settleLabel(surface, id);
+      for (const id of removed) surface.deleteElement(id);
     });
   return {
     preview,
@@ -576,7 +730,7 @@ function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
     revision: revisionOf(store.spaceDoc),
     results: args.operations.map(op => ({
       ...op,
-      elementId: created.get(op.key),
+      elementId: 'key' in op ? created.get(op.key) : op.elementId,
     })),
   };
 }

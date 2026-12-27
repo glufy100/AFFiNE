@@ -85,9 +85,55 @@ For a diagram created in one undoable step, call `batch_canvas` with this previe
 
 Check the proposed routes and collisions. Send the same operations with `preview: false` and the preview's `revision` as `expectedRevision`. An invalid batch leaves the page unchanged. Use `list_history` and `undo_change` to undo the whole batch while it is eligible.
 
+### Edit an existing diagram in one batch
+
+Call `list_canvas` on the target page. Keep its `revision` and the `elementId` of each item. For example, this preview moves an existing shape, creates a new one, redirects an existing connector and removes an unused shape.
+
+```json
+{
+  "docId": "diagram-id",
+  "preview": true,
+  "operations": [
+    {
+      "kind": "update_shape",
+      "elementId": "router-id",
+      "text": "Gateway",
+      "bounds": { "x": 20, "y": 50, "width": 150, "height": 80 }
+    },
+    {
+      "kind": "shape",
+      "key": "lan",
+      "shape": "ellipse",
+      "text": "LAN",
+      "bounds": { "x": 350, "y": 50, "width": 145, "height": 80 }
+    },
+    {
+      "kind": "update_connector",
+      "elementId": "connection-id",
+      "from": "router-id",
+      "to": "lan",
+      "label": "IPv4",
+      "arrows": "both",
+      "waypoints": []
+    },
+    { "kind": "delete", "elementId": "unused-shape-id" }
+  ]
+}
+```
+
+Replace the example IDs with the IDs from your page. An endpoint can be an existing shape ID or a temporary shape key from anywhere in this batch. Keys must be unique. Combine changes to the same element in one operation. Unspecified style properties stay unchanged. Set `waypoints` to an empty list to clear old bends.
+
+Each action needs its corresponding creation, editing or removal grant, including during preview. Only unlocked, ungrouped shapes and connectors can be changed this way. To remove a connected shape, explicitly delete or redirect every attached link in the same batch. A remaining link causes `IN_USE`. An unknown ID, a stale revision or a missing grant rejects the whole batch. Re-read the page on conflict, then preview again and apply with the new revision. A successful batch uses one undo item.
+
+### Arrange and export
+
 For an existing diagram, call `layout_canvas` with `preview: true`. Compare the before and after reports for overlapping shapes, crossing lines and intersections involving labels. The layout recalculates anchors and waypoints on affected unlocked links. Set `reroute: false` to retain manual routes. Locked or grouped shapes stay fixed. These checks approximate text bounds, shapes and curved paths. Inspect the final image for remaining overlaps.
 
-Call `export_canvas` with `{"docId":"diagram-id","format":"png","imageOnly":true}` for a visible PNG preview and metadata. The page can be closed. Omit `imageOnly` to also receive a base64 file in the requested format (`png` or `svg`). Specify `bounds` in canvas coordinates for a crop, or reduce `scale` for a large drawing. Simple diagrams support vector SVG. For mixed content, the SVG embeds the rendered image and reports `embeddedRaster: true`.
+Call `export_canvas` with `{"docId":"diagram-id","format":"png","imageOnly":true}` for a visible PNG preview and metadata. The page can be closed. Omit `imageOnly` to also receive a base64 file in the requested format (`png` or `svg`). Specify `bounds` in canvas coordinates for a crop, or reduce `scale` for a large drawing. The returned `area` uses canvas coordinates. The PNG preview fits within 1,280 pixels on its longest side. Large PNG files scale down to fit the memory and message limits while keeping the requested area. The response includes the actual dimensions and `previewSize`.
+
+For an editable file, use `{"docId":"diagram-id","format":"svg"}`. Shapes, curves, labels, strokes, frames, note text and charts remain vector objects. The separate MCP preview is a PNG. The SVG contains no embedded image and reports `embeddedRaster: false`. Bitmap originals appear as labelled placeholders with a `BITMAP_PLACEHOLDER` warning. Choose PNG to include supported local bitmap attachments. Up to 12 images of 4 MiB each are read per export. Check `warningCount` and `warnings` for unavailable images, missing endpoints and simplified blocks. Rich notes, tables, floating sheets and handwriting may differ from the editor.
+
+On `CANVAS_TIMEOUT`, check `workspace_status` and retry with `imageOnly: true` or a smaller area. On `REVISION_CONFLICT`, refresh `list_canvas` and retry. A crop sets the visible area. Partially intersecting objects may still contain text outside the viewport.
 
 ## Connect data across pages
 

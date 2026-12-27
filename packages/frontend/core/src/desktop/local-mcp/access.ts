@@ -11,7 +11,6 @@ import type { GuardService } from '@affine/core/modules/permissions';
 import type { TagService } from '@affine/core/modules/tag';
 import type { LocalMcpCall } from '@affine/electron-api';
 import type { Store } from '@blocksuite/affine/store';
-import type { FrameworkProvider } from '@toeverything/infra';
 
 import { revisionOf } from './revision';
 import type { SessionLog } from './session';
@@ -22,7 +21,6 @@ export type Call<K extends LocalMcpCall['name']> = Extract<
 >;
 export type Args<K extends LocalMcpCall['name']> = Call<K>['args'];
 export type Services = {
-  framework?: FrameworkProvider;
   status?: () => Promise<unknown>;
   tags: TagService;
   favorites: FavoriteService;

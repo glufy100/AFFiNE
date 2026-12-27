@@ -335,7 +335,7 @@ const tools = [
   tool(
     'batch_canvas',
     'create',
-    'Preview by default. Create shapes and links together. Use unique local keys, then apply with preview:false and expectedRevision.',
+    'Preview by default. Create shapes and links with unique keys, edit unlocked shapes and connectors or delete them by elementId from list_canvas. Endpoints accept existing shape IDs or new keys. Include all connected links when removing a shape. Apply with preview:false and expectedRevision. Each operation requires its corresponding permission.',
     {
       ...doc,
       preview: z.boolean().optional(),
@@ -359,6 +359,27 @@ const tools = [
               to: id,
               ...connectorStyle,
             }),
+            z.strictObject({
+              kind: z.literal('update_shape'),
+              elementId: id,
+              bounds: box.optional(),
+              shape: z
+                .enum(['rect', 'ellipse', 'diamond', 'triangle'])
+                .optional(),
+              text: text.optional(),
+              fill: hex.optional(),
+              stroke: hex.optional(),
+              rotate: z.number().min(-360).max(360).optional(),
+              ...shapeStyle,
+            }),
+            z.strictObject({
+              kind: z.literal('update_connector'),
+              elementId: id,
+              from: id.optional(),
+              to: id.optional(),
+              ...connectorStyle,
+            }),
+            z.strictObject({ kind: z.literal('delete'), elementId: id }),
           ])
         )
         .min(1)
@@ -393,7 +414,7 @@ const tools = [
   tool(
     'export_canvas',
     'read',
-    'Export a page, even when closed. Returns a visible PNG preview and base64 PNG or SVG. Use imageOnly for just the preview and metadata.',
+    'Export the whole canvas or bounds, even on a closed page. Returns a PNG preview and base64 PNG or editable SVG. imageOnly skips the full file. See warnings for simplified blocks and raster originals.',
     {
       ...doc,
       format: z.enum(['png', 'svg']),
@@ -1123,6 +1144,7 @@ export type LocalMcpRequest = {
   requestId: string;
   call: LocalMcpCall;
   permission: Permission;
+  requiredGrants?: (keyof Grants)[];
 };
 
 const remoteOnly = new Set([
@@ -1136,6 +1158,8 @@ function enabled(tool: Tool, grants: Grants, synced: boolean) {
   if (!synced && remoteOnly.has(tool.name)) return false;
   if (tool.name === 'run_button' || tool.name === 'schedule_button')
     return grants.create && grants.edit;
+  if (tool.name === 'batch_canvas')
+    return grants.create || grants.edit || grants.delete;
   if (tool.name === 'undo_change')
     return grants.create && grants.edit && grants.delete;
   return tool.permission === 'read' || grants[tool.permission];
@@ -1149,7 +1173,10 @@ export function describeTools(grants: Grants, synced = false) {
       inputSchema: z.toJSONSchema(t.input, { target: 'draft-7', io: 'input' }),
       annotations: {
         readOnlyHint: t.permission === 'read',
-        destructiveHint: t.permission === 'delete' || t.permission === 'edit',
+        destructiveHint:
+          t.name === 'batch_canvas' ||
+          t.permission === 'delete' ||
+          t.permission === 'edit',
         openWorldHint: false,
       },
     }));
@@ -1165,10 +1192,24 @@ export function parseCall(
   if (!tool || !enabled(tool, grants, synced)) return;
   const parsed = tool.input.safeParse(args === undefined ? {} : args);
   if (!parsed.success) return;
-  return {
-    permission: tool.permission,
-    call: { name: tool.name, args: parsed.data } as LocalMcpCall,
-  };
+  const call = { name: tool.name, args: parsed.data } as LocalMcpCall;
+  if (call.name === 'batch_canvas') {
+    // The preview has the same access checks as the eventual commit.
+    const requiredGrants = [
+      ...new Set(
+        call.args.operations.map((op): keyof Grants =>
+          op.kind === 'delete'
+            ? 'delete'
+            : 'elementId' in op
+              ? 'edit'
+              : 'create'
+        )
+      ),
+    ];
+    if (requiredGrants.some(key => !grants[key])) return;
+    return { permission: requiredGrants[0], requiredGrants, call };
+  }
+  return { permission: tool.permission, call };
 }
 
 type Domain = (typeof domains)[number];
@@ -1251,6 +1292,13 @@ const examples: Record<string, object> = {
   list_attachments: { docId: 'D' },
   list_comments: { docId: 'D' },
 };
+function exampleFor(name: string, grants: Grants) {
+  if (name !== 'batch_canvas' || grants.create) return examples[name];
+  const operation = grants.edit
+    ? { kind: 'update_shape', elementId: 'S', text: 'Updated' }
+    : { kind: 'delete', elementId: 'S' };
+  return { docId: 'D', preview: true, operations: [operation] };
+}
 export function discover(grants: Grants, synced: boolean, domain?: Domain) {
   const permitted = describeTools(grants, synced);
   return {
@@ -1260,7 +1308,9 @@ export function discover(grants: Grants, synced: boolean, domain?: Domain) {
         domain: d,
         tools: permitted
           .filter(t => domainFor(t.name) === d)
-          .map(t => (domain ? { ...t, example: examples[t.name] } : t.name)),
+          .map(t =>
+            domain ? { ...t, example: exampleFor(t.name, grants) } : t.name
+          ),
       }))
       .filter(d => d.tools.length),
     nextOffset: null,
@@ -1280,6 +1330,12 @@ export function invalidCall(
       message: 'Unknown tool or permission disabled.',
     };
   const parsed = tool.input.safeParse(args ?? {});
+  if (parsed.success && tool.name === 'batch_canvas')
+    return {
+      code: 'FORBIDDEN',
+      message:
+        'Each canvas operation needs its own creation, editing or removal permission.',
+    };
   const field = parsed.error?.issues[0]?.path.join('.');
   return {
     code: field?.endsWith('.cell') ? 'CELL_INVALID' : 'INVALID_ARGUMENT',

@@ -251,3 +251,37 @@ it('lists each allowed tool once and gives executable examples by domain', () =>
     }
   }
 });
+
+it('requires every grant used by a batch and advertises a permitted example', () => {
+  const shape = {
+    kind: 'shape',
+    shape: 'rect',
+    key: 'A',
+    bounds: { x: 0, y: 0, width: 150, height: 50 },
+  };
+  const edit = { kind: 'update_shape', elementId: 'B', text: 'Changed' };
+  const link = { kind: 'update_connector', elementId: 'L', to: 'A' };
+  const remove = { kind: 'delete', elementId: 'C' };
+  const batch = (...operations: object[]) => ({ docId: 'D', operations });
+  for (const create of [false, true])
+    for (const editEnabled of [false, true])
+      for (const removeEnabled of [false, true]) {
+        const grants = { create, edit: editEnabled, delete: removeEnabled };
+        for (const [op, allowed] of [
+          [shape, create],
+          [edit, editEnabled],
+          [link, editEnabled],
+          [remove, removeEnabled],
+        ] as const)
+          expect(!!parseCall('batch_canvas', batch(op), grants)).toBe(allowed);
+        expect(
+          !!parseCall('batch_canvas', batch(shape, edit, link, remove), grants)
+        ).toBe(create && editEnabled && removeEnabled);
+        const item = discover(grants, false, 'canvas').results[0].tools.find(
+          t => typeof t !== 'string' && t.name === 'batch_canvas'
+        );
+        expect(!!item).toBe(create || editEnabled || removeEnabled);
+        if (item && typeof item !== 'string')
+          expect(parseCall(item.name, item.example, grants)).toBeDefined();
+      }
+});

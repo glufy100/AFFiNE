@@ -175,6 +175,22 @@ export class LocalMcpServer {
           );
           return;
         }
+        if (call.call.name === 'export_canvas') {
+          // A slow sync or unresponsive renderer is not a disabled workspace.
+          // Return a tool error before the generic socket timeout.
+          const deadline = setTimeout(() => {
+            if (this.pending.delete(requestId))
+              socket.end(
+                JSON.stringify(
+                  failure(
+                    'The canvas was not ready in time. Retry or select a smaller area.',
+                    'CANVAS_TIMEOUT'
+                  )
+                )
+              );
+          }, 15000);
+          socket.once('close', () => clearTimeout(deadline));
+        }
         this.dispatch({ session: this.session, requestId, ...call });
       } catch {
         socket.destroy();
