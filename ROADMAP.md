@@ -39,7 +39,7 @@ Repère initial : les tests Dot du 27 décembre à 11 h 27 ont observé 101 outi
 | 01 | Audit et fondations | Aucune | Validée avec les limites documentées |
 | 02 | Recherche globale et audit MCP | 01 | Validée avec les limites documentées |
 | 03 | Transactions multi-documents et fiabilité MCP | 01–02 | Prête pour validation avec limites |
-| 04 | Grille et placement | 01–03 | À faire |
+| 04 | Grille et placement | 01–03 | Prête pour validation avec limites |
 | 05 | Connecteurs avancés | 04 | À faire |
 | 06 | Groupes, conteneurs et calques | 04–05 | À faire |
 | 07 | Formes et composants réutilisables | 05–06 | À faire |
@@ -456,6 +456,18 @@ Cinq autres scénarios existants distincts ont réussi sur les compilations inte
 | Persistance et isolation | Trois processus Node distincts ont utilisé les fonctions de `preferences.ts` sur un profil temporaire. A avec édition seule et B en lecture seule, relecture A → B → A, désactivation immédiate de B, puis seul A au redémarrage suivant avec ses droits initiaux. Le test des gestionnaires refuse le contrôle d’un autre onglet. |
 | Vérifications statiques | Oxfmt et Oxlint sur les 14 fichiers TypeScript concernés. `tsc -b` ciblé sur Core et Electron dans la copie isolée. Aucun diagnostic final. |
 
-**Limites et suite.** Les tests de redémarrage couvrent les préférences dans des processus séparés. Le redémarrage de l’application macOS, les gestes réels, Dot, le rendu et la synchronisation distante restent à vérifier. À la demande de Louis, les builds macOS complets et la régression générale sont reportés à la fin de 09. Aucun document personnel, compte, serveur ou binaire installé modifié. Pour revenir au code précédent, utiliser une copie de `c203967`. Le retour de version ne défait pas les écritures de contenu. **Arrêt avant 04 jusqu’à validation explicite de Louis.**
+**Limites et suite.** Les tests de redémarrage couvrent les préférences dans des processus séparés. Le redémarrage de l’application macOS, les gestes réels, Dot, le rendu et la synchronisation distante restent à vérifier. À la demande de Louis, les builds macOS complets et la régression générale sont reportés à la fin de 09. Aucun document personnel, compte, serveur ou binaire installé modifié. Pour revenir au code précédent, utiliser une copie de `c203967`. Le retour de version ne défait pas les écritures de contenu. **Étape 03 validée par Louis avant le début de 04.**
+
+### Bilan étape 04 — Grille et placement précis
+
+**Prête pour validation avec limites · 27 décembre 2026 · `affine-community`.** Départ `c6db8a4`. Louis a demandé l'installation de la version de travail sur son Mac pour essayer les nouveautés.
+
+- Grille adaptative, points/lignes/masquée, pas de 4 à 256 unités, accrochages indépendants à grille/objets/guides, guides X/Y, placement précis et verrouillage des proportions pour formes compatibles, déplacement clavier. Réutilisation des mécanismes Edgeless ; réglages locaux par page et espace.
+- MCP : `layout_canvas` prend en charge les modes inspect, arrange, align, distribute, resolve et grid. Aperçu par défaut, révision requise à l'application, formes verrouillées et groupées respectées. `batch_canvas` accepte la rotation numérique. Guide complété dans [docs/local-mcp.md](docs/local-mcp.md).
+- Tests de Codex : 11 tests ciblés réussis (4 fichiers ; 10 tests hors sélection), lint/format ciblés et TypeScript ciblé sans diagnostic dans les journaux stage04. Couches Electron et renderer macOS compilés dans la copie isolée.
+- Installation terminée par Dot : vérification de la signature ad hoc du paquet, ouverture effective de l'éditeur avec un profil fictif distinct, sauvegarde zip précédente vérifiée et ancienne app complète conservée. Le paquet installé dans `/Applications/AFFiNE.app` correspond au paquet préparé ; Main s'est rouvert et le catalogue MCP annonce 102 outils, dont `batch_documents` et les nouveaux modes de placement. Aucune écriture dans les notes réelles.
+- Vérification MCP sur la page fictive TEST MCP · Vues (26/12) : aperçu grid sur trois formes, positions calculées, révision inchangée. Aucun test d'application ou d'annulation sur les documents personnels.
+
+**Limites :** la régression générale, les cas visuels détaillés (zoom, déplacement, raccourcis), les mesures de gros canvas, les autres plateformes et la synchronisation distante restent à vérifier à l'étape 09 ou par Louis lors de son essai. La sauvegarde antérieure au remplacement est dans `~/Desktop/notes/Sauvegardes AFFiNE`. Aucun retour arrière du profil ni migration de données effectués. Ne commencer l'étape 05 qu'après validation de Louis.
 
 **Démarrage : exécuter uniquement l'étape 01.**

@@ -9,6 +9,7 @@ import {
   StrokeStyle,
 } from '@blocksuite/affine/model';
 import { type Store, Text } from '@blocksuite/affine/store';
+import { getBoundWithRotation } from '@blocksuite/global/gfx';
 import { Text as YText } from 'yjs';
 
 import {
@@ -20,10 +21,14 @@ import {
   requireBlock,
 } from './access';
 import {
+  alignBoxes,
   arrange,
+  type Box,
+  distributeBoxes,
   inspectLayout,
   type Link,
   requireBox,
+  resolveOverlaps,
   routeLinks,
 } from './layout';
 import { revisionOf } from './revision';
@@ -217,6 +222,14 @@ export function canvasTool(
       revision: revisionOf(store.spaceDoc),
     };
   }
+  // A preview must not split an in-progress editor undo group.
+  if (
+    call.name === 'layout_canvas' &&
+    (call.args.preview !== false || call.args.mode === 'inspect')
+  )
+    return layout(store, call.args);
+  if (call.name === 'batch_canvas' && call.args.preview !== false)
+    return batchCanvas(store, call.args);
   store.captureSync();
   try {
     if (call.name === 'batch_canvas') return batchCanvas(store, call.args);
@@ -316,39 +329,35 @@ export function canvasTool(
             children: Object.fromEntries(ids.map(id => [id, true])),
           }),
         };
-      const { edge } = call.args;
-      const left = Math.min(...shapes.map(e => e.x)),
-        right = Math.max(...shapes.map(e => e.x + e.w));
-      const top = Math.min(...shapes.map(e => e.y)),
-        bottom = Math.max(...shapes.map(e => e.y + e.h));
+      const boxes = new Map(shapes.map(e => [e.id, visibleBox(e)]));
+      const next = alignBoxes(boxes, ids, call.args.edge);
       store.transact(() => {
         for (const e of shapes) {
-          const x =
-            edge === 'left'
-              ? left
-              : edge === 'right'
-                ? right - e.w
-                : edge === 'centerX'
-                  ? (left + right - e.w) / 2
-                  : e.x;
-          const y =
-            edge === 'top'
-              ? top
-              : edge === 'bottom'
-                ? bottom - e.h
-                : edge === 'centerY'
-                  ? (top + bottom - e.h) / 2
-                  : e.y;
-          surface.updateElement(e.id, {
-            xywh: xywh({ x, y, width: e.w, height: e.h }),
-          });
+          const bounds = translatedBox(
+            e,
+            requireBox(boxes, e.id),
+            requireBox(next, e.id)
+          );
+          if (e.x !== bounds.x || e.y !== bounds.y)
+            surface.updateElement(e.id, { xywh: xywh(bounds) });
         }
       });
       return { aligned: ids };
     }
     const { elementId } = call.args;
     const element = surface.getElementById(elementId);
-    if (element?.isLocked()) throw new McpError('Locked element.');
+    if (element?.isLocked())
+      throw new McpError('Locked element.', 'ELEMENT_LOCKED');
+    if (
+      element?.group &&
+      (call.name === 'move_canvas_element' ||
+        (call.name === 'style_canvas_element' &&
+          call.args.rotate !== undefined))
+    )
+      throw new McpError(
+        'Move the group as a whole or ungroup it first.',
+        'ELEMENT_LOCKED'
+      );
     if (call.name === 'ungroup_canvas') {
       if (!(element instanceof GroupElementModel) || element.group)
         throw new McpError('Choose a top-level group.');
@@ -440,21 +449,93 @@ function diagramLink(
     };
   return;
 }
+type LayoutShape = {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  elementBound: { x: number; y: number; w: number; h: number };
+};
+
+function visibleBox(shape: LayoutShape): Box {
+  const { x, y, w, h } = shape.elementBound;
+  return { x, y, width: w, height: h };
+}
+
+function translatedBox(shape: LayoutShape, before: Box, after: Box): Box {
+  return {
+    x: shape.x + (after.x - before.x),
+    y: shape.y + (after.y - before.y),
+    width: shape.w,
+    height: shape.h,
+  };
+}
+
+function place(
+  boxes: Map<string, Box>,
+  links: Link[],
+  ids: string[],
+  args: Args<'layout_canvas'>
+) {
+  const right = args.direction !== 'down';
+  switch (args.mode) {
+    case 'inspect':
+      return boxes;
+    case 'align':
+      if (!args.edge || ids.length < 2)
+        throw new McpError('Choose an edge and at least two shapes.');
+      return alignBoxes(boxes, ids, args.edge);
+    case 'distribute':
+      if (ids.length < 2 || (ids.length === 2 && args.gap === undefined))
+        throw new McpError(
+          'Choose three shapes or provide a gap for two shapes.'
+        );
+      return distributeBoxes(boxes, ids, right, args.gap);
+    case 'resolve':
+      return resolveOverlaps(boxes, ids, right, args.gap ?? 16);
+    case 'grid': {
+      const step = args.gridStep;
+      if (!step) throw new McpError('Provide gridStep in model units.');
+      const next = new Map(boxes);
+      for (const id of ids) {
+        const box = requireBox(boxes, id);
+        next.set(id, {
+          ...box,
+          x: Math.round(box.x / step) * step,
+          y: Math.round(box.y / step) * step,
+        });
+      }
+      return next;
+    }
+    default:
+      return arrange(boxes, links, ids, right, args.gap ?? 70);
+  }
+}
+
 function layout(store: Store, args: Args<'layout_canvas'>) {
-  const preview = previewOnly(store, args);
+  const preview = args.mode === 'inspect' || previewOnly(store, args);
   const surface = surfaceOf(store);
   const shapes = surface.elementModels.filter(el => el.type === 'shape');
   if (shapes.length > 500)
     throw new McpError('Layout supports up to 500 shapes.');
-  const boxes = new Map(
-    shapes.map(e => [e.id, { x: e.x, y: e.y, width: e.w, height: e.h }])
+  const boxes = new Map(shapes.map(e => [e.id, visibleBox(e)]));
+  const available = new Map(
+    shapes.filter(e => !e.isLocked() && !e.group).map(e => [e.id, e])
   );
-  const available = shapes
-    .filter(e => !e.isLocked() && !e.group)
-    .map(e => e.id);
-  const ids = [...new Set(args.elementIds ?? available)];
-  if (!ids.length || ids.some(id => !available.includes(id)))
+  if (args.mode && args.mode !== 'inspect' && !args.elementIds)
+    throw new McpError(
+      'Choose elementIds for this selection.',
+      'SELECTION_REQUIRED'
+    );
+  const ids =
+    args.mode === 'inspect'
+      ? []
+      : [...new Set(args.elementIds ?? available.keys())];
+  if (!ids.length && args.mode !== 'inspect')
     throw new McpError('Select unlocked, ungrouped shapes.');
+  for (const id of ids)
+    if (!available.has(id)) batchTarget(surface, id, 'shape');
   const links: Link[] = [];
   for (const e of surface.elementModels) {
     if (!(e instanceof ConnectorElementModel)) continue;
@@ -463,16 +544,20 @@ function layout(store: Store, args: Args<'layout_canvas'>) {
   }
   if (links.reduce((n, l) => n + l.via.length + 1, 0) > 1500)
     throw new McpError('Too many segments to check safely.');
-  const next = arrange(
-    boxes,
-    links,
-    ids,
-    args.direction !== 'down',
-    args.gap ?? 70
-  );
-  const positions = ids.map(id => ({ id, bounds: requireBox(next, id) }));
+  const next = place(boxes, links, ids, args);
+  const moving = new Set<string>();
+  const positions = ids.map(id => {
+    const model = available.get(id);
+    if (!model) throw new McpError('Shape unavailable.', 'INVALID_TARGET');
+    const before = requireBox(boxes, id),
+      after = requireBox(next, id);
+    if (before.x !== after.x || before.y !== after.y) moving.add(id);
+    return { id, bounds: translatedBox(model, before, after) };
+  });
   const routed =
-    args.reroute === false ? links : routeLinks(next, links, new Set(ids));
+    args.reroute === false || !moving.size
+      ? links
+      : routeLinks(next, links, moving);
   const routes = routed.flatMap((link, index) =>
     link === links[index] || !link.id
       ? []
@@ -487,16 +572,17 @@ function layout(store: Store, args: Args<'layout_canvas'>) {
   );
   const before = inspectLayout(boxes, links),
     after = inspectLayout(next, routed);
-  if (!preview)
+  if (!preview && moving.size)
     store.transact(() => {
       for (const { id, bounds } of positions)
-        surface.updateElement(id, { xywh: xywh(bounds) });
+        if (moving.has(id)) surface.updateElement(id, { xywh: xywh(bounds) });
       for (const { elementId, ...props } of routes)
         surface.updateElement(elementId, props);
       for (const { elementId } of routes) settleLabel(surface, elementId);
     });
   return {
     positions,
+    movedIds: [...moving],
     routes,
     before,
     after,
@@ -566,7 +652,7 @@ export function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
   const boxes = new Map(
     surface.elementModels
       .filter(e => e.type === 'shape')
-      .map(e => [e.id, { x: e.x, y: e.y, width: e.w, height: e.h }])
+      .map(e => [e.id, visibleBox(e)])
   );
   const keys = new Set<string>();
   const touched = new Set<string>();
@@ -616,9 +702,31 @@ export function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
     }
     if (op.kind === 'shape' || op.kind === 'update_shape') {
       const id = op.kind === 'shape' ? op.key : op.elementId;
-      if (op.bounds) boxes.set(id, op.bounds);
-      if (op.bounds || op.shape || ('rotate' in op && op.rotate !== undefined))
-        moved.add(id);
+      if (op.bounds || op.rotate !== undefined) {
+        const previous =
+          op.kind === 'update_shape' ? surface.getElementById(id) : undefined;
+        const bounds =
+          op.bounds ??
+          (previous && {
+            x: previous.x,
+            y: previous.y,
+            width: previous.w,
+            height: previous.h,
+          });
+        if (!bounds) throw new McpError('Shape unavailable.', 'INVALID_TARGET');
+        const rotate = op.rotate ?? previous?.rotate ?? 0;
+        if (rotate) {
+          const { x, y, w, h } = getBoundWithRotation({
+            x: bounds.x,
+            y: bounds.y,
+            w: bounds.width,
+            h: bounds.height,
+            rotate,
+          });
+          boxes.set(id, { x, y, width: w, height: h });
+        } else boxes.set(id, bounds);
+      }
+      if (op.bounds || op.shape || op.rotate !== undefined) moved.add(id);
       nodes.push(op);
     } else {
       if (op.kind === 'update_connector') modifiedLinks.add(op.elementId);

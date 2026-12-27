@@ -295,3 +295,88 @@ export function arrange(
   }
   return result;
 }
+
+type Edge = 'left' | 'right' | 'centerX' | 'top' | 'bottom' | 'centerY';
+
+// These are visible bounds (including rotation). Only the resulting translation
+// is applied to the model, so a rotated shape never acquires the size of its AABB.
+export function alignBoxes(boxes: Map<string, Box>, ids: string[], edge: Edge) {
+  const horizontal = edge === 'left' || edge === 'right' || edge === 'centerX';
+  const axis = horizontal ? 'x' : 'y',
+    size = horizontal ? 'width' : 'height';
+  const selected = ids.map(id => requireBox(boxes, id));
+  const start = Math.min(...selected.map(b => b[axis]));
+  const end = Math.max(...selected.map(b => b[axis] + b[size]));
+  const result = new Map(boxes);
+  for (const id of ids) {
+    const b = requireBox(boxes, id);
+    const value =
+      edge === 'left' || edge === 'top'
+        ? start
+        : edge === 'right' || edge === 'bottom'
+          ? end - b[size]
+          : (start + end - b[size]) / 2;
+    result.set(id, { ...b, [axis]: value });
+  }
+  return result;
+}
+
+export function distributeBoxes(
+  boxes: Map<string, Box>,
+  ids: string[],
+  right: boolean,
+  gap?: number
+) {
+  const axis = right ? 'x' : 'y',
+    size = right ? 'width' : 'height';
+  const order = [...ids].sort(
+    (a, b) =>
+      requireBox(boxes, a)[axis] - requireBox(boxes, b)[axis] ||
+      a.localeCompare(b)
+  );
+  const first = requireBox(boxes, order[0]),
+    last = requireBox(boxes, order[order.length - 1]);
+  const span = last[axis] + last[size] - first[axis];
+  const occupied = order.reduce(
+    (sum, id) => sum + requireBox(boxes, id)[size],
+    0
+  );
+  const spacing = gap ?? Math.max(0, (span - occupied) / (ids.length - 1));
+  const result = new Map(boxes);
+  let cursor = first[axis];
+  for (const id of order) {
+    const box = requireBox(boxes, id);
+    result.set(id, { ...box, [axis]: cursor });
+    cursor += box[size] + spacing;
+  }
+  return result;
+}
+
+// Sweep in one direction. An obstacle already passed cannot be encountered
+// again, and unselected objects (including groups and locks) never move.
+export function resolveOverlaps(
+  boxes: Map<string, Box>,
+  ids: string[],
+  right: boolean,
+  gap: number
+) {
+  const axis = right ? 'x' : 'y',
+    size = right ? 'width' : 'height';
+  const moving = new Set(ids);
+  const fixed = [...boxes]
+    .filter(([id]) => !moving.has(id))
+    .map(([, box]) => box);
+  const result = new Map(boxes);
+  for (const id of ids) {
+    const box = { ...requireBox(boxes, id) };
+    fixed.sort((a, b) => a[axis] - b[axis]);
+    for (const obstacle of fixed) {
+      if (obstacle[axis] >= box[axis] + box[size]) break;
+      if (intersects(box, obstacle))
+        box[axis] = obstacle[axis] + obstacle[size] + gap;
+    }
+    fixed.push(box);
+    result.set(id, box);
+  }
+  return result;
+}

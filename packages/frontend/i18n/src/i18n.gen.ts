@@ -1236,6 +1236,74 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.appearanceSettings.menubar.windowBehavior.startMinimized.description"](): string;
     /**
+      * `Adaptive dots`
+      */
+    ["com.affine.canvas-placement.auto"](): string;
+    /**
+      * `Dots`
+      */
+    ["com.affine.canvas-placement.dots"](): string;
+    /**
+      * `Grid and snapping`
+      */
+    ["com.affine.canvas-placement.grid"](): string;
+    /**
+      * `Vertical guide (X)`
+      */
+    ["com.affine.canvas-placement.guideX"](): string;
+    /**
+      * `Horizontal guide (Y)`
+      */
+    ["com.affine.canvas-placement.guideY"](): string;
+    /**
+      * `Guides and equal spacing`
+      */
+    ["com.affine.canvas-placement.guides"](): string;
+    /**
+      * `Height`
+      */
+    ["com.affine.canvas-placement.h"](): string;
+    /**
+      * `Lines`
+      */
+    ["com.affine.canvas-placement.lines"](): string;
+    /**
+      * `Lock proportions`
+      */
+    ["com.affine.canvas-placement.lock"](): string;
+    /**
+      * `None`
+      */
+    ["com.affine.canvas-placement.none"](): string;
+    /**
+      * `Object edges and centers`
+      */
+    ["com.affine.canvas-placement.objects"](): string;
+    /**
+      * `Position and size`
+      */
+    ["com.affine.canvas-placement.position"](): string;
+    /**
+      * `Rotation (°)`
+      */
+    ["com.affine.canvas-placement.rotation"](): string;
+    /**
+      * `Snap to grid`
+      */
+    ["com.affine.canvas-placement.snapGrid"](): string;
+    /**
+      * `Spacing (px)`
+      */
+    ["com.affine.canvas-placement.step"](): string;
+    /**
+      * `Background`
+      */
+    ["com.affine.canvas-placement.style"](): string;
+    /**
+      * `Width`
+      */
+    ["com.affine.canvas-placement.w"](): string;
+    /**
       * `Action`
       */
     ["com.affine.linked-data.action"](): string;

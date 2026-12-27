@@ -3,6 +3,7 @@ import {
   ConnectorElementModel,
   MindmapElementModel,
 } from '@blocksuite/affine-model';
+import { EditPropsStore, snapAxis } from '@blocksuite/affine-shared/services';
 import { almostEqual, Bound, type IVec, Point } from '@blocksuite/global/gfx';
 import type { GfxModel } from '@blocksuite/std/gfx';
 
@@ -615,9 +616,10 @@ export class SnapOverlay extends Overlay {
       vertical: [],
     };
     this._distributedAlignLines = [];
-    this._updateAlignCandidates(searchBound);
+    const settings = this.gfx.std.get(EditPropsStore).canvasGrid;
+    if (settings.objects) this._updateAlignCandidates(searchBound);
 
-    for (const other of this._referenceBounds.all) {
+    for (const other of settings.objects ? this._referenceBounds.all : []) {
       const closestDistances = this._calculateClosestDistances(
         alignBound,
         other
@@ -642,6 +644,16 @@ export class SnapOverlay extends Overlay {
       }
     }
 
+    if (
+      direction.includes('horizontal') &&
+      !this._intraGraphicAlignLines.horizontal.length
+    )
+      rst.dx = snapAxis(position[0], 0, settings.guideX, settings, threshold);
+    if (
+      direction.includes('vertical') &&
+      !this._intraGraphicAlignLines.vertical.length
+    )
+      rst.dy = snapAxis(position[1], 0, settings.guideY, settings, threshold);
     this._intraGraphicAlignLines.horizontal =
       this._intraGraphicAlignLines.horizontal.slice(0, 1);
     this._intraGraphicAlignLines.vertical =
@@ -662,9 +674,10 @@ export class SnapOverlay extends Overlay {
       vertical: [],
     };
     this._distributedAlignLines = [];
-    this._updateAlignCandidates(bound);
+    const settings = this.gfx.std.get(EditPropsStore).canvasGrid;
+    if (settings.objects || settings.guides) this._updateAlignCandidates(bound);
 
-    for (const other of this._referenceBounds.all) {
+    for (const other of settings.objects ? this._referenceBounds.all : []) {
       const closestDistances = this._calculateClosestDistances(bound, other);
 
       if (
@@ -684,26 +697,35 @@ export class SnapOverlay extends Overlay {
       }
     }
 
+    // An exact object match has zero delta but still wins over spacing and grid.
+    let matchedX = !!this._intraGraphicAlignLines.horizontal.length;
+    let matchedY = !!this._intraGraphicAlignLines.vertical.length;
     const shouldTryDistribute =
+      settings.guides &&
       this._referenceBounds.all.length <= DISTRIBUTE_ALIGN_MAX_CANDIDATES &&
       this._distributeCooldown.shouldRun();
 
     if (shouldTryDistribute) {
       const distributeStart = performance.now();
 
-      // point align priority is higher than distribute align
-      if (rst.dx === 0) {
+      if (!matchedX) {
         this._alignDistributeHorizontally(rst, bound, threshold, viewport);
+        matchedX = this._distributedAlignLines.length > 0;
       }
-
-      if (rst.dy === 0) {
+      if (!matchedY) {
+        const previous = this._distributedAlignLines.length;
         this._alignDistributeVertically(rst, bound, threshold, viewport);
+        matchedY = this._distributedAlignLines.length > previous;
       }
 
       const distributeCost = performance.now() - distributeStart;
       this._distributeCooldown.reportCost(distributeCost);
     }
 
+    if (!matchedX)
+      rst.dx = snapAxis(bound.x, bound.w, settings.guideX, settings, threshold);
+    if (!matchedY)
+      rst.dy = snapAxis(bound.y, bound.h, settings.guideY, settings, threshold);
     this._renderer?.refresh();
 
     return rst;
@@ -773,7 +795,7 @@ export class SnapOverlay extends Overlay {
   }
 
   private _updateAlignCandidates(movingBound: Bound) {
-    movingBound = movingBound.expand(ALIGN_THRESHOLD * this.gfx.viewport.zoom);
+    movingBound = movingBound.expand(ALIGN_THRESHOLD / this.gfx.viewport.zoom);
 
     const viewportBound = this.gfx.viewport.viewportBounds;
     const horizAreaBound = new Bound(

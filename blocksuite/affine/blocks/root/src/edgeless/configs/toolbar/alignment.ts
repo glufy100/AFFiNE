@@ -24,7 +24,7 @@ import {
   DistributeVerticalIcon,
   ResizeTidyUpIcon,
 } from '@blocksuite/icons/lit';
-import type { GfxModel } from '@blocksuite/std/gfx';
+import { type GfxModel, isGfxGroupCompatibleModel } from '@blocksuite/std/gfx';
 import { html } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 
@@ -264,7 +264,26 @@ export function renderAlignmentMenu(
   ctx: ToolbarContext,
   models: GfxModel[],
   { label, tooltip, icon }: Pick<Menu<Alignment>, 'label' | 'tooltip' | 'icon'>,
-  onPick = (type: Alignment) => alignment[type](ctx, models)
+  onPick = (type: Alignment) => {
+    // Recheck at activation: a collaborator can lock a child with the menu open.
+    if (
+      ctx.store.readonly ||
+      models.some(
+        m =>
+          m.isLocked() ||
+          (isGfxGroupCompatibleModel(m) &&
+            m.descendantElements.some(child => child.isLocked()))
+      )
+    )
+      return;
+    if (type === Alignment.AutoArrange || type === Alignment.AutoResize) {
+      alignment[type](ctx);
+      return;
+    }
+    ctx.store.captureSync();
+    ctx.store.transact(() => alignment[type](ctx, [...models]));
+    ctx.store.captureSync();
+  }
 ) {
   return html`
     <editor-menu-button

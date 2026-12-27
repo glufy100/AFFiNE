@@ -42,6 +42,7 @@ import { html } from 'lit';
 
 import { renderAlignmentMenu } from './alignment';
 import { moreActions } from './more';
+import { editableShape, renderPositionMenu } from './position';
 
 export const builtinMiscToolbarConfig = {
   actions: [
@@ -149,6 +150,12 @@ export const builtinMiscToolbarConfig = {
         // TODO(@fundon): should be a command
         ctx.command.exec(createGroupFromSelectedCommand);
       },
+    },
+    {
+      placement: ActionPlacement.Start,
+      id: 'd.precise-placement',
+      when: ctx => !!editableShape(ctx),
+      content: renderPositionMenu,
     },
     {
       placement: ActionPlacement.Start,

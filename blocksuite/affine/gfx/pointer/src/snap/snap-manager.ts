@@ -1,5 +1,8 @@
 import { OverlayIdentifier } from '@blocksuite/affine-block-surface';
-import { MindmapElementModel } from '@blocksuite/affine-model';
+import {
+  ConnectorElementModel,
+  MindmapElementModel,
+} from '@blocksuite/affine-model';
 import { type Bound } from '@blocksuite/global/gfx';
 import {
   type DragExtensionInitializeContext,
@@ -31,10 +34,15 @@ export class SnapExtension extends InteractivityExtension {
       (initContext: DragExtensionInitializeContext) => {
         const snapOverlay = this.snapOverlay;
 
-        if (!snapOverlay) {
+        // Endpoint drags are owned by ConnectorSnap, including fixed anchors.
+        if (
+          !snapOverlay ||
+          initContext.elements.every(el => el instanceof ConnectorElementModel)
+        ) {
           return {};
         }
 
+        const keyboard = this.gfx.keyboard;
         let alignBound: Bound | null = null;
         const alignStride = new AdaptiveStrideController({
           heavyCostMs: SnapExtension.ALIGN_HEAVY_COST_MS,
@@ -76,8 +84,9 @@ export class SnapExtension extends InteractivityExtension {
             const alignCost = performance.now() - alignStart;
             alignStride.reportCost(alignCost);
 
-            context.dx = alignRst.dx + context.dx;
-            context.dy = alignRst.dy + context.dy;
+            const constrained = keyboard.shiftKey$.peek();
+            if (!constrained || context.dx !== 0) context.dx += alignRst.dx;
+            if (!constrained || context.dy !== 0) context.dy += alignRst.dy;
           },
           clear() {
             alignBound = null;
@@ -101,7 +110,6 @@ export class SnapExtension extends InteractivityExtension {
         },
         onResizeMove(context) {
           const {
-            handle,
             originalBound,
             scaleX,
             scaleY,
@@ -111,29 +119,14 @@ export class SnapExtension extends InteractivityExtension {
           } = context;
           const rotate = elements.length > 1 ? 0 : elements[0].rotate;
           const alignDirection: ('vertical' | 'horizontal')[] = [];
-          let switchDirection = false;
-          let nx = handleSign.x;
-          let ny = handleSign.y;
-
-          if (handle.length > 6) {
+          const angle = (rotate * Math.PI) / 180;
+          const cos = Math.cos(angle),
+            sin = Math.sin(angle);
+          if (handleSign.x && handleSign.y) {
             alignDirection.push('vertical', 'horizontal');
           } else if (rotate % 90 === 0) {
-            nx =
-              handleSign.x * Math.cos((rotate / 180) * Math.PI) -
-              handleSign.y * Math.sin((rotate / 180) * Math.PI);
-            ny =
-              handleSign.x * Math.sin((rotate / 180) * Math.PI) +
-              handleSign.y * Math.cos((rotate / 180) * Math.PI);
-
-            if (Math.abs(nx) > Math.abs(ny)) {
-              alignDirection.push('horizontal');
-            } else {
-              alignDirection.push('vertical');
-            }
-
-            if (rotate % 180 !== 0) {
-              switchDirection = true;
-            }
+            const x = handleSign.x * cos - handleSign.y * sin;
+            alignDirection.push(Math.abs(x) > 0.5 ? 'horizontal' : 'vertical');
           }
 
           if (alignDirection.length > 0) {
@@ -142,9 +135,11 @@ export class SnapExtension extends InteractivityExtension {
               alignDirection
             );
 
-            const dx = switchDirection ? ny * rst.dy : nx * rst.dx;
-            const dy = switchDirection ? nx * rst.dx : ny * rst.dy;
-
+            // The overlay reports world coordinates. Resize scales are local
+            // to the rotated element, with the opposite handle held fixed.
+            const dx = handleSign.x * (cos * rst.dx + sin * rst.dy);
+            const dy = handleSign.y * (-sin * rst.dx + cos * rst.dy);
+            if (!originalBound.w || !originalBound.h) return;
             context.suggest({
               scaleX: scaleX + dx / originalBound.w,
               scaleY: scaleY + dy / originalBound.h,

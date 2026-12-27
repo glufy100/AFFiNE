@@ -11,6 +11,11 @@ import * as Y from 'yjs';
 import { z } from 'zod';
 
 import { makeDeepOptional, NodePropsSchema } from '../utils/index.js';
+import {
+  type CanvasGrid,
+  CanvasGridSchema,
+  defaultCanvasGrid,
+} from './canvas-grid';
 import { EditorSettingProvider } from './editor-setting-service.js';
 
 const LastPropsSchema = NodePropsSchema;
@@ -25,6 +30,7 @@ const SessionPropsSchema = z.object({
 });
 
 const LocalPropsSchema = z.object({
+  canvasGrid: CanvasGridSchema,
   viewport: z.union([
     z.object({
       centerX: z.number(),
@@ -112,6 +118,25 @@ export class EditPropsStore extends LifeCycleWatcher {
     });
   }
 
+  private _grid?: CanvasGrid;
+
+  // Pointer events must not parse local storage on every frame.
+  get canvasGrid() {
+    return (this._grid ??= this.getStorage('canvasGrid') ?? defaultCanvasGrid);
+  }
+
+  updateCanvasGrid(patch: Partial<CanvasGrid>) {
+    const next = CanvasGridSchema.safeParse({ ...this.canvasGrid, ...patch });
+    if (!next.success) return;
+    this._grid = next.data;
+    try {
+      this.setStorage('canvasGrid', next.data);
+    } catch {
+      // Storage can be disabled. Keep the current view usable in memory.
+      this.slots.storageUpdated.next({ key: 'canvasGrid', value: next.data });
+    }
+  }
+
   private _getStorage<T extends StoragePropsKey>(key: T) {
     return isSessionProp(key) ? sessionStorage : localStorage;
   }
@@ -119,6 +144,11 @@ export class EditPropsStore extends LifeCycleWatcher {
   private _getStorageKey<T extends StoragePropsKey>(key: T) {
     const id = this.std.store.id;
     switch (key) {
+      case 'canvasGrid':
+        return (
+          'blocksuite:canvas-grid:' +
+          JSON.stringify([this.std.store.workspace.id, id])
+        );
       case 'viewport':
         return 'blocksuite:' + id + ':edgelessViewport';
       case 'presentBlackBackground':

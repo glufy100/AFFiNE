@@ -7,6 +7,7 @@ import {
   CANVAS_EXPORT_IGNORE_TAGS,
   DEFAULT_IMAGE_PROXY_ENDPOINT,
 } from '@blocksuite/affine-shared/consts';
+import { EditPropsStore } from '@blocksuite/affine-shared/services';
 import type { Viewport } from '@blocksuite/affine-shared/types';
 import {
   isInsidePageEditor,
@@ -33,7 +34,7 @@ import type { ExtensionType, Store } from '@blocksuite/store';
 
 import { CanvasRenderer } from '../../renderer/canvas-renderer.js';
 import type { SurfaceBlockComponent } from '../../surface-block.js';
-import { getBgGridGap } from '../../utils/get-bg-grip-gap.js';
+import { gridStyle } from '../../utils/get-bg-grip-gap.js';
 import { FileExporter } from './file-exporter.js';
 
 // oxlint-disable-next-line typescript/consistent-type-imports
@@ -251,17 +252,27 @@ export class ExportManager {
 
   private _drawEdgelessBackground(
     ctx: CanvasRenderingContext2D,
-    {
-      size,
-      backgroundColor,
-      gridColor,
-    }: {
-      size: number;
-      backgroundColor: string;
-      gridColor: string;
-    }
+    bound: IBound,
+    zoom: number,
+    style: CSSStyleDeclaration
   ) {
-    const svgImg = `<svg width='${ctx.canvas.width}px' height='${ctx.canvas.height}px' xmlns='http://www.w3.org/2000/svg' style='background-size:${size}px ${size}px;background-color:${backgroundColor}; background-image: radial-gradient(${gridColor} 1px, ${backgroundColor} 1px)'></svg>`;
+    const grid = this.std.getOptional(EditPropsStore)?.canvasGrid;
+    // The exported surface is drawn in model units with a 50px margin.
+    // Keep the legacy adaptive background on pages without a custom grid.
+    const custom = grid && (grid.style !== 'auto' || grid.grid);
+    const bg = gridStyle(
+      {
+        zoom: custom ? 1 : zoom,
+        translateX: custom ? 50 - bound.x : 0,
+        translateY: custom ? 50 - bound.y : 0,
+      },
+      grid && { ...grid, guides: false },
+      style.getPropertyValue('--affine-edgeless-grid-color')
+    );
+    const backgroundColor = style.getPropertyValue(
+      '--affine-background-primary-color'
+    );
+    const svgImg = `<svg width='${ctx.canvas.width}px' height='${ctx.canvas.height}px' xmlns='http://www.w3.org/2000/svg' style='background-size:${bg.backgroundSize}; background-position:${bg.backgroundPosition}; background-color:${backgroundColor}; background-image:${bg.backgroundImage}'></svg>`;
     const img = new Image();
     const cleanup = () => {
       img.onload = null;
@@ -412,15 +423,12 @@ export class ExportManager {
     );
 
     if (edgelessBackground) {
-      await this._drawEdgelessBackground(ctx, {
-        backgroundColor: containerComputedStyle.getPropertyValue(
-          '--affine-background-primary-color'
-        ),
-        size: getBgGridGap(edgelessBackground.zoom),
-        gridColor: containerComputedStyle.getPropertyValue(
-          '--affine-edgeless-grid-color'
-        ),
-      });
+      await this._drawEdgelessBackground(
+        ctx,
+        bound,
+        edgelessBackground.zoom,
+        containerComputedStyle
+      );
     }
 
     if (!blocks && !elements) {

@@ -125,7 +125,12 @@ export async function withPage<T>(
             () => docs.open(id).release,
             execute,
             changeId => {
-              if (target && access.capture?.name === 'batch_blocks')
+              if (
+                target &&
+                (access.capture?.name === 'batch_blocks' ||
+                  access.capture?.name === 'layout_canvas' ||
+                  access.capture?.name === 'batch_canvas')
+              )
                 target.changeId = changeId;
             }
           )

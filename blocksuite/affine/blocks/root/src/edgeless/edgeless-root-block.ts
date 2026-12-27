@@ -1,7 +1,7 @@
 import { NoteConfigExtension } from '@blocksuite/affine-block-note';
 import {
   DefaultTool,
-  getBgGridGap,
+  gridStyle,
   normalizeWheelDeltaY,
   type SurfaceBlockComponent,
   type SurfaceBlockModel,
@@ -98,19 +98,11 @@ export class EdgelessRootBlockComponent extends BlockComponent<
 
   private readonly _refreshLayerViewport = requestThrottledConnectedFrame(
     () => {
-      const { zoom, translateX, translateY } = this.gfx.viewport;
-      const gap = getBgGridGap(zoom);
-
-      if (this.backgroundElm) {
-        this.backgroundElm.style.setProperty(
-          'background-position',
-          `${translateX}px ${translateY}px`
+      if (this.backgroundElm)
+        Object.assign(
+          this.backgroundElm.style,
+          gridStyle(this.gfx.viewport, this.std.get(EditPropsStore).canvasGrid)
         );
-        this.backgroundElm.style.setProperty(
-          'background-size',
-          `${gap}px ${gap}px`
-        );
-      }
     },
     this
   );
@@ -465,6 +457,11 @@ export class EdgelessRootBlockComponent extends BlockComponent<
       this.requestUpdate();
     }, this);
 
+    this._disposables.add(
+      this.std.get(EditPropsStore).slots.storageUpdated.subscribe(({ key }) => {
+        if (key === 'canvasGrid') this._refreshLayerViewport();
+      })
+    );
     this._disposables.add(
       this.gfx.viewport.viewportUpdated.subscribe(() => {
         this._refreshLayerViewport();

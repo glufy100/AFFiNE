@@ -639,33 +639,36 @@ export class EdgelessPageKeyboardManager extends PageKeyboardManager {
       ),
     ]);
 
-    movedElements.forEach(element => {
-      const bound = Bound.deserialize(element.xywh).clone();
+    if ([...movedElements].some(element => element.isLocked())) return;
+    this.std.store.transact(() =>
+      movedElements.forEach(element => {
+        const bound = Bound.deserialize(element.xywh).clone();
 
-      switch (key) {
-        case 'ArrowUp':
-          bound.y -= inc;
-          break;
-        case 'ArrowLeft':
-          bound.x -= inc;
-          break;
-        case 'ArrowRight':
-          bound.x += inc;
-          break;
-        case 'ArrowDown':
-          bound.y += inc;
-          break;
-      }
-
-      if (isCanvasElement(element)) {
-        if (element instanceof ConnectorElementModel) {
-          element.moveTo(bound);
+        switch (key) {
+          case 'ArrowUp':
+            bound.y -= inc;
+            break;
+          case 'ArrowLeft':
+            bound.x -= inc;
+            break;
+          case 'ArrowRight':
+            bound.x += inc;
+            break;
+          case 'ArrowDown':
+            bound.y += inc;
+            break;
         }
-        element['xywh'] = bound.serialize();
-      } else {
-        element['xywh'] = bound.serialize();
-      }
-    });
+
+        if (isCanvasElement(element)) {
+          if (element instanceof ConnectorElementModel) {
+            element.moveTo(bound);
+          }
+          element['xywh'] = bound.serialize();
+        } else {
+          element['xywh'] = bound.serialize();
+        }
+      })
+    );
   }
 
   private _setEdgelessTool<T extends BaseTool>(

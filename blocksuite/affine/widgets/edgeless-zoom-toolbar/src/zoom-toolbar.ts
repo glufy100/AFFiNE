@@ -1,4 +1,5 @@
 import { EdgelessLegacySlotIdentifier } from '@blocksuite/affine-block-surface';
+import { EditPropsStore } from '@blocksuite/affine-shared/services';
 import { stopPropagation } from '@blocksuite/affine-shared/utils';
 import { WithDisposable } from '@blocksuite/global/lit';
 import { MinusIcon, PlusIcon, ViewBarIcon } from '@blocksuite/icons/lit';
@@ -14,6 +15,8 @@ import { baseTheme } from '@toeverything/theme';
 import { css, html, LitElement, nothing, unsafeCSS } from 'lit';
 import { property } from 'lit/decorators.js';
 import clamp from 'lodash-es/clamp';
+
+import { renderGridMenu } from './grid-menu';
 
 export class EdgelessZoomToolbar extends WithDisposable(LitElement) {
   static override styles = css`
@@ -53,6 +56,36 @@ export class EdgelessZoomToolbar extends WithDisposable(LitElement) {
       display: none;
     }
 
+    .grid-options {
+      display: grid;
+      gap: 8px;
+      min-width: 250px;
+      max-height: min(65vh, 400px);
+      overflow: auto;
+      font: 14px/1.5 var(--affine-font-family);
+      color: var(--affine-text-primary-color);
+    }
+    .grid-options label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .grid-options input[type='number'],
+    .grid-options select {
+      border: 1px solid var(--affine-border-color);
+      border-radius: 6px;
+      padding: 4px 6px;
+      background: var(--affine-background-primary-color);
+      color: inherit;
+      font: inherit;
+    }
+    .grid-options input[type='number'] {
+      width: 86px;
+    }
+    .grid-options input[type='checkbox'] {
+      accent-color: var(--affine-primary-color);
+    }
     .zoom-percent {
       display: flex;
       align-items: center;
@@ -125,6 +158,11 @@ export class EdgelessZoomToolbar extends WithDisposable(LitElement) {
     super.connectedCallback();
 
     this.disposables.add(
+      this.std.get(EditPropsStore).slots.storageUpdated.subscribe(({ key }) => {
+        if (key === 'canvasGrid') this.requestUpdate();
+      })
+    );
+    this.disposables.add(
       effect(() => {
         void this.gfx.tool.currentToolName$.value;
         this.requestUpdate();
@@ -161,6 +199,7 @@ export class EdgelessZoomToolbar extends WithDisposable(LitElement) {
         @mouseup=${stopPropagation}
         @pointerdown=${stopPropagation}
       >
+        ${renderGridMenu(this.std)}
         <edgeless-tool-icon-button
           .tooltip=${'Fit to screen'}
           .tipPosition=${this._isVerticalBar() ? 'right' : 'top-end'}
