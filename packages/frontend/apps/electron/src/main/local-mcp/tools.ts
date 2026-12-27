@@ -433,7 +433,7 @@ const tools = [
   tool(
     'layout_canvas',
     'edit',
-    'Arrange unlocked shapes by connectivity. Preview first to inspect overlaps and crossing lines before and after.',
+    'Preview by default. Arrange unlocked shapes by connectivity and inspect collisions. Apply with preview:false and the returned revision as expectedRevision.',
     {
       ...doc,
       elementIds: z.array(id).min(1).max(200).optional(),
@@ -882,7 +882,7 @@ const tools = [
   tool(
     'batch_spreadsheet',
     'edit',
-    'Validate an ordered set of operations together. Preview first, then pass expectedRevision for a single undoable edit. Resize in pixels (0 resets), merge or unmerge, write cells, add validation, conditional format or filter rules. Link a read-only rectangle to another sheet range or native database columns by ID. Header included by default.',
+    'Preview by default. Validate operations together. Apply with preview:false and the returned revision as expectedRevision for one undoable edit. Resize in pixels (0 resets), merge or unmerge, write cells, add validation, conditional format or filter rules. Link a read-only rectangle to another sheet range or native database columns by ID. Header included by default.',
     {
       ...doc,
       expectedRevision,
@@ -1304,6 +1304,7 @@ const examples: Record<string, object> = {
     chartId: 'chart:key',
     placement: 'note',
   },
+  layout_canvas: { docId: 'D', preview: true, direction: 'down' },
   export_canvas: { docId: 'D', format: 'png', imageOnly: true },
   batch_canvas: {
     docId: 'D',

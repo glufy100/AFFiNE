@@ -45,6 +45,18 @@ function connect(client: string) {
   return { rpc, call, names, close: () => child.stdin.end() };
 }
 
+async function applySheetBatch(
+  call: ReturnType<typeof connect>['call'],
+  args: object
+) {
+  const { revision } = await call('batch_spreadsheet', args);
+  return call('batch_spreadsheet', {
+    ...args,
+    preview: false,
+    expectedRevision: revision,
+  });
+}
+
 async function openLocalPanel(page: Page) {
   await page.getByTestId('slider-bar-workspace-setting-button').click();
   await page.getByTestId('workspace-setting:integrations').click();
@@ -467,6 +479,7 @@ test('MCP validates and undoes batches, projects a database and shares one chart
       });
       await call('batch_spreadsheet', {
         ...batch,
+        preview: false,
         expectedRevision: preview.revision,
       });
       const read = async () =>
@@ -493,7 +506,7 @@ test('MCP validates and undoes batches, projects a database and shares one chart
         expect(bad.isError).toBe(true);
         expect((await read()).cells[9].value).toBe('');
       }
-      await call('batch_spreadsheet', {
+      await applySheetBatch(call, {
         docId,
         operations: [
           { kind: 'cells', cells: [{ cell: 'C6', value: 2 }] },
@@ -584,7 +597,7 @@ test('MCP validates and undoes batches, projects a database and shares one chart
       await expect(
         grid.getByRole('group', { name: 'Live sales' })
       ).toContainText('79');
-      await call('batch_spreadsheet', {
+      await applySheetBatch(call, {
         docId,
         operations: [
           {
@@ -682,6 +695,7 @@ test('MCP lays out and exports the rendered Edgeless diagram', async ({
     expect(preview.after.overlaps).toBe(0);
     await call('layout_canvas', {
       docId,
+      preview: false,
       gap: 200,
       expectedRevision: preview.revision,
     });
@@ -816,6 +830,7 @@ test('MCP renders a closed page and atomically routes and undoes a diagram', asy
       await call('layout_canvas', {
         docId,
         direction: 'down',
+        preview: false,
         expectedRevision: layout.revision,
       });
       const before = page.url();
@@ -1209,7 +1224,7 @@ test('MCP distinguishes cell errors, paginates matches and protects organization
       docId: source.docId,
       cells: [{ cell: 'A1', value: 1 }],
     });
-    await call('batch_spreadsheet', {
+    await applySheetBatch(call, {
       docId,
       operations: [
         { kind: 'merge', range: 'A1:B1' },
@@ -2152,6 +2167,97 @@ test('MCP preserves element IDs and link endpoints when grouping and releasing s
           to: expect.objectContaining({ id: to }),
         })
       );
+    }
+  );
+});
+
+test('sheet and layout require an explicit apply and a current revision', async ({
+  page,
+  electronApp,
+}) => {
+  await withBridge(
+    page,
+    electronApp,
+    async ({ names, call, rpc }, switches) => {
+      for (const i of [1, 2]) await switches.nth(i).click();
+      await expect.poll(names).toContain('layout_canvas');
+      const { docId } = await call('create_document', {
+        title: 'Fictional preview',
+        text: 'Overview',
+      });
+      for (const x of [10, 20])
+        await call('add_canvas_element', {
+          docId,
+          kind: 'rect',
+          text: 'Box',
+          bounds: { x, y: 200, width: 120, height: 60 },
+        });
+      const noSheet = await call('batch_spreadsheet', {
+        docId,
+        operations: [{ kind: 'cells', cells: [{ cell: 'A1', value: 42 }] }],
+      });
+      expect(noSheet.preview).toBe(true);
+      const empty = await rpc('tools/call', {
+        name: 'read_spreadsheet',
+        arguments: { docId, range: 'A1' },
+      });
+      expect(empty.isError).toBe(true);
+      await call('write_cells', {
+        docId,
+        cells: [{ cell: 'B2', value: 'initial' }],
+      });
+      const snapshot = async () => ({
+        sheet: await call('read_spreadsheet', { docId, range: 'A1:B2' }),
+        canvas: await call('list_canvas', { docId }),
+        history: await call('list_history', {}),
+      });
+      for (const name of ['batch_spreadsheet', 'layout_canvas']) {
+        const args =
+          name === 'layout_canvas'
+            ? { docId, gap: 200 }
+            : {
+                docId,
+                operations: [
+                  { kind: 'cells', cells: [{ cell: 'A1', value: 42 }] },
+                ],
+              };
+        const before = await snapshot();
+        const plan = await call(name, args);
+        expect(plan.preview).toBe(true);
+        expect(await snapshot()).toEqual(before);
+        const rejected = async (extra: object, code: string) => {
+          const result = await rpc('tools/call', {
+            name,
+            arguments: { ...args, preview: false, ...extra },
+          });
+          expect(result.structuredContent.error.code).toBe(code);
+        };
+        await rejected({}, 'REVISION_REQUIRED');
+        expect(await snapshot()).toEqual(before);
+        await call('write_cells', {
+          docId,
+          cells: [{ cell: 'B2', value: name }],
+        });
+        const changed = await snapshot();
+        await rejected(
+          { expectedRevision: plan.revision },
+          'REVISION_CONFLICT'
+        );
+        expect(await snapshot()).toEqual(changed);
+        const fresh = await call(name, {
+          ...args,
+          expectedRevision: changed.sheet.revision,
+        });
+        expect(fresh.preview).toBe(true);
+        expect(await snapshot()).toEqual(changed);
+        const result = await call(name, {
+          ...args,
+          preview: false,
+          expectedRevision: fresh.revision,
+        });
+        expect(result.preview).toBe(false);
+        expect(result.revision).not.toBe(fresh.revision);
+      }
     }
   );
 });

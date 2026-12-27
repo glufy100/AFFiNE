@@ -65,6 +65,12 @@ export class SessionLog {
     run: () => T,
     onRecorded?: (changeId: string) => void
   ) {
+    // Creating an undo scope would materialize a sheet on an empty page.
+    if (
+      call.name === 'batch_spreadsheet' &&
+      (call.args.preview !== false || !call.args.expectedRevision)
+    )
+      return run();
     const doc = store.spaceDoc;
     let recording = true;
     const sheet =

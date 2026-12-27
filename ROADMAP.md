@@ -36,7 +36,7 @@ Repère initial : les tests Dot du 27 décembre à 11 h 27 ont observé 101 outi
 
 | Étape | Périmètre | Dépendances | Statut initial |
 |---|---|---|---|
-| 01 | Audit et fondations | Aucune | Prête pour validation avec limites |
+| 01 | Audit et fondations | Aucune | Validée avec les limites documentées |
 | 02 | Recherche globale et audit MCP | 01 | À faire |
 | 03 | Transactions multi-documents et fiabilité MCP | 01–02 | À faire |
 | 04 | Grille et placement | 01–03 | À faire |
@@ -278,7 +278,7 @@ Copier la fiche suivante pour chaque étape, sans effacer les précédentes.
 
 **Prête pour validation avec limites · 27 décembre 2026 · `affine-community`**
 
-**Validation de Louis en attente.** Le code de l’application, les API, les schémas et les permissions n’ont pas changé. Aucun travail d’implémentation des étapes 02 à 09.
+**Validée par Louis avec les limites documentées.** Le code de l’application, les API, les schémas et les permissions n’ont pas changé. Aucun travail d’implémentation des étapes 02 à 09.
 
 Le fork dispose déjà de trois vues, de graphiques partagés, de groupes natifs, d’un routage et d’un export vectoriel. Les écarts les plus importants pour Dot concernent la couverture de la recherche, les garanties différentes entre les trois commandes par lot et le périmètre plus étroit de certaines commandes MCP par rapport à l’éditeur. Les résultats ci-dessous distinguent exécution locale, lecture du code et références externes.
 
@@ -400,5 +400,9 @@ Aucun avertissement sur ces six exports complets. Dans le test Playwright distin
 - Le formatage global reste rouge. Les différences d’aperçu et les restrictions de groupes sont des comportements existants. Aucun échec fonctionnel observé dans les suites sélectionnées. La suite intégrale du monorepo, la matrice des anciens clients, le matériel iPad/Apple Pencil, les gestes physiques, Windows, Linux, Mac Intel et la synchronisation distante n’ont pas été validés. Les tests de données anciennes couvrent des instantanés synthétiques, sans ouvrir de document personnel.
 - **Retour arrière.** Le binaire installé et les données de travail n’ont subi aucune migration. Pour rejouer la version mesurée, utiliser une copie isolée de `0873c21` et un profil neuf. Pour retirer ce checkpoint, inverser localement le commit du journal puis `8fdf02e` par `git revert` après vérification de l’état Git. Aucun reset de branche ni d’espace n’est nécessaire.
 - **Suite proposée.** Attendre l’accord explicite de Louis avant l’étape 02. Le même arrêt pour validation s’appliquera après chaque étape.
+
+#### Correctif validé pour exécution entre les étapes 01 et 02
+
+La description précédente reflète uniquement le comportement de la version de référence. Désormais, `batch_spreadsheet` et `layout_canvas` prévisualisent par défaut. L’application exige `preview: false` et une révision actuelle. [Migration des clients MCP](docs/local-mcp.md#compatibility-change-for-spreadsheet-and-layout-writes).
 
 **Démarrage : exécuter uniquement l'étape 01.**

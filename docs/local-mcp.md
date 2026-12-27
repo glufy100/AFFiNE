@@ -2,6 +2,15 @@
 
 Local MCP connects an AI client to an open workspace in the Community and Classic desktop editions. It starts off. You choose which workspace the client can see and whether it can make changes. Web and mobile clients do not host the local connection.
 
+## Compatibility change for spreadsheet and layout writes
+
+`batch_spreadsheet` and `layout_canvas` now preview by default, like `batch_blocks` and `batch_canvas`. Older calls that omit `preview` will return a plan without applying it, even with a revision. Update clients to use two calls.
+
+1. Send the proposed arguments without `preview`. Inspect the result and save its `revision`.
+2. Repeat those arguments with `preview: false` and `expectedRevision` set to that revision. Only a response with `preview: false` confirms application.
+
+A missing revision returns `REVISION_REQUIRED`. An obsolete one returns `REVISION_CONFLICT`. Both leave the document untouched. Request a fresh preview and check it again before retrying. Permissions have not changed.
+
 ## Connect on a Mac
 
 1. Open a workspace in AFFiNE. For a first test, choose one with sample notes.
