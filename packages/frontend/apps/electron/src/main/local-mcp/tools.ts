@@ -365,7 +365,96 @@ const domains = [
   'files',
   'collaboration',
 ] as const;
+const canvasOperations = z
+  .array(
+    z.discriminatedUnion('kind', [
+      z.strictObject({
+        kind: z.literal('shape'),
+        key: id,
+        shape: z.enum(['rect', 'ellipse', 'diamond', 'triangle']),
+        bounds: box,
+        text: text.optional(),
+        fill: hex.optional(),
+        stroke: hex.optional(),
+        ...shapeStyle,
+      }),
+      z.strictObject({
+        kind: z.literal('connector'),
+        key: id,
+        from: id,
+        to: id,
+        ...connectorStyle,
+      }),
+      z.strictObject({
+        kind: z.literal('update_shape'),
+        elementId: id,
+        bounds: box.optional(),
+        shape: z.enum(['rect', 'ellipse', 'diamond', 'triangle']).optional(),
+        text: text.optional(),
+        fill: hex.optional(),
+        stroke: hex.optional(),
+        rotate: z.number().min(-360).max(360).optional(),
+        ...shapeStyle,
+      }),
+      z.strictObject({
+        kind: z.literal('update_connector'),
+        elementId: id,
+        from: id.optional(),
+        to: id.optional(),
+        ...connectorStyle,
+      }),
+      z.strictObject({ kind: z.literal('delete'), elementId: id }),
+    ])
+  )
+  .min(1)
+  .max(150);
+const blocksOperations = z
+  .array(
+    z.strictObject({
+      blockId: id,
+      ...blockEdit,
+      format: z.strictObject(blockFormat).optional(),
+    })
+  )
+  .min(1)
+  .max(100);
+const spreadsheetOperations = z.array(sheetOperation).min(1).max(100);
+
+const documentBatch = z.discriminatedUnion('tool', [
+  z.strictObject({
+    ...doc,
+    operationId: id,
+    tool: z.literal('batch_canvas'),
+    operations: canvasOperations,
+  }),
+  z.strictObject({
+    ...doc,
+    operationId: id,
+    tool: z.literal('batch_blocks'),
+    operations: blocksOperations,
+  }),
+  z.strictObject({
+    ...doc,
+    operationId: id,
+    tool: z.literal('batch_spreadsheet'),
+    operations: spreadsheetOperations,
+  }),
+]);
 const tools = [
+  tool(
+    'batch_documents',
+    'edit',
+    'Coordinate existing note, spreadsheet and canvas batches. Preview by default. Give each batch a unique operationId and use one batch per tool per page. Apply with preview:false, each expectedRevision and any sources returned by preview. Up to eight pages including sources. Compensation is best effort. Use undo_change with undoDocId and changeId.',
+    {
+      preview: z.boolean().optional(),
+      batches: z.array(documentBatch).min(1).max(16),
+      sources: z
+        .array(z.strictObject({ docId: id, revision: id }))
+        .max(8)
+        .optional(),
+    }
+  ),
+
   tool(
     'workspace_status',
     'read',
@@ -397,51 +486,7 @@ const tools = [
     {
       ...doc,
       preview: z.boolean().optional(),
-      operations: z
-        .array(
-          z.discriminatedUnion('kind', [
-            z.strictObject({
-              kind: z.literal('shape'),
-              key: id,
-              shape: z.enum(['rect', 'ellipse', 'diamond', 'triangle']),
-              bounds: box,
-              text: text.optional(),
-              fill: hex.optional(),
-              stroke: hex.optional(),
-              ...shapeStyle,
-            }),
-            z.strictObject({
-              kind: z.literal('connector'),
-              key: id,
-              from: id,
-              to: id,
-              ...connectorStyle,
-            }),
-            z.strictObject({
-              kind: z.literal('update_shape'),
-              elementId: id,
-              bounds: box.optional(),
-              shape: z
-                .enum(['rect', 'ellipse', 'diamond', 'triangle'])
-                .optional(),
-              text: text.optional(),
-              fill: hex.optional(),
-              stroke: hex.optional(),
-              rotate: z.number().min(-360).max(360).optional(),
-              ...shapeStyle,
-            }),
-            z.strictObject({
-              kind: z.literal('update_connector'),
-              elementId: id,
-              from: id.optional(),
-              to: id.optional(),
-              ...connectorStyle,
-            }),
-            z.strictObject({ kind: z.literal('delete'), elementId: id }),
-          ])
-        )
-        .min(1)
-        .max(150),
+      operations: canvasOperations,
     }
   ),
   tool(
@@ -701,7 +746,7 @@ const tools = [
   tool(
     'undo_change',
     'edit',
-    'Undo a recorded content change on an unchanged page by ID. Requires all three write permissions.',
+    'Undo a recorded change on unchanged pages. For batch_documents use its undoDocId as docId. Requires all three write permissions.',
     { ...doc, changeId: id }
   ),
   tool(
@@ -863,16 +908,7 @@ const tools = [
     {
       ...doc,
       preview: z.boolean().optional(),
-      operations: z
-        .array(
-          z.strictObject({
-            blockId: id,
-            ...blockEdit,
-            format: z.strictObject(blockFormat).optional(),
-          })
-        )
-        .min(1)
-        .max(100),
+      operations: blocksOperations,
     }
   ),
   tool(
@@ -936,7 +972,7 @@ const tools = [
       ...doc,
       expectedRevision,
       preview: z.boolean().optional(),
-      operations: z.array(sheetOperation).min(1).max(100),
+      operations: spreadsheetOperations,
     }
   ),
   tool(
@@ -1232,7 +1268,7 @@ function enabled(tool: Tool, grants: Grants, synced: boolean) {
   if (!synced && remoteOnly.has(tool.name)) return false;
   if (tool.name === 'run_button' || tool.name === 'schedule_button')
     return grants.create && grants.edit;
-  if (tool.name === 'batch_canvas')
+  if (tool.name === 'batch_canvas' || tool.name === 'batch_documents')
     return grants.create || grants.edit || grants.delete;
   if (tool.name === 'undo_change')
     return grants.create && grants.edit && grants.delete;
@@ -1267,19 +1303,26 @@ export function parseCall(
   const parsed = tool.input.safeParse(args === undefined ? {} : args);
   if (!parsed.success) return;
   const call = { name: tool.name, args: parsed.data } as LocalMcpCall;
-  if (call.name === 'batch_canvas') {
-    // The preview has the same access checks as the eventual commit.
-    const requiredGrants = [
-      ...new Set(
-        call.args.operations.map((op): keyof Grants =>
-          op.kind === 'delete'
-            ? 'delete'
-            : 'elementId' in op
-              ? 'edit'
-              : 'create'
-        )
-      ),
-    ];
+  if (call.name === 'batch_canvas' || call.name === 'batch_documents') {
+    // Previews require the same union of permissions as the planned edits.
+    const batches =
+      call.name === 'batch_canvas'
+        ? [{ tool: call.name, operations: call.args.operations }]
+        : call.args.batches;
+    const required = new Set<keyof Grants>();
+    for (const batch of batches) {
+      if (batch.tool !== 'batch_canvas') required.add('edit');
+      else
+        for (const op of batch.operations)
+          required.add(
+            op.kind === 'delete'
+              ? 'delete'
+              : 'elementId' in op
+                ? 'edit'
+                : 'create'
+          );
+    }
+    const requiredGrants = [...required];
     if (requiredGrants.some(key => !grants[key])) return;
     return { permission: requiredGrants[0], requiredGrants, call };
   }
@@ -1297,7 +1340,9 @@ function domainFor(name: string): Domain {
   if (/sharing|comment/.test(name)) return 'collaboration';
   if (/attachment|attach_file|import_document|export_document/.test(name))
     return 'files';
-  if (/workspace_status|discover|history|undo|schedule/.test(name))
+  if (
+    /workspace_status|batch_documents|discover|history|undo|schedule/.test(name)
+  )
     return 'workspace';
   return 'notes';
 }
@@ -1389,7 +1434,38 @@ const examples: Record<string, object> = {
   list_attachments: { docId: 'D' },
   list_comments: { docId: 'D' },
 };
-function exampleFor(name: string, grants: Grants) {
+function exampleFor(name: string, grants: Grants): object {
+  if (name === 'batch_documents') {
+    const { operations } = exampleFor('batch_canvas', grants) as {
+      operations: object[];
+    };
+    return {
+      preview: true,
+      batches: [
+        {
+          operationId: 'diagram',
+          docId: 'A',
+          tool: 'batch_canvas',
+          operations,
+        },
+        grants.edit
+          ? {
+              operationId: 'sheet',
+              docId: 'B',
+              tool: 'batch_spreadsheet',
+              operations: [
+                { kind: 'cells', cells: [{ cell: 'A1', value: '42' }] },
+              ],
+            }
+          : {
+              operationId: 'other',
+              docId: 'B',
+              tool: 'batch_canvas',
+              operations,
+            },
+      ],
+    };
+  }
   if (name !== 'batch_canvas' || grants.create) return examples[name];
   const operation = grants.edit
     ? { kind: 'update_shape', elementId: 'S', text: 'Updated' }
@@ -1406,7 +1482,30 @@ export function discover(grants: Grants, synced: boolean, domain?: Domain) {
         tools: permitted
           .filter(t => domainFor(t.name) === d)
           .map(t =>
-            domain ? { ...t, example: exampleFor(t.name, grants) } : t.name
+            domain
+              ? {
+                  ...t,
+                  example: exampleFor(t.name, grants),
+                  ...(t.name === 'batch_documents'
+                    ? {
+                        errors: {
+                          REVISION_REQUIRED: 'Copy revisions from preview.',
+                          REVISION_CONFLICT:
+                            'Read all pages and preview again.',
+                          DOCUMENT_UNAVAILABLE:
+                            'Check access in this workspace.',
+                          DOCUMENT_READ_ONLY: 'Check update permission.',
+                          BATCH_ROLLED_BACK:
+                            'Read pages again before retrying.',
+                          PARTIAL_COMMIT:
+                            'Inspect pages marked recovery_required. Never replay the full batch blindly.',
+                          PARTIAL_UNDO:
+                            'Inspect each page and restore only the remaining edits.',
+                        },
+                      }
+                    : {}),
+                }
+              : t.name
           ),
       }))
       .filter(d => d.tools.length),
@@ -1427,11 +1526,14 @@ export function invalidCall(
       message: 'Unknown tool or permission disabled.',
     };
   const parsed = tool.input.safeParse(args ?? {});
-  if (parsed.success && tool.name === 'batch_canvas')
+  if (
+    parsed.success &&
+    (tool.name === 'batch_canvas' || tool.name === 'batch_documents')
+  )
     return {
       code: 'FORBIDDEN',
       message:
-        'Each canvas operation needs its own creation, editing or removal permission.',
+        'Each operation needs its own creation, editing or removal permission.',
     };
   const field = parsed.error?.issues[0]?.path.join('.');
   return {

@@ -7,7 +7,7 @@ import type { Store } from '@blocksuite/affine/store';
 import { nanoid } from 'nanoid';
 import { UndoManager } from 'yjs';
 
-import { type Args, McpError } from './access';
+import { type Access, type Args, type Call, McpError } from './access';
 
 type Entry = {
   changeId: string;
@@ -16,6 +16,10 @@ type Entry = {
   at: number;
   undoable: boolean;
 };
+type Group = {
+  undo: (access: Access, changeId: string) => Promise<unknown>;
+  dispose: () => void;
+};
 type Schedule = Args<'schedule_button'> & { scheduleId: string; next: number };
 
 // No notes, credentials or file contents are persisted to an audit log.
@@ -23,7 +27,7 @@ export class SessionLog {
   readonly entries: Entry[] = [];
   private readonly managers = new Map<
     string,
-    { manager: UndoManager; release: () => void; stop: () => void }
+    { manager: UndoManager; release: () => void; stop: () => void } | Group
   >();
   private readonly timers = new Map<
     string,
@@ -51,10 +55,50 @@ export class SessionLog {
     item.undoable = false;
     const pending = this.managers.get(item.changeId);
     if (!pending) return;
-    pending.stop();
-    pending.manager.destroy();
-    pending.release();
+    if ('dispose' in pending) pending.dispose();
+    else {
+      pending.stop();
+      pending.manager.destroy();
+      pending.release();
+    }
     this.managers.delete(item.changeId);
+  }
+
+  private trim() {
+    if (this.managers.size <= 8) return;
+    const oldest = this.entries.find(
+      e => e.changeId === this.managers.keys().next().value
+    );
+    if (oldest) this.forget(oldest);
+  }
+
+  rememberGroup(call: Call<'batch_documents'>, docId: string, group: Group) {
+    if (this.closed) throw new McpError('Session ended.', 'SESSION_CLOSED');
+    const entry = this.record(call);
+    entry.docId = docId;
+    entry.undoable = true;
+    this.managers.set(entry.changeId, group);
+    this.trim();
+    return entry.changeId;
+  }
+
+  group(docId: string, changeId: string) {
+    const entry = this.entries.find(
+      e => e.changeId === changeId && e.docId === docId
+    );
+    if (entry?.tool !== 'batch_documents') return;
+    const pending = this.managers.get(changeId);
+    if (!pending || !('dispose' in pending))
+      throw new McpError(
+        'Change expired, reverted or superseded.',
+        'REVISION_CONFLICT'
+      );
+    return pending;
+  }
+
+  expire(changeId: string) {
+    const entry = this.entries.find(e => e.changeId === changeId);
+    if (entry) this.forget(entry);
   }
 
   // Capture synchronous edits only, and never undo a later manual or remote edit.
@@ -116,12 +160,7 @@ export class SessionLog {
           release: retain(),
           stop: () => doc.off('update', stop),
         });
-        if (this.managers.size > 8) {
-          const oldest = this.entries.find(
-            e => e.changeId === this.managers.keys().next().value
-          );
-          if (oldest) this.forget(oldest);
-        }
+        this.trim();
       } else manager.destroy();
     }
   }
@@ -131,7 +170,12 @@ export class SessionLog {
       e => e.changeId === changeId && e.docId === store.id
     );
     const pending = this.managers.get(changeId);
-    if (!entry || !pending || pending.manager.doc !== store.spaceDoc)
+    if (
+      !entry ||
+      !pending ||
+      !('manager' in pending) ||
+      pending.manager.doc !== store.spaceDoc
+    )
       throw new McpError('Change expired, already reverted or superseded.');
     pending.stop();
     try {

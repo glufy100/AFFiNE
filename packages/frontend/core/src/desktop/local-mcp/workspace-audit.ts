@@ -12,7 +12,7 @@ import type { DatabaseBlockModel } from '@blocksuite/affine/model';
 import { type Store, Text } from '@blocksuite/affine/store';
 
 import { type Access, type Args, McpError, withPage } from './access';
-import { auditDocument, type Finding } from './audit';
+import { auditDocument, type Finding, inaccessibleSource } from './audit';
 import { AuditRules } from './audit-rules';
 import { walk } from './blocks';
 import { candidates, location, readWithLinks, verifyRead } from './scope';
@@ -100,7 +100,7 @@ function resolves(store: Store, ref: Reference) {
   );
 }
 
-async function checkReferences(access: Access, refs: Reference[]) {
+export async function checkReferences(access: Access, refs: Reference[]) {
   const byPage = new Map<string, Reference[]>();
   for (const ref of refs) {
     const key = typeof ref.target === 'string' ? ref.target : '';
@@ -113,6 +113,7 @@ async function checkReferences(access: Access, refs: Reference[]) {
   const findings: Finding[] = [];
   for (const [id, group] of byPage) {
     let missing = group;
+    let inaccessible = false;
     try {
       if (id)
         missing = await withPage(access, id, store =>
@@ -121,9 +122,19 @@ async function checkReferences(access: Access, refs: Reference[]) {
     } catch (error) {
       if (!(error instanceof McpError) || error.code !== 'DOCUMENT_UNAVAILABLE')
         throw error;
+      // A readable record in the trash is positive evidence. An absent
+      // record on this device could just be private or still syncing.
+      inaccessible = !(
+        access.docs.list.doc$(id).value?.trash$.value &&
+        (await access.guard.can('Doc_Read', id))
+      );
+      access.check();
     }
-    // Never reveal whether a target is private, trashed or outside this workspace.
     for (const { blockId, rowId, columnId, view } of missing) {
+      if (inaccessible || (!id && view?.source)) {
+        findings.push({ ...inaccessibleSource(), blockId, rowId, columnId });
+        continue;
+      }
       findings.push({
         blockId,
         rowId,

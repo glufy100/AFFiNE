@@ -324,7 +324,7 @@ function notePlan(store: Store, op: NoteChange) {
   };
 }
 
-function batchBlocks(store: Store, args: Args<'batch_blocks'>) {
+export function batchBlocks(store: Store, args: Args<'batch_blocks'>) {
   const preview = args.preview !== false;
   if (!preview && !args.expectedRevision)
     throw new McpError(

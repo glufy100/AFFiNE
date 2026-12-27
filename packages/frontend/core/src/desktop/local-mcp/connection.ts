@@ -157,6 +157,7 @@ class Connection {
       );
       if (
         permission !== 'read' &&
+        call.name !== 'batch_documents' &&
         this.log.entries[0] === previous &&
         !('preview' in call.args && call.args.preview) &&
         !(

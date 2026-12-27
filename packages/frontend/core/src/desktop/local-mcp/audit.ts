@@ -42,17 +42,31 @@ export type Finding = {
   evidence?: Record<string, unknown>;
 };
 
+export function inaccessibleSource(): Finding {
+  return {
+    code: 'SOURCE_INACCESSIBLE',
+    severity: 'warning',
+    message: 'Cannot verify the linked source.',
+    action:
+      'Check workspace access and synchronization before changing this link.',
+  };
+}
+
 export function auditDocument(store: Store) {
   const map = store.spaceDoc.share.has(spreadsheetKey)
     ? spreadsheetMap(store.spaceDoc)
     : undefined;
   const current = map && projections(map);
-  const findings: Finding[] = (current?.issues ?? []).map(message => ({
-    code: 'BROKEN_LINK',
-    severity: 'error',
-    message,
-    action: 'Inspect the linked range and permissions.',
-  }));
+  const findings: Finding[] = (current?.issues ?? []).map((message, index) =>
+    current?.inaccessibleIssues?.has(index)
+      ? inaccessibleSource()
+      : {
+          code: 'BROKEN_LINK',
+          severity: 'error',
+          message,
+          action: 'Inspect the linked range and permissions.',
+        }
+  );
   if (map) {
     const validLinks = new Set<string>();
     for (const link of links(map)) {
@@ -140,17 +154,27 @@ export function auditDocument(store: Store) {
       const table = source && 'sourceId' in source ? source : undefined;
       const columns =
         table && chartSource(store, table.sourceId, table.header)?.columns;
+      const external =
+        source &&
+        'kind' in source &&
+        source.kind === 'range' &&
+        source.options.sourceDocId;
+      if (
+        (external && !current?.sources.has(external)) ||
+        (!source &&
+          chart.definition &&
+          !current?.sources.has(chart.definition.sourceDocId))
+      ) {
+        findings.push({ ...inaccessibleSource(), chartId });
+        continue;
+      }
       if (
         !source ||
         (table &&
           (!columns ||
             [table.category, table.measure, table.series].some(
               id => id && !columns.some(c => c.id === id)
-            ))) ||
-        ('kind' in source &&
-          source.kind === 'range' &&
-          source.options.sourceDocId &&
-          !current?.sources.has(source.options.sourceDocId))
+            )))
       )
         findings.push({
           code: 'MISSING_CHART_SOURCE',
