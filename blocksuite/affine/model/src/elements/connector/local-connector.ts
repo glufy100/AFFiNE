@@ -13,6 +13,8 @@ import type { Connection } from './connector.js';
 export class LocalConnectorElementModel extends GfxLocalElementModel {
   waypoints?: [number, number][];
   arrowSize?: number;
+  cornerRadius?: number;
+  dotted?: boolean;
   private _path: PointLocation[] = [];
 
   absolutePath: PointLocation[] = [];

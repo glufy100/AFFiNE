@@ -2,6 +2,7 @@ import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import { ConnectorPathGenerator } from '@blocksuite/affine/gfx/connector';
 import {
   ConnectorElementModel,
+  ConnectorLabelOffsetAnchor,
   ConnectorMode,
   GroupElementModel,
   NoteDisplayMode,
@@ -104,6 +105,31 @@ function connectorStyle(
     mode,
     waypoints,
     ...points,
+    ...(args.cornerRadius !== undefined
+      ? { cornerRadius: args.cornerRadius }
+      : {}),
+    ...(args.lineStyle
+      ? {
+          dotted: args.lineStyle === 'dot',
+          strokeStyle:
+            args.lineStyle === 'dash' ? StrokeStyle.Dash : StrokeStyle.Solid,
+        }
+      : {}),
+    ...(args.startStyle
+      ? { frontEndpointStyle: args.startStyle as PointStyle }
+      : {}),
+    ...(args.endStyle
+      ? { rearEndpointStyle: args.endStyle as PointStyle }
+      : {}),
+    ...(args.labelDistance !== undefined
+      ? {
+          labelOffset: {
+            distance: args.labelDistance,
+            anchor:
+              old?.labelOffset?.anchor ?? ConnectorLabelOffsetAnchor.Center,
+          },
+        }
+      : {}),
     source: {
       id: from,
       position: args.fromAnchor ?? old?.source.position ?? [1, 0.5],
@@ -194,6 +220,9 @@ export function canvasTool(
         ? {
             waypoints: el.waypoints,
             arrowSize: el.arrowSize,
+            cornerRadius: el.cornerRadius ?? 0,
+            dotted: el.dotted ?? false,
+            labelDistance: el.labelOffset.distance,
             front: el.frontEndpointStyle,
             rear: el.rearEndpointStyle,
             mode: el.mode,

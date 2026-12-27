@@ -2,9 +2,12 @@ import {
   EdgelessLegacySlotIdentifier,
   OverlayIdentifier,
 } from '@blocksuite/affine-block-surface';
-import type { ConnectorElementModel } from '@blocksuite/affine-model';
+import {
+  type ConnectorElementModel,
+  ConnectorMode,
+} from '@blocksuite/affine-model';
 import { DisposableGroup } from '@blocksuite/global/disposable';
-import { Vec } from '@blocksuite/global/gfx';
+import { moveOrthogonalSegment, Vec } from '@blocksuite/global/gfx';
 import { WithDisposable } from '@blocksuite/global/lit';
 import {
   type BlockComponent,
@@ -125,6 +128,50 @@ export class EdgelessConnectorHandle extends WithDisposable(LitElement) {
     });
   }
 
+  private _moveSegment(event: PointerEvent, index: number) {
+    event.stopPropagation();
+    event.preventDefault();
+    const { connector, gfx } = this;
+    if (connector.isLocked() || connector.mode !== ConnectorMode.Orthogonal)
+      return;
+    const original = connector.absolutePath.map(
+      p => [p[0], p[1]] as [number, number]
+    );
+    const vertical = original[index][0] === original[index + 1][0];
+    const start = gfx.viewport.toModelCoordFromClientCoord([event.x, event.y]);
+    const originalRoute = JSON.stringify(connector.waypoints ?? []);
+    const originalEnds = JSON.stringify([connector.source, connector.target]);
+    const pointer = event.pointerId;
+    const finish = (up: PointerEvent) => {
+      if (up.pointerId !== pointer) return;
+      cleanup();
+      if (
+        connector.isLocked() ||
+        JSON.stringify(connector.waypoints ?? []) !== originalRoute ||
+        JSON.stringify([connector.source, connector.target]) !== originalEnds ||
+        JSON.stringify(connector.absolutePath.map(p => [p[0], p[1]])) !==
+          JSON.stringify(original)
+      )
+        return;
+      const end = gfx.viewport.toModelCoordFromClientCoord([up.x, up.y]);
+      const delta = vertical ? end[0] - start[0] : end[1] - start[1];
+      if (!delta) return;
+      const route = moveOrthogonalSegment(original, index, delta);
+      if (!route || route.length > 64) return;
+      this.doc.captureSync();
+      connector.waypoints = route;
+      this.doc.captureSync();
+      this.requestUpdate();
+    };
+    const cleanup = () => {
+      document.removeEventListener('pointerup', finish);
+      document.removeEventListener('pointercancel', cleanup);
+    };
+    document.addEventListener('pointerup', finish);
+    document.addEventListener('pointercancel', cleanup, { once: true });
+    this._disposables.add(cleanup);
+  }
+
   override firstUpdated() {
     const { gfx } = this;
     const { viewport } = gfx;
@@ -162,6 +209,25 @@ export class EdgelessConnectorHandle extends WithDisposable(LitElement) {
         style=${styleMap(startStyle)}
       ></div>
       <div class="line-controller line-end" style=${styleMap(endStyle)}></div>
+      ${
+        this.connector.mode === ConnectorMode.Orthogonal &&
+        !this.connector.isLocked()
+          ? path.slice(1, -2).map((a, i) => {
+              const index = i + 1,
+                b = path[index + 1];
+              if (a[0] !== b[0] && a[1] !== b[1]) return null;
+              const vertical = a[0] === b[0];
+              const x = ((a[0] + b[0]) / 2) * zoom - HALF_SIZE,
+                y = ((a[1] + b[1]) / 2) * zoom - HALF_SIZE;
+              return html`<div
+                class="line-controller"
+                title="Move connector segment"
+                style=${styleMap({ transform: `translate3d(${x}px,${y}px,0)`, borderRadius: '2px', cursor: vertical ? 'ew-resize' : 'ns-resize' })}
+                @pointerdown=${(e: PointerEvent) => this._moveSegment(e, index)}
+              ></div>`;
+            })
+          : null
+      }
     `;
   }
 

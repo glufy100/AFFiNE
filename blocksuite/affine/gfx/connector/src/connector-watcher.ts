@@ -62,7 +62,11 @@ export const connectorWatcher: SurfaceMiddleware = (
       if (
         'type' in element &&
         element.type === 'connector' &&
-        (props['mode'] !== undefined || props['target'] || props['source'])
+        (props['mode'] !== undefined ||
+          props['target'] ||
+          props['source'] ||
+          'waypoints' in props ||
+          'labelOffset' in props)
       ) {
         addToUpdateList(element as ConnectorElementModel);
       }
