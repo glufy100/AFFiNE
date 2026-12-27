@@ -47,6 +47,33 @@ Enable creation and editing. Send these requests one at a time in Codex.
 
 For a scatter plot, specify an X and a Y range for **each** series. A spreadsheet range can run down a column or across a row. To chart a table or database, ask the client to list chart sources first and choose the category and measure from the same page.
 
+## Edit several note blocks together
+
+Ask the client to “Preview changing the heading to **Ready**, checking the review task and collapsing the details. Wait for me before applying the changes.” Enable editing. Use `list_blocks` to get the IDs and exact text of the existing blocks on one page. Pass one operation per block to `batch_blocks`.
+
+```json
+{
+  "docId": "page-id",
+  "preview": true,
+  "operations": [
+    {
+      "blockId": "heading-id",
+      "expectedText": "Draft",
+      "text": "Ready",
+      "format": { "kind": "h2", "bold": true }
+    },
+    { "blockId": "task-id", "expectedText": "Review", "checked": true },
+    { "blockId": "toggle-id", "expectedText": "Details", "collapsed": true }
+  ]
+}
+```
+
+1. Check the returned `before`, `after` and optional `format` for every block. Omitting `preview` also previews the batch. A preview makes no changes and does not enter history.
+2. To apply, send the same operations with `preview: false` and set `expectedRevision` to the preview’s `revision`. A stale page, mismatched text, invalid format, locked ancestor or repeated block ID rejects the entire batch. Refresh `list_blocks` and preview again after a conflict.
+3. To undo, call `undo_change` with that page’s `docId` and the returned `changeId`. The usual undo rules apply. All three write permissions must be enabled, the session must be active and the page must be unchanged since the batch. `list_history` shows whether a change is still eligible.
+
+A batch accepts up to 100 existing paragraphs, list items and code blocks. Replace code as text. For paragraphs and lists, `format` follows `format_block` and applies to the resulting text. The optional `start` and `end` are UTF-16 offsets with an exclusive end. Use `checked` on tasks and `collapsed` on toggles. Database rows use the database tools.
+
 ## Arrange and export an Edgeless diagram
 
 Ask Codex to draw two rectangles, add icons, set the font to 18 px and use dashed borders. Then ask for a connector labelled **Sync** with arrows at both ends. Use **no arrows** for a plain line. For precise placement, specify attachment points as fractions of the bounding box. For example, `[1, 0.5]` is the middle of the right edge. Waypoints are absolute canvas coordinates. Use straight or orthogonal connectors with waypoints. An empty list returns to automatic routing.
@@ -134,6 +161,14 @@ Call `export_canvas` with `{"docId":"diagram-id","format":"png","imageOnly":true
 For an editable file, use `{"docId":"diagram-id","format":"svg"}`. Shapes, curves, labels, strokes, frames, note text and charts remain vector objects. The separate MCP preview is a PNG. The SVG contains no embedded image and reports `embeddedRaster: false`. Bitmap originals appear as labelled placeholders with a `BITMAP_PLACEHOLDER` warning. Choose PNG to include supported local bitmap attachments. Up to 12 images of 4 MiB each are read per export. Check `warningCount` and `warnings` for unavailable images, missing endpoints and simplified blocks. Rich notes, tables, floating sheets and handwriting may differ from the editor.
 
 On `CANVAS_TIMEOUT`, check `workspace_status` and retry with `imageOnly: true` or a smaller area. On `REVISION_CONFLICT`, refresh `list_canvas` and retry. A crop sets the visible area. Partially intersecting objects may still contain text outside the viewport.
+
+### Export linked database views
+
+Ask the client to “Export the full Edgeless page as SVG and check the warnings.” The source page can be closed. The next export reads the current database, applies the view’s filter and sort order, and draws a table, list, gallery or dashboard. A narrow table can switch to labelled records. PNG and SVG use the same layout. Changing the source updates subsequent exports. Files already saved remain snapshots.
+
+The current workspace must permit reading both pages. If the source is missing, in the trash, inaccessible or still loading after 2.5 seconds, the view shows an availability message with `LINKED_SOURCE_UNAVAILABLE`. If permissions or source data change during rendering, retry the export after checking access.
+
+For large reports, check `warnings`. Record views show up to 100 rows and 1,000 cells. Dashboards aggregate the filtered rows and display up to 12 widgets and 50 groups per chart, combining any remaining ring segments. `LINKED_VIEW_TRUNCATED` marks shortened views. Sources above 100 properties or 100,000 row-property pairs show a size summary with `LINKED_SOURCE_LIMIT`. Use a smaller area for canvases with more than 16 external source pages.
 
 ## Connect data across pages
 

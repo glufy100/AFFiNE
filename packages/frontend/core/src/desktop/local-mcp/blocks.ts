@@ -187,7 +187,7 @@ function offset(value: string, index: number) {
   return index;
 }
 
-function format(store: Store, block: BlockModel, args: Args<'format_block'>) {
+function planFormat(block: BlockModel, args: Args<'format_block'>) {
   const { kind, expectedText, link } = args;
   const start = offset(expectedText, args.start ?? 0);
   const end = offset(expectedText, args.end ?? expectedText.length);
@@ -212,26 +212,169 @@ function format(store: Store, block: BlockModel, args: Args<'format_block'>) {
     )
   )
     throw new McpError('Do not replace a page mention with a URL.');
+  let props;
   if (kind) {
     const list = ['bulleted', 'numbered', 'todo'].includes(kind);
     if (list !== (block.flavour === 'affine:list'))
       throw new McpError(
         'Choose a kind within the current paragraph or list family.'
       );
-    const props = list
+    props = list
       ? { type: kind }
       : kind === 'toggle'
         ? { type: 'text', foldable: true }
         : { type: kind, foldable: false, collapsed: false };
-    store.updateBlock(block, props);
   }
-  if (inline) block.text?.format(start, end - start, style);
-  return summary(block);
+  return {
+    props,
+    applyInline() {
+      if (inline) block.text?.format(start, end - start, style);
+    },
+  };
+}
+
+type NoteChange = Args<'batch_blocks'>['operations'][number];
+
+function notePlan(store: Store, op: NoteChange) {
+  const block = requireBlock(store, op.blockId);
+  const seen = new Set<string>();
+  for (
+    let node: BlockModel | null | undefined = block;
+    node;
+    node = node.parent
+  ) {
+    if (seen.has(node.id) || node.flavour === 'affine:database')
+      throw new McpError('Choose a note block outside a database.');
+    seen.add(node.id);
+    if ((node.props as Record<string, unknown>).lockedBySelf)
+      throw new McpError('Locked block or parent.', 'BLOCK_LOCKED');
+    if (node.flavour === 'affine:note') break;
+    if (!node.parent) throw new McpError('Choose a block inside a note.');
+  }
+  const { expectedText, checked, collapsed, format } = op;
+  const text = block.text;
+  if (
+    !text ||
+    !['affine:paragraph', 'affine:list', 'affine:code'].includes(block.flavour)
+  )
+    throw new McpError('Choose a paragraph, list item or code block.');
+  if (text.toString() !== expectedText || text.length !== expectedText.length)
+    throw new McpError(
+      'Block text changed. Read list_blocks again.',
+      'TEXT_CONFLICT'
+    );
+  const props = block.props as Record<string, unknown>;
+  const next = op.text ?? expectedText;
+  if (
+    next === expectedText &&
+    checked === undefined &&
+    collapsed === undefined &&
+    !format
+  )
+    throw new McpError('Supply a change for each block.');
+  if (checked !== undefined && (format?.kind ?? props.type) !== 'todo')
+    throw new McpError('Select a task to change checked.');
+  if (
+    collapsed !== undefined &&
+    !(format?.kind ? format.kind === 'toggle' : props.foldable)
+  )
+    throw new McpError('Select a collapsible paragraph.');
+  if (format && block.flavour === 'affine:code')
+    throw new McpError('Choose a paragraph or list for formatting.');
+  if (
+    format?.link &&
+    next !== expectedText &&
+    marks(block)?.some(m => 'targetDocId' in m)
+  )
+    throw new McpError(
+      'Edit text and add links separately on blocks with page mentions.'
+    );
+  const style =
+    format &&
+    planFormat(block, {
+      ...format,
+      blockId: block.id,
+      docId: store.id,
+      expectedText: next,
+    });
+  const updates = {
+    ...style?.props,
+    ...(checked !== undefined ? { checked } : {}),
+    ...(collapsed !== undefined ? { collapsed } : {}),
+  };
+  const before = {
+    text: expectedText,
+    type: props.type,
+    checked: props.checked,
+    foldable: props.foldable,
+    collapsed: props.collapsed,
+  };
+  return {
+    result: {
+      blockId: block.id,
+      before,
+      after: { ...before, ...updates, text: next },
+      format,
+    },
+    apply() {
+      if (next !== expectedText) patchText(text, expectedText, next);
+      if (Object.keys(updates).length) store.updateBlock(block, updates);
+      style?.applyInline();
+    },
+  };
+}
+
+function batchBlocks(store: Store, args: Args<'batch_blocks'>) {
+  const preview = args.preview !== false;
+  if (!preview && !args.expectedRevision)
+    throw new McpError(
+      'Preview first and supply expectedRevision.',
+      'REVISION_REQUIRED'
+    );
+  // Resolve every target against the same snapshot. No temporary writes or
+  // editor undo entries are needed to calculate the before/after preview.
+  const seen = new Set<string>();
+  const plans = args.operations.map((op, index) => {
+    try {
+      if (seen.has(op.blockId))
+        throw new McpError(
+          'Combine changes to the same block.',
+          'DUPLICATE_TARGET'
+        );
+      seen.add(op.blockId);
+      return notePlan(store, op);
+    } catch (error) {
+      if (!(error instanceof McpError)) throw error;
+      throw new McpError(error.message, error.code, {
+        blockId: op.blockId,
+        field: 'operations.' + index,
+      });
+    }
+  });
+  const results = plans.map(p => p.result);
+  if (JSON.stringify(results).length > 2_500_000)
+    throw new McpError(
+      'Split this batch into smaller requests.',
+      'BATCH_LIMIT'
+    );
+  if (!preview) {
+    store.captureSync();
+    try {
+      // Propagate exceptions to the session recorder for rollback.
+      store.spaceDoc.transact(() => {
+        for (const plan of plans) plan.apply();
+      }, store.spaceDoc.clientID);
+    } finally {
+      store.captureSync();
+    }
+  }
+  return { preview, results };
 }
 
 export function editNote(
   store: Store,
   call: Call<
+    | 'batch_blocks'
     | 'move_block'
     | 'format_block'
     | 'insert_page_mention'
@@ -242,6 +385,7 @@ export function editNote(
     | 'delete_block'
   >
 ) {
+  if (call.name === 'batch_blocks') return batchBlocks(store, call.args);
   if (call.name === 'list_blocks') {
     const page = pageOf(walk(store), call.args.offset, 25);
     return { ...page, results: page.results.map(summary) };
@@ -327,7 +471,12 @@ export function editNote(
     const p = block.props as Record<string, unknown>;
     if (call.name !== 'edit_block' && block.flavour === 'affine:code')
       throw new McpError('Choose a paragraph or list.');
-    if (call.name === 'format_block') return format(store, block, call.args);
+    if (call.name === 'format_block') {
+      const plan = planFormat(block, call.args);
+      if (plan.props) store.updateBlock(block, plan.props);
+      plan.applyInline();
+      return summary(block);
+    }
     if (call.name === 'insert_page_mention') {
       const at = offset(expectedText, call.args.at ?? expectedText.length);
       block.text.insert(' ', at, {

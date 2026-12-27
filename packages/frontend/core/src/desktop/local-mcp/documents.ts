@@ -106,6 +106,7 @@ async function list(
 
 export async function executeTool(access: Access, call: LocalMcpCall) {
   const capture = new Set([
+    'batch_blocks',
     'edit_block',
     'format_block',
     'move_block',
@@ -171,6 +172,7 @@ export async function executeTool(access: Access, call: LocalMcpCall) {
     'nextOffset' in result ? { hasMore: result.nextOffset !== null } : {};
   return {
     ...(target ? { docId: target.docId, revision: target.revision } : {}),
+    ...(target?.changeId ? { changeId: target.changeId } : {}),
     ...result,
     ...page,
     ...paged,
@@ -514,6 +516,7 @@ async function dispatch(access: Access, call: LocalMcpCall) {
         true
       );
     }
+    case 'batch_blocks':
     case 'move_block':
     case 'format_block':
     case 'list_blocks':

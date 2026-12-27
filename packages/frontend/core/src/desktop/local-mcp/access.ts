@@ -34,7 +34,12 @@ export type Access = {
   services?: Services;
   session?: SessionLog;
   capture?: LocalMcpCall;
-  target?: { docId: string; expectedRevision?: string; revision?: string };
+  target?: {
+    docId: string;
+    expectedRevision?: string;
+    revision?: string;
+    changeId?: string;
+  };
   grants?: () => { create: boolean; edit: boolean; delete: boolean };
   docs: DocsService;
   guard: GuardService;
@@ -101,7 +106,11 @@ export async function withPage<T>(
             doc.blockSuiteDoc,
             access.capture,
             () => docs.open(id).release,
-            execute
+            execute,
+            changeId => {
+              if (target && access.capture?.name === 'batch_blocks')
+                target.changeId = changeId;
+            }
           )
         : await execute();
     if (target && doc.blockSuiteDoc.spaceDoc)
