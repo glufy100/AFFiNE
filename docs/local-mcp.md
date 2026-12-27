@@ -297,6 +297,8 @@ On `CANVAS_TIMEOUT`, check `workspace_status` and retry with `imageOnly: true` o
 
 Ask the client to “Export the full Edgeless page as SVG and check the warnings.” The source page can be closed. The next export reads the current database, applies the view’s filter and sort order, and draws a table, list, gallery or dashboard. A narrow table can switch to labelled records. PNG and SVG use the same layout. Changing the source updates subsequent exports. Files already saved remain snapshots.
 
+The same renderer also draws synced paragraphs, lists, code and simple tables, dashboards backed by tables or spreadsheets, and the visible title of action buttons (without executing actions or exposing their configuration). In both Note and Edgeless, click the linked widget header to select it; double-click the enclosing note first in Edgeless. Inputs, filters and buttons remain interactive.
+
 The current workspace must permit reading both pages. If the source is missing, in the trash, inaccessible or still loading after 2.5 seconds, the view shows an availability message with `LINKED_SOURCE_UNAVAILABLE`. If permissions or source data change during rendering, retry the export after checking access.
 
 For large reports, check `warnings`. Record views show up to 100 rows and 1,000 cells. Dashboards aggregate the filtered rows and display up to 12 widgets and 50 groups per chart, combining any remaining ring segments. `LINKED_VIEW_TRUNCATED` marks shortened views. Sources above 100 properties or 100,000 row-property pairs show a size summary with `LINKED_SOURCE_LIMIT`. Use a smaller area for canvases with more than 16 external source pages.

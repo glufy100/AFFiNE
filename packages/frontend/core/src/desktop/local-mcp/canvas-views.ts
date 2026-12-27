@@ -1,3 +1,4 @@
+import { readDashboardSheet } from '@affine/core/blocksuite/chart/dashboard-sheet';
 import {
   colors,
   type DashboardData,
@@ -5,11 +6,20 @@ import {
   defaultTiles,
   pointsFor,
 } from '@affine/core/blocksuite/linked-data/dashboard-data';
-import { databaseData } from '@affine/core/blocksuite/linked-data/dashboard-source';
+import { accepts } from '@affine/core/blocksuite/linked-data/data';
+import {
+  databaseData,
+  tableData,
+} from '@affine/core/blocksuite/linked-data/dashboard-source';
 import { label } from '@affine/core/blocksuite/linked-data/labels';
 import type { LinkedDataModel } from '@affine/core/blocksuite/linked-data/model';
 import { renderChart } from '@affine/core/components/spreadsheet/chart-image';
-import type { DatabaseBlockModel } from '@blocksuite/affine/model';
+import { hasSpreadsheetCells } from '@affine/core/components/spreadsheet/model';
+import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
+import type {
+  DatabaseBlockModel,
+  TableBlockModel,
+} from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 
 import { append, ink } from './canvas-svg';
@@ -105,34 +115,143 @@ export function drawLinkedView(
     svg.setAttribute('height', String(used));
     return used;
   }
-  if (!block || block.flavour !== 'affine:database') {
+  if (view.props.kind === 'sync') {
+    if (!block || !accepts(block, 'sync')) {
+      warnings.push({ elementId: view.id, code: 'LINKED_SOURCE_UNAVAILABLE' });
+      message(label('missing'));
+      return finish();
+    }
+    text(label('synced'), 1, 21, width - 2, 15, 650);
+    y = 33;
+    if (block.flavour === 'affine:table') {
+      const table = block as TableBlockModel;
+      const byOrder = (a: { order: string }, b: { order: string }) =>
+        a.order.localeCompare(b.order);
+      const columns = Object.values(table.props.columns).sort(byOrder);
+      const rows = Object.values(table.props.rows).sort(byOrder);
+      if (columns.length && columns.length <= 100) {
+        const w = width / columns.length;
+        const maxRows = Math.min(100, Math.floor(1000 / columns.length));
+        for (const [i, row] of rows.slice(0, maxRows).entries()) {
+          if (y + 28 > height) {
+            truncated = true;
+            break;
+          }
+          rect(0, y, width, 28, i % 2 ? '#f5f7fa' : '#ffffff', 0, border);
+          columns.forEach((column, j) => {
+            const value =
+              table.props.cells[
+                row.rowId + ':' + column.columnId
+              ]?.text.toString() ?? '';
+            text(value, j * w + 5, y + 19, w - 10);
+          });
+          y += 28;
+        }
+        truncated ||= rows.length > maxRows;
+      } else if (columns.length) truncated = true;
+    } else {
+      const props = block.props as Record<string, unknown>;
+      const prefix = props.type === 'todo' ? (props.checked ? '☑ ' : '☐ ') : '';
+      const content = prefix + (block.text?.toString() ?? '');
+      for (const line of content.slice(0, 12000).split('\n').slice(0, 100)) {
+        if (y + 22 > height) {
+          truncated = true;
+          break;
+        }
+        // Wrap by measured text width instead of silently omitting long lines.
+        const chars = Array.from(line);
+        let chunk = '';
+        if (measure) measure.font = '400 13px system-ui, sans-serif';
+        for (const char of chars) {
+          const candidate = chunk + char;
+          if (
+            chunk &&
+            (measure?.measureText(candidate).width ?? candidate.length * 8) >
+              width - 12
+          ) {
+            if (y + 22 > height) {
+              truncated = true;
+              break;
+            }
+            text(chunk, 6, y + 16, width - 12);
+            y += 22;
+            chunk = char;
+          } else chunk = candidate;
+        }
+        if (truncated || y + 22 > height) {
+          truncated = true;
+          break;
+        }
+        text(chunk, 6, y + 16, width - 12);
+        y += 22;
+      }
+      truncated ||= content.length > 12000 || content.split('\n').length > 100;
+    }
+    return finish();
+  }
+  const sheetDashboard =
+    layout === 'dashboard' &&
+    !!source?.sheet &&
+    store &&
+    hasSpreadsheetCells(store)
+      ? store
+      : undefined;
+  const tableDashboard =
+    layout === 'dashboard' && block?.flavour === 'affine:table';
+  if (
+    !sheetDashboard &&
+    !tableDashboard &&
+    (!block || block.flavour !== 'affine:database')
+  ) {
     warnings.push({ elementId: view.id, code: 'LINKED_SOURCE_UNAVAILABLE' });
     message(label('missing'));
     return finish();
   }
-  const db = block as DatabaseBlockModel;
+  const db =
+    block?.flavour === 'affine:database'
+      ? (block as DatabaseBlockModel)
+      : undefined;
   // Bound the source work separately from the number of cells we paint.
   if (
-    db.children.length * Math.max(db.props.columns.length, 1) > 100000 ||
-    db.props.columns.length > 100
+    (db &&
+      (db.children.length * Math.max(db.props.columns.length, 1) > 100000 ||
+        db.props.columns.length > 100)) ||
+    (sheetDashboard && spreadsheetMap(sheetDashboard.spaceDoc).size > 100000) ||
+    (tableDashboard &&
+      Object.keys((block as TableBlockModel).props.rows).length *
+        Object.keys((block as TableBlockModel).props.columns).length >
+        100000)
   ) {
     warnings.push({ elementId: view.id, code: 'LINKED_SOURCE_LIMIT' });
     message(
-      label('linked') +
-        ' · ' +
-        db.children.length +
-        ' × ' +
-        db.props.columns.length
+      db
+        ? label('linked') +
+            ' · ' +
+            db.children.length +
+            ' × ' +
+            db.props.columns.length
+        : label('linked') + ' · ' + label('missing')
     );
     return finish();
   }
-  const data = databaseData(db);
+  const data = sheetDashboard
+    ? readDashboardSheet(sheetDashboard)
+    : tableDashboard
+      ? tableData(block as TableBlockModel)
+      : databaseData(db!);
   const rows = dashboardRows(data, filter, order);
   const fields = data.fields;
-  const types = new Map(db.props.columns.map(c => [c.id, c.type]));
+  const types = new Map(db?.props.columns.map(c => [c.id, c.type]) ?? []);
   const subtitle = label(layout) + '  ·  ' + rows.length;
   text(
-    db.props.title.toString() || label('empty'),
+    db?.props.title.toString() ||
+      label(
+        sheetDashboard
+          ? 'sheetSource'
+          : tableDashboard
+            ? 'sourceTable'
+            : 'empty'
+      ),
     1,
     21,
     width < 240 ? width - 2 : width - 130,

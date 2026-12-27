@@ -1,4 +1,5 @@
 import { getOrCreateI18n } from '@affine/i18n';
+import { watch } from '@blocksuite/affine/global/lit';
 import { RefNodeSlotsProvider } from '@blocksuite/affine/inlines/reference';
 import { BlockComponent } from '@blocksuite/affine/std';
 import { PlayIcon, SettingsIcon } from '@blocksuite/icons/lit';
@@ -16,6 +17,7 @@ import { editor } from './button-editor';
 import { databases, describe, runActions } from './button-runner';
 import { label } from './labels';
 import type { ButtonModel } from './model';
+import { installWidgetSelection } from './selection';
 import { styles } from './styles';
 
 // Darker fills keep the white label legible on each button color.
@@ -140,6 +142,7 @@ export class ActionButtonBlock extends BlockComponent<ButtonModel> {
     super.connectedCallback();
     this.setAttribute(RANGE_SYNC_EXCLUDE_ATTR, 'true');
     this.contentEditable = 'false';
+    installWidgetSelection(this);
     const i18n = getOrCreateI18n();
     const refresh = () => this.requestUpdate();
     i18n.on('languageChanged', refresh);
@@ -342,6 +345,6 @@ export class ActionButtonBlock extends BlockComponent<ButtonModel> {
               </div>`
       }
       ${this.message && this.message !== 'finished' ? html`<div role="alert">${label(this.message)}</div>` : nothing}
-    </section>`;
+    </section><affine-block-selection .selected=${watch(this.selected$)}></affine-block-selection>`;
   }
 }
