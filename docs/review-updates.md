@@ -26,3 +26,11 @@ Step 07 combines several interdependent prototypes. For smaller code reviews wit
 - MCP schema changes: `packages/frontend/apps/electron/src/main/local-mcp/tools.ts`; this shared integration file also exposes the drawing and data operations.
 
 Review the [roadmap](../ROADMAP.md) for what has been tested and the remaining limitations. The Mac edition was tested locally. A complete cross-platform release is still a separate build and validation task.
+
+## Edition integration validation
+
+The Community branch uses the verified editor revision. The equivalent commits were applied independently to Classic, rather than merging Community's removed payment implementation. The changed editor code is identical between editions, apart from edition-specific translation resources and documentation. No backend payment files were changed by the Classic integration.
+
+Classic: TypeScript, its own production renderer build and six isolated desktop scenarios passed (explicit spreadsheet/layout application, diagram presets and pens, linked block selection, linked export permissions, first-launch guide and reopening the guide in a second workspace). The local tests reuse the shared macOS Electron/native binary because its source is identical across editions. They do not verify remote payment, account services or platform installers.
+
+The source-only integration does not publish new binaries. Run the existing full build workflow when ready to validate a release.
