@@ -552,7 +552,7 @@ function shapePatch(
   };
 }
 
-function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
+export function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
   const surface = surfaceOf(store);
   const preview = args.preview !== false;
   if (!preview && !args.expectedRevision)

@@ -44,49 +44,61 @@ function area(range: string) {
     throw new McpError('Limit each range to 50000 cells.');
   return { ...box, width, height };
 }
-async function checkLink(access: Access, docId: string, op: Link) {
+export function validateLink(
+  source: Store,
+  docId: string,
+  op: Link,
+  pendingDestinations: string[] = []
+) {
   const target = area(op.range);
   if (!!op.sourceRange === !!op.databaseId)
     throw new McpError('Choose a sourceRange or a databaseId.');
-  return withPage({ ...access, capture: undefined }, op.sourceDocId, source => {
-    if (op.sourceRange) {
-      const from = area(op.sourceRange);
-      if (
-        op.sourceDocId === docId ||
-        from.width !== target.width ||
-        from.height !== target.height ||
-        op.columns ||
-        op.header !== undefined
-      )
-        throw new McpError('Select a matching rectangle on another page.');
-      if (
+
+  if (op.sourceRange) {
+    const from = area(op.sourceRange);
+    if (
+      op.sourceDocId === docId ||
+      from.width !== target.width ||
+      from.height !== target.height ||
+      op.columns ||
+      op.header !== undefined
+    )
+      throw new McpError('Select a matching rectangle on another page.');
+    if (
+      pendingDestinations.some(range => overlaps(from, area(range))) ||
+      (source.spaceDoc.share.has(spreadsheetKey) &&
         links(spreadsheetMap(source.spaceDoc)).some(l =>
           overlaps(from, area(l.range))
-        )
-      )
-        throw new McpError('Link directly to the original range.');
-    } else if (op.databaseId) {
-      const db = chartSource(source, op.databaseId, true);
-      if (!db) throw new McpError('Database unavailable.');
-      const columns = op.columns ?? db.columns.map(c => c.id);
-      if (
-        columns.length !== target.width ||
-        columns.some(id => !db.columns.some(c => c.id === id))
-      )
-        throw new McpError(
-          'Match the destination width to valid database column IDs.'
-        );
-      return { ...op, columns };
-    }
-    return op;
-  });
+        ))
+    )
+      throw new McpError('Link directly to the original range.');
+  } else if (op.databaseId) {
+    const db = chartSource(source, op.databaseId, true);
+    if (!db) throw new McpError('Database unavailable.');
+    const columns = op.columns ?? db.columns.map(c => c.id);
+    if (
+      columns.length !== target.width ||
+      columns.some(id => !db.columns.some(c => c.id === id))
+    )
+      throw new McpError(
+        'Match the destination width to valid database column IDs.'
+      );
+    return { ...op, columns };
+  }
+  return op;
 }
 
 export async function batchSpreadsheet(access: Access, args: Batch) {
   const checked: Operation[] = [];
   for (const op of args.operations)
     checked.push(
-      op.kind === 'link' ? await checkLink(access, args.docId, op) : op
+      op.kind === 'link'
+        ? await withPage(
+            { ...access, capture: undefined },
+            op.sourceDocId,
+            source => validateLink(source, args.docId, op)
+          )
+        : op
     );
   return withPage(
     access,

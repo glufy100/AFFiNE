@@ -37,8 +37,8 @@ Repère initial : les tests Dot du 27 décembre à 11 h 27 ont observé 101 outi
 | Étape | Périmètre | Dépendances | Statut initial |
 |---|---|---|---|
 | 01 | Audit et fondations | Aucune | Validée avec les limites documentées |
-| 02 | Recherche globale et audit MCP | 01 | Prête pour validation avec limites |
-| 03 | Transactions multi-documents et fiabilité MCP | 01–02 | À faire |
+| 02 | Recherche globale et audit MCP | 01 | Validée avec les limites documentées |
+| 03 | Transactions multi-documents et fiabilité MCP | 01–02 | Prête pour validation avec limites |
 | 04 | Grille et placement | 01–03 | À faire |
 | 05 | Connecteurs avancés | 04 | À faire |
 | 06 | Groupes, conteneurs et calques | 04–05 | À faire |
@@ -117,10 +117,10 @@ Une étape est « validée » seulement lorsque Louis l'approuve. Une fonctionna
 
 ### Validation de l'étape
 
-- [ ] Preview : aucun changement ; succès normal, erreur de validation, conflit de révision, erreur en milieu de traitement et récupération vérifiés.
-- [ ] Échec/annulation ne détruit pas les éditions concurrentes ; garanties et limitations démontrées.
-- [ ] Redémarrage : activation antérieure persistée, désactivation antérieure conservée, permissions inchangées.
-- [ ] Deux espaces de test indépendants, refus strict des accès non autorisés.
+- [x] Preview : aucun changement ; succès normal, erreur de validation, conflit de révision, erreur en milieu de traitement et récupération vérifiés.
+- [x] Échec/annulation ne détruit pas les éditions concurrentes ; garanties et limitations démontrées.
+- [x] Redémarrage : activation antérieure persistée, désactivation antérieure conservée, permissions inchangées. Vérifié au niveau des préférences en processus séparés. Relance macOS reportée à 09.
+- [x] Deux espaces de test indépendants, refus strict des accès non autorisés.
 
 ## Étape 04 — Grille et placement précis
 
@@ -409,7 +409,7 @@ Le correctif séparé `d03ed13` inclut les contrôles de révision, le catalogue
 
 ### Bilan étape 02 — Recherche globale et audit du MCP
 
-**Prête pour validation avec limites · 27 décembre 2026 · `affine-community`**. Louis a validé l’étape 01 avec ses limites. Validation de 02 en attente. Aucun travail sur 03.
+**Prête pour validation avec limites · 27 décembre 2026 · `affine-community`**. Louis a validé l’étape 01 avec ses limites. Étape 02 ensuite validée par Louis avant le début de 03.
 
 - **Références Git.** Départ `a552365`, correctif préalable `d03ed13`, réalisation `937c55c`. Le repère local `roadmap/02-search-audit` inclut ce journal. Aucun envoi distant.
 - **Recherche.** [search.ts](packages/frontend/core/src/desktop/local-mcp/search.ts) réunit les lectures de `doc_search` et `search_data`. Notes, bases et propriétés, tableaux, valeurs brutes ou calculées, textes de formes et libellés de liens sont localisés par page et identifiants. Le résultat inclut le chemin AFFiNE, le contexte et la date de modification quand elle est disponible. Les occurrences d’un même bloc donnent à Dot les éléments pour comparer deux affirmations. Aucun verdict automatique sur leur sens ou leur date.
@@ -433,6 +433,29 @@ Cinq autres scénarios existants distincts ont réussi sur les compilations inte
 
 **Limites.** La recherche globale visite au plus 200 pages candidates par appel et fournit une reprise. Un audit refuse un périmètre trop large au lieu de déclarer un résultat partiel sain. Réduire le périmètre si plus de 200 pages lisibles ou si le budget de 12 secondes est dépassé. Deux audits séparés ne comparent pas leurs doublons. Les règles utilisent les noms de propriétés ou la première ligne du tableur et ne déduisent pas le réseau. Les scénarios ne couvrent pas chaque forme de donnée corrompue, les gros espaces, les autres plateformes, Dot en personne ou la synchronisation distante. Seuls des profils et documents locaux fictifs ont été utilisés. Aucun accès aux documents personnels ni à Proxmox.
 
-**Retour arrière.** Pour isoler la version antérieure à 02 tout en conservant la protection des aperçus, utiliser une copie de `d03ed13`. Aucun retour arrière de données n’est requis. Attendre la validation explicite de Louis avant l’étape 03.
+**Retour arrière.** Pour isoler la version antérieure à 02 tout en conservant la protection des aperçus, utiliser une copie de `d03ed13`. Aucun retour arrière de données n’est requis. Validation de 02 reçue.
+
+### Bilan étape 03 — Transactions multi-pages et fiabilité MCP
+
+**Prête pour validation avec limites · 27 décembre 2026 · `affine-community`**. Louis a validé 02. Départ `c203967`. Le repère Git local `roadmap/03-batch-documents` identifie le commit de cette étape, journal inclus. Aucun envoi distant.
+
+#### Décisions et périmètre
+
+- **Correction de 02.** [Audit des références](packages/frontend/core/src/desktop/local-mcp/workspace-audit.ts), [graphiques](packages/frontend/core/src/desktop/local-mcp/audit.ts) et projections temporaires `live-sources.ts` / `live-values.ts`. Un refus de lecture, une page inconnue localement ou une source externe non vérifiable donnent `SOURCE_INACCESSIBLE`, sans dévoiler la cible. Un bloc absent sur une page lisible, une référence malformée ou une cible en corbeille dont la lecture est autorisée restent signalés comme cassés.
+- **API.** [Catalogue Electron](packages/frontend/apps/electron/src/main/local-mcp/tools.ts), [coordinateur](packages/frontend/core/src/desktop/local-mcp/batch-documents.ts) et [guide avec exemple et récupération](docs/local-mcp.md#coordinate-changes-across-pages-with-dot). `batch_documents` rassemble les schémas et moteurs de `blocks.ts`, `sheet-batch.ts` et `canvas.ts`. Les appels existants conservent leur signature. Un identifiant par sous-lot, un sous-lot par outil et page, au plus 16 sous-lots et huit pages avec les sources. Aucune migration.
+- **Préparation.** Par défaut, aperçu sans écriture ni historique. Les contrôles portent sur l’espace connecté, le cumul des droits MCP, la lecture et la modification par page, les préconditions de chaque moteur, les sources et les révisions. Pour appliquer, fournir `preview:false`, chaque `expectedRevision` et les révisions des sources en lecture seule. La liaison à une plage elle-même liée dans le lot est refusée.
+- **Écriture et annulation.** [Session](packages/frontend/core/src/desktop/local-mcp/session.ts), `connection.ts` et `documents.ts`. Une transaction Yjs par page, sans attente entre écritures. Révision et droits revérifiés. `undo_change` utilise le `changeId` du lot et son `undoDocId` comme `docId`. Les trois permissions d’écriture restent nécessaires. Seules les transactions du lot sont capturées. Toute édition ultérieure d’une page modifiée invalide l’annulation globale. Historique en mémoire, huit changements annulables au maximum.
+- **Limite CRDT.** Aucune atomicité entre documents. Les états intermédiaires peuvent être synchronisés. Une exception Yjs peut déjà avoir écrit. Le coordinateur tente donc une compensation en ordre inverse, y compris sur la page en échec. `BATCH_ROLLED_BACK` implique de relire les révisions. En cas de `PARTIAL_COMMIT`, `PARTIAL_UNDO`, arrêt brutal ou réponse perdue, relire les pages, rapprocher les opérations de l’aperçu et de l’historique, conserver les éditions concurrentes et prévisualiser seulement les corrections restantes. Aucun journal durable de récupération.
+
+#### Preuves ciblées
+
+| Contrôle | Résultat |
+| --- | --- |
+| [Vitest multi-pages](packages/frontend/core/src/desktop/local-mcp/batch-documents.spec.ts), [catalogue](packages/frontend/apps/electron/test/local-mcp/server.spec.ts), sessions et gestionnaires Electron | 18 tests sélectionnés réussis dans quatre fichiers, 7 hors périmètre ignorés. Documents Yjs fictifs, trois moteurs réels, modèles de l’éditeur et onglets simulés. Aperçu sans création de feuille, succès, révisions et texte périmés, droits refusés ou révoqués, liens, erreurs d’audit, annulation et expiration. |
+| Pannes injectées | Exception après écriture dans la seconde page, compensation des deux pages puis reprise après relecture. Avec édition concurrente, la saisie est conservée et la page signalée. Un changement en cours d’annulation provoque `PARTIAL_UNDO` sans écrasement. |
+| Persistance et isolation | Trois processus Node distincts ont utilisé les fonctions de `preferences.ts` sur un profil temporaire. A avec édition seule et B en lecture seule, relecture A → B → A, désactivation immédiate de B, puis seul A au redémarrage suivant avec ses droits initiaux. Le test des gestionnaires refuse le contrôle d’un autre onglet. |
+| Vérifications statiques | Oxfmt et Oxlint sur les 14 fichiers TypeScript concernés. `tsc -b` ciblé sur Core et Electron dans la copie isolée. Aucun diagnostic final. |
+
+**Limites et suite.** Les tests de redémarrage couvrent les préférences dans des processus séparés. Le redémarrage de l’application macOS, les gestes réels, Dot, le rendu et la synchronisation distante restent à vérifier. À la demande de Louis, les builds macOS complets et la régression générale sont reportés à la fin de 09. Aucun document personnel, compte, serveur ou binaire installé modifié. Pour revenir au code précédent, utiliser une copie de `c203967`. Le retour de version ne défait pas les écritures de contenu. **Arrêt avant 04 jusqu’à validation explicite de Louis.**
 
 **Démarrage : exécuter uniquement l'étape 01.**

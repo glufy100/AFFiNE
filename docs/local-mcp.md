@@ -81,7 +81,7 @@ Call `audit_document` with exactly one target. Use `{"docId":"D"}` for one page,
 
 - Replace `IP` and `Network` with unique property names or first-row headings in your data. Use up to four grouping fields, such as routing domain and VLAN together. The same field names allow comparisons across pages. IP rules require an explicit group. No network is inferred from an address. The ignore list applies to the whole rule.
 - Use `{"kind":"value","field":"Asset ID"}` for exact, case-sensitive identifiers. Grouping is optional for this rule. Only original rows are compared. Missing or ambiguous headings, blank groups, malformed IPv4 addresses and excluded values do not count. Inspect `checked` in rule order. Zero comparisons do not establish uniqueness.
-- Inspect `findings` for severity, code, location, revision, evidence and suggested action. A repeated value identifies the previous record in `evidence.previous`. A target marked unavailable may be private, missing or in the trash. Verify access before proposing a correction. Ordinary reciprocal mentions do not count as spreadsheet cycles.
+- Inspect `findings` for severity, code, location, revision, evidence and suggested action. A repeated value identifies the previous record in `evidence.previous`. `SOURCE_INACCESSIBLE` means the source could not be verified. Check workspace access and sync before suggesting repairs. `BROKEN_REFERENCE` and `BROKEN_VIEW` indicate a malformed reference, a readable target in the trash or a verified missing or incompatible object. Ordinary reciprocal mentions do not count as spreadsheet cycles.
 - An audit returns up to 200 findings by default. Set `limit` to 1–100 for smaller batches and follow `nextOffset`. Each call checks the full selected scope so comparisons cross page boundaries. On `AUDIT_LIMIT`, narrow the scope. Limits include 200 readable pages, 12 seconds, 1,000 range edges, 100,000 row checks and 10,000 findings. Separate audits cannot compare records across their boundaries.
 
 Search and audit never repair a document. Review the evidence and obtain a fresh preview for any separate edit.
@@ -137,6 +137,43 @@ Ask the client to “Preview changing the heading to **Ready**, checking the rev
 3. To undo, call `undo_change` with that page’s `docId` and the returned `changeId`. The usual undo rules apply. All three write permissions must be enabled, the session must be active and the page must be unchanged since the batch. `list_history` shows whether a change is still eligible.
 
 A batch accepts up to 100 existing paragraphs, list items and code blocks. Replace code as text. For paragraphs and lists, `format` follows `format_block` and applies to the resulting text. The optional `start` and `end` are UTF-16 offsets with an exclusive end. Use `checked` on tasks and `collapsed` on toggles. Database rows use the database tools.
+
+## Coordinate changes across pages with Dot
+
+In the connected workspace, ask Dot to preview the note and spreadsheet changes together. Use `discover_tools` with `{"domain":"workspace"}` to see `batch_documents`. Preview requires the same permissions as applying the changes. Each tool keeps its existing operation format.
+
+For example, replace the sample IDs with those from `list_blocks` and `read_spreadsheet`. Send this to `batch_documents`.
+
+```json
+{
+  "batches": [
+    {
+      "operationId": "update-heading",
+      "docId": "note-id",
+      "tool": "batch_blocks",
+      "operations": [{ "blockId": "heading-id", "expectedText": "Draft", "text": "Ready" }]
+    },
+    {
+      "operationId": "update-status",
+      "docId": "sheet-id",
+      "tool": "batch_spreadsheet",
+      "operations": [{ "kind": "cells", "cells": [{ "cell": "B2", "expected": "Draft", "value": "Ready" }] }]
+    }
+  ]
+}
+```
+
+1. Check `results` by `operationId` and `pages` by `docId`. Preview is the default. Keep the original values and the plan for recovery. To change a diagram too, include a `batch_canvas` entry with its own operation ID. Combine changes for the same tool on the same page in one entry. Use up to 16 entries across eight pages, including linked sources.
+2. After reviewing the preview, copy each page’s `revision` to `expectedRevision` **inside every matching entry**. Copy the returned `sources` array unchanged to the top level for read-only dependencies. Set `preview` to `false` at the top level. Submit the same operations. A changed page or source requires a new preview. A link must point directly to the original range.
+3. Check each page’s status and new revision. For a change that wrote data, keep `changeId` and `undoDocId`. To revert the changed pages together in this session, call `undo_change` with `{"docId":"<undoDocId>","changeId":"<changeId>"}`. This requires all three write permissions. A later edit to any changed page expires the whole undo. Undo history is temporary and limited to eight eligible changes.
+
+### Recover from an interrupted batch
+
+Each page has its own Yjs transaction. Sync can expose intermediate edits. A failure during application triggers a reverse-order rollback of changes that are still safe and permitted to undo.
+
+- `BATCH_ROLLED_BACK` means the attempted changes were reverted or no edit was made. Re-read revisions before retrying. Reverting content advances the document’s revision.
+- For `PARTIAL_COMMIT` or `PARTIAL_UNDO`, inspect `pages` and the associated `operationIds`. Check `recovery_required` pages first. For an interrupted undo, `unchanged` pages still need review because their original edits may remain. Compare the current blocks, cells and diagram elements with the saved preview and page history. Preserve subsequent edits. Preview only the outstanding corrections with fresh revisions.
+- If the application exits or a reply is lost, the outcome may be unknown. Read every affected page again before taking action. Never replay a creation or deletion blindly. No recovery journal is stored on disk.
 
 ## Arrange and export an Edgeless diagram
 

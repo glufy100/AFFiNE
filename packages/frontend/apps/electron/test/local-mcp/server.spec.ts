@@ -315,3 +315,54 @@ it('requires every grant used by a batch and advertises a permitted example', ()
           expect(parseCall(item.name, item.example, grants)).toBeDefined();
       }
 });
+
+it('requires the union of grants for multi-page previews and writes', () => {
+  const name = 'batch_documents';
+  const batches = [
+    {
+      operationId: 'a',
+      docId: 'A',
+      tool: 'batch_blocks',
+      operations: [{ blockId: 'line', expectedText: 'old', text: 'new' }],
+    },
+    {
+      operationId: 'b',
+      docId: 'B',
+      tool: 'batch_canvas',
+      operations: [
+        {
+          kind: 'shape',
+          shape: 'rect',
+          key: 'S',
+          bounds: { x: 0, y: 0, width: 150, height: 50 },
+        },
+        { kind: 'delete', elementId: 'old' },
+      ],
+    },
+  ];
+  for (const grants of [
+    read,
+    create,
+    { ...read, delete: true },
+    { ...create, edit: true },
+    { ...create, delete: true },
+    { ...read, edit: true, delete: true },
+  ]) {
+    expect(parseCall(name, { batches }, grants)).toBeUndefined();
+    expect(
+      parseCall(name, { batches, preview: false }, grants)
+    ).toBeUndefined();
+    const tool = discover(grants, false, 'workspace').results[0].tools.find(
+      t => typeof t !== 'string' && t.name === name
+    );
+    expect(!!tool).toBe(grants !== read);
+    if (tool && typeof tool !== 'string') {
+      expect(parseCall(name, tool.example, grants)).toBeDefined();
+      expect(tool).toHaveProperty('errors.PARTIAL_COMMIT');
+    }
+  }
+  expect(
+    parseCall(name, { batches }, { create: true, edit: true, delete: true })
+      ?.requiredGrants
+  ).toEqual(['edit', 'create', 'delete']);
+});

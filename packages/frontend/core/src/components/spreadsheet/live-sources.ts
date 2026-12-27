@@ -87,7 +87,8 @@ function createBinding(
     if (closed) return;
     const sources = new Map<string, (cell: string) => string>(),
       cells = new Map<string, string>(),
-      issues: string[] = [];
+      issues: string[] = [],
+      inaccessibleIssues = new Set<number>();
     for (const [id, source] of handles)
       sources.set(
         id,
@@ -117,6 +118,7 @@ function createBinding(
         !source ||
         (!db && !area) ||
         (!!db && columns.some(id => !db.columns.some(c => c.id === id)));
+      if (!source) inaccessibleIssues.add(issues.length);
       if (missing) issues.push('Unavailable source for ' + link.range);
       for (let row = target.a.row; row <= target.b.row; row++) {
         const i = row - target.a.row;
@@ -148,6 +150,7 @@ function createBinding(
       const owner = handles.get(ref.sourceDocId);
       const chart = owner && originalChart(owner, ref.chartId);
       if (!chart) {
+        if (!owner) inaccessibleIssues.add(issues.length);
         issues.push('Missing definition ' + key);
         continue;
       }
@@ -161,7 +164,7 @@ function createBinding(
         });
       } else charts.set(key, chart);
     }
-    publish(map, { cells, sources, issues, charts });
+    publish(map, { cells, sources, issues, charts, inaccessibleIssues });
   }
   function reset() {
     for (const fn of closeHandles) fn();
@@ -293,6 +296,7 @@ function createBinding(
             cells: new Map(),
             sources: new Map(),
             issues: ['Unable to refresh linked data.'],
+            inaccessibleIssues: new Set([0]),
           });
       });
       if (previous === old && (handles.has(store.id) || links(map).length))

@@ -54,6 +54,8 @@ type Values = {
   cells: Map<string, string>;
   sources: Map<string, (cell: string) => string>;
   issues: string[];
+  // Unreadable sources are inconclusive, not proof of a damaged link.
+  inaccessibleIssues?: Set<number>;
 };
 // Values are never written into the destination Y.Doc. They are scoped to
 // this client's live, authorized document handles and discarded on release.

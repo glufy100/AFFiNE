@@ -7,6 +7,7 @@ import type { LocalMcpCall } from '@affine/electron-api';
 import { type Store, Text } from '@blocksuite/affine/store';
 
 import { type Access, assertVisible, McpError, withPage } from './access';
+import { batchDocuments } from './batch-documents';
 import { editNote, walk } from './blocks';
 import { canvasTool } from './canvas';
 import {
@@ -160,8 +161,12 @@ async function dispatch(access: Access, call: LocalMcpCall) {
       throw new McpError('Use the local MCP transport for discovery.');
     case 'list_history':
       return { results: session?.entries ?? [] };
+    case 'batch_documents':
+      return batchDocuments(access, call);
     case 'undo_change': {
       const { docId, changeId } = call.args;
+      const group = session?.group(docId, changeId);
+      if (group) return group.undo(access, changeId);
       return withPage(
         access,
         docId,
