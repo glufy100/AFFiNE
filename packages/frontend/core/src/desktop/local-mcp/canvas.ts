@@ -11,7 +11,14 @@ import {
 import { type Store, Text } from '@blocksuite/affine/store';
 import { Text as YText } from 'yjs';
 
-import { type Args, type Call, McpError, pageOf, requireBlock } from './access';
+import {
+  type Args,
+  type Call,
+  McpError,
+  pageOf,
+  previewOnly,
+  requireBlock,
+} from './access';
 import {
   arrange,
   inspectLayout,
@@ -434,6 +441,7 @@ function diagramLink(
   return;
 }
 function layout(store: Store, args: Args<'layout_canvas'>) {
+  const preview = previewOnly(store, args);
   const surface = surfaceOf(store);
   const shapes = surface.elementModels.filter(el => el.type === 'shape');
   if (shapes.length > 500)
@@ -479,7 +487,7 @@ function layout(store: Store, args: Args<'layout_canvas'>) {
   );
   const before = inspectLayout(boxes, links),
     after = inspectLayout(next, routed);
-  if (!args.preview)
+  if (!preview)
     store.transact(() => {
       for (const { id, bounds } of positions)
         surface.updateElement(id, { xywh: xywh(bounds) });
@@ -492,7 +500,7 @@ function layout(store: Store, args: Args<'layout_canvas'>) {
     routes,
     before,
     after,
-    preview: !!args.preview,
+    preview,
     revision: revisionOf(store.spaceDoc),
   };
 }

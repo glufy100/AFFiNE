@@ -13,7 +13,10 @@ import {
   sizeKey,
   toggleMerge,
 } from '@affine/core/components/spreadsheet/sheet-layout';
-import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
+import {
+  spreadsheetKey,
+  spreadsheetMap,
+} from '@affine/core/modules/doc/spreadsheet-storage';
 import type { Store } from '@blocksuite/affine/store';
 import { nanoid } from 'nanoid';
 import { Doc } from 'yjs';
@@ -23,6 +26,7 @@ import {
   type Args,
   assertVisible,
   McpError,
+  previewOnly,
   withPage,
 } from './access';
 import { revisionOf } from './revision';
@@ -153,10 +157,12 @@ function addRule(
 // Yjs transactions batch observer events, but do not roll back thrown errors.
 // Run the same writes against an isolated copy before touching the document.
 export function applyBatch(store: Store, args: Batch) {
-  const revision = revisionOf(store.spaceDoc);
-  if (args.expectedRevision && args.expectedRevision !== revision)
-    throw new McpError('Document changed. Read the range again.');
-  const map = spreadsheetMap(store.spaceDoc);
+  const preview = previewOnly(store, args);
+  // A note without a sheet must stay that way even in the in-memory Y.Doc.
+  const map =
+    preview && !store.spaceDoc.share.has(spreadsheetKey)
+      ? new Map<string, string>()
+      : spreadsheetMap(store.spaceDoc);
   const scratch = new Doc();
   try {
     const staged = spreadsheetMap(scratch);
@@ -218,7 +224,7 @@ export function applyBatch(store: Store, args: Batch) {
     const changed = Array.from(
       new Set([...map.keys(), ...staged.keys()])
     ).filter(k => map.get(k) !== staged.get(k));
-    if (!args.preview)
+    if (!preview)
       store.spaceDoc.transact(() => {
         for (const key of changed) {
           const value = staged.get(key);
@@ -229,8 +235,8 @@ export function applyBatch(store: Store, args: Batch) {
     return {
       revision: revisionOf(store.spaceDoc),
       changed: changed.length,
-      preview: !!args.preview,
-      ruleIds: args.preview ? [] : ruleIds,
+      preview,
+      ruleIds: preview ? [] : ruleIds,
     };
   } finally {
     scratch.destroy();

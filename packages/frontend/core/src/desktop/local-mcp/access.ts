@@ -66,6 +66,22 @@ export function checkRevision(store: Store, expected?: string) {
     );
 }
 
+// A missing flag must never turn a dry run into a write.
+export function previewOnly(
+  store: Store,
+  args: { preview?: boolean; expectedRevision?: string }
+) {
+  if (args.preview !== false) return true;
+  if (!args.expectedRevision)
+    throw new McpError(
+      'Preview first and supply expectedRevision.',
+      'REVISION_REQUIRED',
+      { field: 'expectedRevision' }
+    );
+  checkRevision(store, args.expectedRevision);
+  return false;
+}
+
 export function assertVisible(access: Access, id: string) {
   access.check();
   if (!access.docs.list.nonTrashDocsIds$.value.includes(id))

@@ -160,7 +160,10 @@ class Connection {
         this.log.entries[0] === previous &&
         !('preview' in call.args && call.args.preview) &&
         !(
-          (call.name === 'batch_canvas' || call.name === 'batch_blocks') &&
+          (call.name === 'batch_canvas' ||
+            call.name === 'batch_blocks' ||
+            call.name === 'layout_canvas' ||
+            call.name === 'batch_spreadsheet') &&
           call.args.preview !== false
         )
       )
