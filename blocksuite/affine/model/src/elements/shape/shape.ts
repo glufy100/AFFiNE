@@ -172,6 +172,10 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
   @local()
   accessor textDisplay: boolean = true;
 
+  // Authorized local projection, never serialized into the document.
+  @local()
+  accessor liveLabel: string | undefined = undefined;
+
   @field(TextAlign.Center as TextAlign)
   accessor textHorizontalAlign!: TextAlign;
 

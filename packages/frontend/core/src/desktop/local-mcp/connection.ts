@@ -164,7 +164,8 @@ class Connection {
         !(
           (call.name === 'batch_canvas' ||
             call.name === 'batch_blocks' ||
-            call.name === 'batch_spreadsheet') &&
+            call.name === 'batch_spreadsheet' ||
+            call.name === 'bind_canvas_label') &&
           call.args.preview !== false
         )
       )

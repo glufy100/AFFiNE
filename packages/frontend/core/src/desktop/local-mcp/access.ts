@@ -129,7 +129,8 @@ export async function withPage<T>(
                 target &&
                 (access.capture?.name === 'batch_blocks' ||
                   access.capture?.name === 'layout_canvas' ||
-                  access.capture?.name === 'batch_canvas')
+                  access.capture?.name === 'batch_canvas' ||
+                  access.capture?.name === 'bind_canvas_label')
               )
                 target.changeId = changeId;
             }

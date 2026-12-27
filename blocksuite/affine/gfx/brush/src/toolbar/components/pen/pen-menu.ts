@@ -10,6 +10,7 @@ import {
 } from '@blocksuite/affine-shared/services';
 import type { ColorEvent } from '@blocksuite/affine-shared/utils';
 import { EdgelessToolbarToolMixin } from '@blocksuite/affine-widget-edgeless-toolbar';
+import type { InkStyle } from '@blocksuite/global/gfx';
 import { SignalWatcher } from '@blocksuite/global/lit';
 import {
   computed,
@@ -168,6 +169,23 @@ export class EdgelessPenMenu extends EdgelessToolbarToolMixin(
           <menu-divider .vertical=${true}></menu-divider>
         </div>
         <div class="menu-content">
+          ${
+            type === 'brush'
+              ? html`<select
+                  aria-label="Pen type"
+                  title="Pen type"
+                  style="max-width:100px;border-radius:6px;color:var(--affine-text-primary-color);background:var(--affine-background-primary-color);"
+                  @change=${(e: Event) => {
+                    this.setEdgelessTool(BrushTool, {
+                      inkStyle: (e.target as HTMLSelectElement)
+                        .value as InkStyle,
+                    });
+                  }}
+                >
+                  ${['pen', 'pencil', 'fountain', 'marker'].map(style => html`<option value=${style} ?selected=${(this.gfx.tool.currentToolOption$.value?.options as { inkStyle?: InkStyle } | undefined)?.inkStyle === style}>${style}</option>`)}
+                </select>`
+              : null
+          }
           <edgeless-line-width-panel
             .selectedSize=${lineWidth}
             .lineWidths=${lineWidths}

@@ -36,6 +36,10 @@ export const connectorWatcher: SurfaceMiddleware = (
         pendingList.forEach(updateConnectorPath);
         pendingList.clear();
         pendingFlag = false;
+        for (const candidate of surface.getElementsByType(
+          'connector'
+        ) as ConnectorElementModel[])
+          if (candidate.jumpRadius) candidate.crossingRevision++;
       });
     }
   };
@@ -52,6 +56,13 @@ export const connectorWatcher: SurfaceMiddleware = (
         surface.getConnectors(id).forEach(addToUpdateList);
       }
     }),
+    surface.elementRemoved.subscribe(({ type }) => {
+      if (type === 'connector')
+        for (const candidate of surface.getElementsByType(
+          'connector'
+        ) as ConnectorElementModel[])
+          if (candidate.jumpRadius) candidate.crossingRevision++;
+    }),
     surface.elementUpdated.subscribe(({ id, props }) => {
       const element = elementGetter(id);
 
@@ -66,7 +77,8 @@ export const connectorWatcher: SurfaceMiddleware = (
           props['target'] ||
           props['source'] ||
           'waypoints' in props ||
-          'labelOffset' in props)
+          'labelOffset' in props ||
+          'jumpRadius' in props)
       ) {
         addToUpdateList(element as ConnectorElementModel);
       }

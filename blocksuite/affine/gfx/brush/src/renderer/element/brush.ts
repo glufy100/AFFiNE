@@ -3,6 +3,7 @@ import {
   ElementRendererExtension,
 } from '@blocksuite/affine-block-surface';
 import { type BrushElementModel, DefaultTheme } from '@blocksuite/affine-model';
+import { inkOpacity } from '@blocksuite/global/gfx';
 
 export const brush: ElementRenderer<BrushElementModel> = (
   model,
@@ -23,7 +24,10 @@ export const brush: ElementRenderer<BrushElementModel> = (
 
   ctx.fillStyle = color;
 
+  ctx.save();
+  ctx.globalAlpha *= inkOpacity(model.inkStyle);
   ctx.fill(new Path2D(model.commands));
+  ctx.restore();
 };
 
 export const BrushElementRendererExtension = ElementRendererExtension(

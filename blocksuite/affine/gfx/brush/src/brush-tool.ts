@@ -4,11 +4,11 @@ import {
 } from '@blocksuite/affine-block-surface';
 import type { BrushElementModel } from '@blocksuite/affine-model';
 import { TelemetryProvider } from '@blocksuite/affine-shared/services';
-import type { IVec } from '@blocksuite/global/gfx';
+import type { InkStyle, IVec } from '@blocksuite/global/gfx';
 import type { PointerEventState } from '@blocksuite/std';
 import { BaseTool } from '@blocksuite/std/gfx';
 
-export class BrushTool extends BaseTool {
+export class BrushTool extends BaseTool<{ inkStyle?: InkStyle }> {
   static BRUSH_POP_GAP = 20;
 
   static override toolName: string = 'brush';
@@ -155,6 +155,7 @@ export class BrushTool extends BaseTool {
     const id = this.gfx.surface.addElement({
       type: CanvasElementType.BRUSH,
       points,
+      inkStyle: this.activatedOption.inkStyle,
     });
 
     const element = this.gfx.getElementById(id) as BrushElementModel;
@@ -185,6 +186,7 @@ export class BrushTool extends BaseTool {
     const crud = this.std.get(EdgelessCRUDIdentifier);
     crud.addElement(CanvasElementType.BRUSH, {
       points,
+      inkStyle: this.activatedOption.inkStyle,
     });
   }
 

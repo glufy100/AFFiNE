@@ -3,7 +3,8 @@ import {
   type DomRenderer,
 } from '@blocksuite/affine-block-surface';
 import {
-  type ConnectorElementModel,
+  connectorCrossingPaths,
+  ConnectorElementModel,
   ConnectorMode,
   DefaultTheme,
   type LocalConnectorElementModel,
@@ -378,8 +379,15 @@ export const connectorBaseDomRenderer = (
   });
 
   const pathData =
-    mode === ConnectorMode.Orthogonal && model.cornerRadius
-      ? roundedPolylinePath(adjustedPoints, model.cornerRadius)
+    mode !== ConnectorMode.Curve && (model.cornerRadius || model.jumpRadius)
+      ? roundedPolylinePath(
+          adjustedPoints,
+          mode === ConnectorMode.Orthogonal ? (model.cornerRadius ?? 0) : 0,
+          model instanceof ConnectorElementModel
+            ? connectorCrossingPaths(model, adjustedPoints)
+            : [],
+          model.jumpRadius
+        )
       : createConnectorPath(adjustedPoints, mode);
   path.setAttribute('d', pathData);
   path.setAttribute('stroke', strokeColor);

@@ -33,15 +33,18 @@ import {
 import { ConnectorPathGenerator } from '@blocksuite/affine/gfx/connector';
 import {
   BrushElementModel,
+  connectorCrossingPaths,
   ConnectorElementModel,
   ConnectorMode,
   NoteDisplayMode,
   PointStyle,
+  ShapeElementModel,
 } from '@blocksuite/affine/model';
 import type { BlockModel, Store } from '@blocksuite/affine/store';
 import {
   getBezierParameters,
   getBezierPoint,
+  inkOpacity,
   Polyline,
   roundedPolylinePath,
 } from '@blocksuite/global/gfx';
@@ -529,6 +532,7 @@ export function vectorDiagram(
         d: el.commands,
         transform: 'translate(' + x + ' ' + y + ')',
         fill: color(el.color, ink),
+        'fill-opacity': inkOpacity(el.inkStyle),
       });
       continue;
     }
@@ -565,7 +569,15 @@ export function vectorDiagram(
     } else if (el.type !== 'text')
       warnings.push({ elementId: el.id, code: 'SIMPLIFIED_ELEMENT' });
     const size = Number(get('fontSize') ?? 16);
-    const text = lines(String(get('text') ?? ''), size, Math.max(w - 8, 1));
+    const text = lines(
+      String(
+        el instanceof ShapeElementModel
+          ? (el.liveLabel ?? get('text') ?? '')
+          : (get('text') ?? '')
+      ),
+      size,
+      Math.max(w - 8, 1)
+    );
     for (const [i, line] of text.entries()) {
       if (!line) continue;
       const ty = cy + (i - (text.length - 1) / 2) * size * 1.2;
@@ -585,15 +597,21 @@ export function vectorDiagram(
       );
     }
   }
-  for (const el of surface.elementModels) {
-    if (!(el instanceof ConnectorElementModel)) continue;
-    const path =
-      el.absolutePath.length > 1
-        ? el.absolutePath
-        : ConnectorPathGenerator.computePath(
-            el,
-            id => surface.getElementById(id) ?? blockIndex.get(id) ?? null
-          );
+  const connectorPaths = surface.elementModels
+    .filter(
+      (el): el is ConnectorElementModel => el instanceof ConnectorElementModel
+    )
+    .map(el => ({
+      model: el,
+      path:
+        el.absolutePath.length > 1
+          ? el.absolutePath
+          : ConnectorPathGenerator.computePath(
+              el,
+              id => surface.getElementById(id) ?? blockIndex.get(id) ?? null
+            ),
+    }));
+  for (const { model: el, path } of connectorPaths) {
     if (path.length < 2) {
       warnings.push({ elementId: el.id, code: 'MISSING_ENDPOINT' });
       continue;
@@ -631,8 +649,13 @@ export function vectorDiagram(
     };
     append(group, 'path', {
       d:
-        el.mode === ConnectorMode.Orthogonal && el.cornerRadius
-          ? roundedPolylinePath(points, el.cornerRadius)
+        !curve && (el.cornerRadius || el.jumpRadius)
+          ? roundedPolylinePath(
+              points,
+              el.mode === ConnectorMode.Orthogonal ? (el.cornerRadius ?? 0) : 0,
+              connectorCrossingPaths(el, points, connectorPaths, true),
+              el.jumpRadius
+            )
           : 'M ' +
             points[0] +
             (curve ? ' C ' : ' L ') +

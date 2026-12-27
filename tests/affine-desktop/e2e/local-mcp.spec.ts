@@ -1667,6 +1667,17 @@ test('MCP keeps charts vectorial, warns about original bitmap attachments and fi
     expect(xml).toMatch(/<path[^>]+ C /);
     expect(xml).toContain('Samples');
     expect(xml.toLowerCase()).toContain('#098f88');
+    const hybrid = await call('export_canvas', {
+      docId,
+      format: 'svg',
+      embedImages: true,
+    });
+    expect(hybrid.embeddedRaster).toBe(true);
+    const hybridXml = Buffer.from(hybrid.data, 'base64').toString('utf8');
+    expect(hybridXml).toContain('data:image/png;base64,');
+    expect(hybridXml).toContain('Traffic');
+    expect(hybridXml).toContain('Samples');
+    expect(hybridXml).toMatch(/<path[^>]+ C /);
     const png = await call('export_canvas', { docId, format: 'png' });
     expect(png.warnings).toEqual([]);
     await writeFile(info.outputPath('dashboard-vector.svg'), xml);
@@ -2082,93 +2093,128 @@ test('MCP preserves element IDs and link endpoints when grouping and releasing s
   page,
   electronApp,
 }, info) => {
-  await withBridge(
-    page,
-    electronApp,
-    async ({ names, call, rpc }, switches) => {
-      for (const i of [1, 2]) await switches.nth(i).click();
-      await expect.poll(names).toContain('group_canvas');
-      const { docId } = await call('create_document', {
-        title: 'Fictional LAN',
-        text: 'Test network',
-        mode: 'edgeless',
-      });
-      const add = async (x: number, text: string) =>
-        (
-          await call('add_canvas_element', {
-            docId,
-            kind: 'rect',
-            text,
-            bounds: { x, y: 260, width: 164, height: 70 },
-            fill: '#e5efff',
-            stroke: '#3061bf',
-          })
-        ).elementId;
-      const from = await add(10, '192.0.2.1'),
-        to = await add(330, '192.0.2.2');
-      const { elementId: link } = await call('connect_elements', {
-        docId,
-        from,
-        to,
-        label: 'LAN',
-        mode: 'orthogonal',
-      });
-      const { elementId: brush } = await call('draw_path', {
-        docId,
-        color: '#098F88',
-        width: 4,
-        points: [
-          [15, 350],
-          [95, 352],
-          [175, 348],
-        ],
-      });
-      const read = () => call('list_canvas', { docId });
-      const before = await read();
-      const mixed = await rpc('tools/call', {
-        name: 'group_canvas',
-        arguments: { docId, title: 'Mixed', elementIds: [from, brush] },
-      });
-      expect(mixed.isError).toBe(true);
-      expect((await read()).revision).toBe(before.revision);
-      const { elementId } = await call('group_canvas', {
-        docId,
-        title: 'LAN',
-        elementIds: [from, to],
-      });
-      const grouped = await read();
-      expect(grouped.results).toContainEqual(
+  await withBridge(page, electronApp, async ({ names, call }, switches) => {
+    for (const i of [1, 2]) await switches.nth(i).click();
+    await expect.poll(names).toContain('group_canvas');
+    const { docId } = await call('create_document', {
+      title: 'Fictional LAN',
+      text: 'Test network',
+      mode: 'edgeless',
+    });
+    const add = async (x: number, text: string) =>
+      (
+        await call('add_canvas_element', {
+          docId,
+          kind: 'rect',
+          text,
+          bounds: { x, y: 260, width: 164, height: 70 },
+          fill: '#e5efff',
+          stroke: '#3061bf',
+        })
+      ).elementId;
+    const from = await add(10, '192.0.2.1'),
+      to = await add(330, '192.0.2.2');
+    const { elementId: link } = await call('connect_elements', {
+      docId,
+      from,
+      to,
+      label: 'LAN',
+      mode: 'orthogonal',
+    });
+    const { elementId: brush } = await call('draw_path', {
+      docId,
+      color: '#098F88',
+      width: 4,
+      points: [
+        [15, 350],
+        [95, 352],
+        [175, 348],
+      ],
+    });
+    const read = () => call('list_canvas', { docId });
+    const before = await read();
+    const mixed = await call('group_canvas', {
+      docId,
+      title: 'Mixed',
+      elementIds: [from, brush],
+    });
+    try {
+      expect((await read()).results).toContainEqual(
         expect.objectContaining({
-          elementId,
-          children: expect.arrayContaining([from, to]),
+          elementId: mixed.elementId,
+          children: expect.arrayContaining([from, brush]),
         })
       );
-      for (const id of [from, to])
-        expect(grouped.results).toContainEqual(
-          expect.objectContaining({ elementId: id, groupId: elementId })
-        );
-      const exported = await call('export_canvas', { docId, format: 'svg' });
-      const xml = Buffer.from(exported.data, 'base64').toString();
-      for (const label of ['192.0.2.1', '192.0.2.2', 'LAN'])
-        expect(xml).toContain(label);
-      await writeFile(info.outputPath('group.svg'), xml);
-      const released = await call('ungroup_canvas', { docId, elementId });
-      expect(released.children.sort()).toEqual([from, to].sort());
-      const after = await read();
-      expect(after.results).toHaveLength(before.results.length);
-      for (const id of [from, to, brush])
-        expect(after.results).toContainEqual(
-          expect.objectContaining({ elementId: id })
-        );
-      expect(after.results).toContainEqual(
-        expect.objectContaining({
-          elementId: link,
-          from: expect.objectContaining({ id: from }),
-          to: expect.objectContaining({ id: to }),
-        })
-      );
+    } finally {
+      await call('ungroup_canvas', { docId, elementId: mixed.elementId });
     }
-  );
+    const { elementId } = await call('group_canvas', {
+      docId,
+      title: 'LAN',
+      elementIds: [from, to],
+    });
+    const grouped = await read();
+    expect(grouped.results).toContainEqual(
+      expect.objectContaining({
+        elementId,
+        children: expect.arrayContaining([from, to]),
+      })
+    );
+    for (const id of [from, to])
+      expect(grouped.results).toContainEqual(
+        expect.objectContaining({ elementId: id, groupId: elementId })
+      );
+    const nested = await call('group_canvas', {
+      docId,
+      title: 'Rack',
+      elementIds: [elementId, brush],
+    });
+    expect((await read()).results).toContainEqual(
+      expect.objectContaining({
+        elementId: nested.elementId,
+        children: expect.arrayContaining([elementId, brush]),
+      })
+    );
+    await call('style_canvas_element', {
+      docId,
+      elementId: nested.elementId,
+      text: 'Rack renamed',
+      locked: true,
+    });
+    expect((await read()).results).toContainEqual(
+      expect.objectContaining({
+        elementId: nested.elementId,
+        title: 'Rack renamed',
+        locked: true,
+      })
+    );
+    await call('style_canvas_element', {
+      docId,
+      elementId: nested.elementId,
+      locked: false,
+    });
+    await call('ungroup_canvas', { docId, elementId: nested.elementId });
+    const exported = await call('export_canvas', { docId, format: 'svg' });
+    const xml = Buffer.from(exported.data, 'base64').toString();
+    for (const label of ['192.0.2.1', '192.0.2.2', 'LAN'])
+      expect(xml).toContain(label);
+    await writeFile(info.outputPath('group.svg'), xml);
+    const released = await call('ungroup_canvas', { docId, elementId });
+    expect(released.children.sort()).toEqual([from, to].sort());
+    const after = await read();
+    expect(after.results).toHaveLength(before.results.length);
+    for (const id of [from, to, brush])
+      expect(after.results).toContainEqual(
+        expect.objectContaining({ elementId: id })
+      );
+    expect(after.results).toContainEqual(
+      expect.objectContaining({
+        elementId: link,
+        from: expect.objectContaining({ id: from }),
+        to: expect.objectContaining({ id: to }),
+      })
+    );
+  });
 });
 
 test('sheet and layout require an explicit apply and a current revision', async ({
@@ -2517,4 +2563,274 @@ test('scoped MCP audit distinguishes networks and reports broken sources without
       expect(await revisions()).toEqual(before);
     }
   );
+});
+
+test('experimental presets, portable diagram, pressure ink and live shape label stay editable', async ({
+  page,
+  electronApp,
+}) => {
+  await withBridge(
+    page,
+    electronApp,
+    async ({ names, call, rpc }, switches) => {
+      for (const i of [1, 2, 3]) await switches.nth(i).click();
+      await expect.poll(names).toContain('bind_canvas_label');
+      const source = (
+        await call('create_document', {
+          title: 'Fictional inventory',
+          text: 'Test only',
+        })
+      ).docId;
+      const dest = (
+        await call('create_document', {
+          title: 'Fictional diagram',
+          text: 'Test only',
+          mode: 'edgeless',
+        })
+      ).docId;
+      await call('write_cells', {
+        docId: source,
+        cells: [{ cell: 'A2', value: '192.0.2.1' }],
+      });
+      const presets = await call('list_canvas_presets', { query: 'router' });
+      expect(presets.results[0].id).toBe('router');
+      const a = await call('add_canvas_element', {
+        docId: dest,
+        kind: 'rect',
+        preset: 'router',
+        bounds: { x: 10, y: 100, width: 160, height: 80 },
+      });
+      const b = await call('add_canvas_element', {
+        docId: dest,
+        kind: 'rect',
+        preset: 'server',
+        bounds: { x: 350, y: 180, width: 160, height: 80 },
+      });
+      const edge = await call('connect_elements', {
+        docId: dest,
+        from: a.elementId,
+        to: b.elementId,
+        cornerRadius: 14,
+        lineStyle: 'dot',
+        startStyle: 'Circle',
+        endStyle: 'Triangle',
+        label: 'LAN',
+        labelDistance: 0.3,
+      });
+      const ink = await call('draw_path', {
+        docId: dest,
+        points: [
+          [20, 300],
+          [100, 330],
+          [160, 300],
+        ],
+        pressure: [0.2, 0.8, 0.4],
+        pen: 'marker',
+        width: 8,
+        color: '#2563EB',
+      });
+      const read = () => call('list_canvas', { docId: dest });
+      const before = await read();
+      expect(before.results).toContainEqual(
+        expect.objectContaining({
+          elementId: ink.elementId,
+          inkStyle: 'marker',
+        })
+      );
+      expect(before.results).toContainEqual(
+        expect.objectContaining({
+          elementId: edge.elementId,
+          cornerRadius: 14,
+          dotted: true,
+          front: 'Circle',
+          rear: 'Triangle',
+        })
+      );
+      const args = {
+        docId: dest,
+        elementId: a.elementId,
+        action: 'link',
+        sourceDocId: source,
+        cell: 'A2',
+        prefix: 'IP ',
+      };
+      const preview = await call('bind_canvas_label', args);
+      expect(preview.preview).toBe(true);
+      expect((await read()).revision).toBe(before.revision);
+      await call('bind_canvas_label', {
+        ...args,
+        preview: false,
+        expectedRevision: before.revision,
+      });
+      expect((await read()).results).toContainEqual(
+        expect.objectContaining({
+          elementId: a.elementId,
+          liveLabel: 'IP 192.0.2.1',
+        })
+      );
+      await call('write_cells', {
+        docId: source,
+        cells: [{ cell: 'A2', value: '192.0.2.2' }],
+      });
+      expect((await read()).results).toContainEqual(
+        expect.objectContaining({
+          elementId: a.elementId,
+          liveLabel: 'IP 192.0.2.2',
+        })
+      );
+      const pic = await call('export_canvas', { docId: dest, format: 'svg' });
+      const svg = Buffer.from(pic.data, 'base64').toString();
+      expect(svg).toContain('IP 192.0.2.2');
+      expect(svg).toContain('fill-opacity="0.4"');
+      const component = await call('export_canvas_component', {
+        docId: dest,
+        elementIds: [a.elementId, b.elementId],
+        origin: [30, 500],
+      });
+      expect(component.format).toBe('affine-component-v1');
+      expect(component.operations).toHaveLength(3);
+      expect(JSON.stringify(component.operations)).not.toContain('192.0.2.2');
+      expect(JSON.stringify(component.operations)).not.toContain(source);
+      expect(
+        component.operations.find(
+          (o: { kind: string }) => o.kind === 'connector'
+        )
+      ).toMatchObject({
+        from: expect.stringMatching(/^node-/),
+        to: expect.stringMatching(/^node-/),
+        cornerRadius: 14,
+      });
+      const batch = await call('batch_canvas', {
+        docId: dest,
+        operations: component.operations,
+      });
+      expect(batch.preview).toBe(true);
+      await call('batch_canvas', {
+        docId: dest,
+        operations: component.operations,
+        preview: false,
+        expectedRevision: (await read()).revision,
+      });
+      const missing = await rpc('tools/call', {
+        name: 'bind_canvas_label',
+        arguments: { ...args, sourceDocId: 'unavailable' },
+      });
+      expect(missing.isError).toBe(true);
+      const rev = (await read()).revision;
+      await call('bind_canvas_label', {
+        docId: dest,
+        elementId: a.elementId,
+        action: 'unlink',
+        preview: false,
+        expectedRevision: rev,
+      });
+      expect(
+        (await read()).results.find(
+          (r: { elementId: string }) => r.elementId === a.elementId
+        ).liveLabel
+      ).toBeUndefined();
+    }
+  );
+});
+
+test('experimental diagram library and pen selector work through the desktop UI', async ({
+  page,
+  electronApp,
+}) => {
+  await withBridge(page, electronApp, async ({ names, call }, switches) => {
+    for (const i of [1, 2]) await switches.nth(i).click();
+    await expect.poll(names).toContain('list_canvas_presets');
+    const { docId } = await call('create_document', {
+      title: 'Fictional canvas UI',
+      text: 'UI test only',
+      mode: 'edgeless',
+    });
+    await page.keyboard.press('Escape');
+    await clickSideBarAllPageButton(page);
+    await getPageByTitle(page, 'Fictional canvas UI').click();
+    const root = page.locator('affine-edgeless-root');
+    if (!(await root.isVisible()))
+      await page.getByTestId('switch-edgeless-mode-button').click();
+    await expect(root).toBeVisible();
+    const shape = page.locator('.edgeless-shape-button').first();
+    await expect(shape).toBeVisible();
+    await shape.click({ position: { x: 2, y: 2 } });
+    const library = page
+      .locator('edgeless-shape-menu')
+      .getByLabel('Diagram shape library');
+    await expect(library).toBeVisible();
+    await library.selectOption('router');
+    const canvas = await root.boundingBox();
+    if (!canvas) throw new Error('Canvas unavailable');
+    await page.mouse.click(
+      canvas.x + canvas.width * 0.65,
+      canvas.y + canvas.height * 0.4
+    );
+    await expect
+      .poll(async () =>
+        (await call('list_canvas', { docId })).results.some(
+          (r: { text?: string }) => r.text?.includes('Router')
+        )
+      )
+      .toBe(true);
+    const pen = page.locator('.edgeless-pen-button').first();
+    await pen.click();
+    const selector = page.locator('edgeless-pen-menu').getByLabel('Pen type');
+    if (!(await selector.isVisible())) {
+      await page.locator('.edgeless-brush-button').first().click();
+    }
+    await expect(selector).toBeVisible();
+    await selector.selectOption('marker');
+    await page.mouse.move(
+      canvas.x + canvas.width * 0.55,
+      canvas.y + canvas.height * 0.65
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      canvas.x + canvas.width * 0.75,
+      canvas.y + canvas.height * 0.65,
+      { steps: 10 }
+    );
+    await page.mouse.up();
+    await expect
+      .poll(async () =>
+        (await call('list_canvas', { docId })).results.some(
+          (r: { kind?: string; inkStyle?: string }) =>
+            r.kind === 'brush' && r.inkStyle === 'marker'
+        )
+      )
+      .toBe(true);
+    const eraser = page.locator('.edgeless-eraser-button').first();
+    await eraser.click();
+    await page.keyboard.down('Shift');
+    try {
+      await page.mouse.move(
+        canvas.x + canvas.width * 0.65,
+        canvas.y + canvas.height * 0.6
+      );
+      await page.mouse.down();
+      await page.mouse.move(
+        canvas.x + canvas.width * 0.65,
+        canvas.y + canvas.height * 0.7,
+        { steps: 10 }
+      );
+      await page.mouse.up();
+    } finally {
+      await page.keyboard.up('Shift');
+    }
+    await expect
+      .poll(
+        async () =>
+          (await call('list_canvas', { docId })).results.filter(
+            (r: { kind?: string; inkStyle?: string }) =>
+              r.kind === 'brush' && r.inkStyle === 'marker'
+          ).length
+      )
+      .toBe(2);
+    expect(
+      (await call('list_canvas', { docId })).results.some(
+        (r: { text?: string }) => r.text?.includes('Router')
+      )
+    ).toBe(true);
+  });
 });

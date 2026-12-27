@@ -40,11 +40,11 @@ Repère initial : les tests Dot du 27 décembre à 11 h 27 ont observé 101 outi
 | 02 | Recherche globale et audit MCP | 01 | Validée avec les limites documentées |
 | 03 | Transactions multi-documents et fiabilité MCP | 01–02 | Prête pour validation avec limites |
 | 04 | Grille et placement | 01–03 | Prête pour validation avec limites |
-| 05 | Connecteurs avancés | 04 | Prototype partiel, tests ciblés |
-| 06 | Groupes, conteneurs et calques | 04–05 | À faire |
-| 07 | Formes et composants réutilisables | 05–06 | À faire |
-| 08 | Dessin, stylos et plume vectorielle | 04, 06–07 | À faire |
-| 09 | Données liées, imports/exports et validation finale | Toutes | À faire |
+| 05 | Connecteurs avancés | 04 | Prototype partiel testé |
+| 06 | Groupes, conteneurs et calques | 04–05 | Prototype partiel testé |
+| 07 | Formes et composants réutilisables | 05–06 | Prototype partiel testé |
+| 08 | Dessin, stylos et plume vectorielle | 04, 06–07 | Prototype partiel testé |
+| 09 | Données liées, imports/exports et validation finale | Toutes | Prototype partiel testé |
 
 Les dépendances peuvent être affinées lors de l'audit, mais le changement d'ordre doit être expliqué et validé par Louis.
 
@@ -478,3 +478,21 @@ Cinq autres scénarios existants distincts ont réussi sur les compilations inte
 - MCP : rayon, style de trait, extrémités individuelles, distance du texte ; lecture de ces propriétés. Les points existants et le geste Shift upstream sont préservés.
 - 16 tests géométriques ciblés passés, lint ciblé et TypeScript Core/Electron/BlockSuite OK. Les tests UI et les exports intégrés ne sont pas encore exécutés.
 - Reste à implémenter : saut aux croisements, évitement multiforme plus performant, nouvelle bibliothèque de marqueurs, ajout de points au premier/dernier segment et gestion avancée des transformations. Ne pas considérer l'étape achevée intégralement.
+
+### Branche expérimentale Dot — étapes 05 à 09 (27 décembre)
+
+- 05 : transitions arrondies, pointillés, ponts aux croisements, poignées de segments internes, réglage par MCP ; pas d'algorithme complet de routage multiforme ni de bibliothèque ERD étendue.
+- 06 : groupes mixtes de primitives et groupes racine imbriqués, renommage/verrouillage et translation contrôlée, hiérarchie lisible au MCP. Les blocs note/image et le redimensionnement de groupe ne sont pas inclus ; conteneurs repliables avec ancrages de substitution et vrai panneau de calques à faire.
+- 07 : 12 styles/fiches natifs catégorisés réseau, architecture et organigramme, palette et recherche MCP ; composants exportables en opérations batch, réinsérables avec nouveaux IDs. Pas de bibliothèque de pictogrammes externe, favoris persistés, catalogue utilisateur de composants ou instances synchronisées.
+- 08 : variantes pen/pencil/fountain/marker, pression MCP, rendu vectoriel avec opacité, gomme partielle Shift pour traits non verrouillés, non groupés et sans rotation. Plume Bézier éditable, lasso libre, aquarelle, inclinaison Apple Pencil et reconnaissance de formes restent à faire.
+- 09 : liaison cellule de tableur vers libellé de forme, projection locale autorisée et réactive, export SVG/PNG, option d'intégration d'images compatibles au SVG, échange de composants natifs avec sous-ensemble Draw.io XML. Pas de fidélité Draw.io complète, de PDF canvas vectoriel, de liaison directe à une ligne de base ou de propriétés arbitraires. Pas de migration ni d'écriture dans les documents de Louis pendant les tests.
+- La documentation et les limites sont dans docs/local-mcp.md. Le binaire installé de l'étape 04 reste intact tant que la version expérimentale n'a pas passé les contrôles de lancement, d'édition et du MCP.
+
+#### Validation de la branche expérimentale
+
+- TypeScript ciblé Core/Electron/BlockSuite/tests desktop : réussi. Lint ciblé : réussi sur les fichiers modifiés (la vérification globale n'est pas revendiquée).
+- Régression Vitest : 355 tests de référence et nouveaux tests, 342 réussis au premier passage ; les 13 échecs étaient liés au socket sandbox et au module natif non copié. Les deux suites concernées passent après copie du module arm64 de référence et lancement autorisé ; deux tests Draw.io supplémentaires passent dans l'environnement DOM adapté. Tests de géométrie, pression, découpe, transactions et récupération inclus.
+- E2E Electron : 27/28 au premier passage, puis le dernier scénario du tableur (clic intercepté après fermeture d'une fenêtre) réussit isolément. Tests supplémentaires ciblés : 3/3, dont gomme partielle réelle et SVG hybride. Aucune régression reproductible dans les cas exécutés.
+- La bibliothèque de formes et le menu de stylos sont testés par de vrais clics, et les formes/traits sont ensuite relus par le MCP. L'édition d'une cellule fictive se reflète dans le libellé et l'export SVG ; l'export d'un composant ne contient pas la valeur liée. Import Draw.io minimal testé avec des données fictives.
+- Build macOS : couches Electron et renderer de production réussis, empaquetage ASAR sur la coque Mac existante, signature et lancement dans un profil neuf. Module natif arm64 antérieur réutilisé. Main non utilisé pour les essais d'écriture. Journal local : `~/Documents/AFFiNE-Dot-validation`.
+- Version expérimentale, sans prétendre livrer intégralement les étapes 05–09. Les fonctionnalités non implémentées restent explicitement listées. Les tests iPad/Apple Pencil, synchronisation distante et toutes les plateformes restent à mener.

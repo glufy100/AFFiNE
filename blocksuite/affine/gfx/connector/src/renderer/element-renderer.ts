@@ -13,7 +13,8 @@ import {
   wrapTextDeltas,
 } from '@blocksuite/affine-gfx-text';
 import {
-  type ConnectorElementModel,
+  connectorCrossingPaths,
+  ConnectorElementModel,
   ConnectorMode,
   DefaultTheme,
   type LocalConnectorElementModel,
@@ -141,7 +142,17 @@ function renderPoints(
   const { seed, strokeWidth, roughness, rough } = model;
   const radius =
     model.mode === ConnectorMode.Orthogonal ? (model.cornerRadius ?? 0) : 0;
-  const rounded = radius > 0 ? roundedPolylinePath(points, radius) : null;
+  const rounded =
+    !curve && (radius > 0 || model.jumpRadius)
+      ? roundedPolylinePath(
+          points,
+          radius,
+          model instanceof ConnectorElementModel
+            ? connectorCrossingPaths(model, points)
+            : [],
+          model.jumpRadius
+        )
+      : null;
   const pattern = model.dotted
     ? [1, Math.max(4, strokeWidth * 2)]
     : dash

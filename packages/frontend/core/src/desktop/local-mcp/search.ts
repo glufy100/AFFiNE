@@ -159,7 +159,10 @@ function* fields(
     for (const element of elements) {
       const type = element.type;
       if ((type === 'shape' || type === 'connector') && wants(type)) {
-        const text = element.yMap.get('text')?.toString();
+        const text =
+          ('liveLabel' in element
+            ? (element.liveLabel as string | undefined)
+            : undefined) ?? element.yMap.get('text')?.toString();
         if (text)
           yield { type, elementId: element.id, location: 'edgeless', text };
       }
@@ -226,7 +229,7 @@ export async function searchDocuments(access: Access, args: Query) {
       });
       continue;
     }
-    const read = wants('cell') ? readWithLinks : withPage;
+    const read = wants('cell') || wants('shape') ? readWithLinks : withPage;
     let cursor: number | undefined;
     try {
       cursor = await read(access, docId, (store, title) => {

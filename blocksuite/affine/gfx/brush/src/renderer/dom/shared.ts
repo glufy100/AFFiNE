@@ -3,6 +3,7 @@ import type {
   BrushElementModel,
   HighlighterElementModel,
 } from '@blocksuite/affine-model';
+import { inkOpacity } from '@blocksuite/global/gfx';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -74,6 +75,10 @@ export function renderBrushLikeDom({
 
   path.setAttribute('d', model.commands);
   path.setAttribute('fill', color);
+  path.setAttribute(
+    'fill-opacity',
+    String('inkStyle' in model ? inkOpacity(model.inkStyle) : 1)
+  );
 
   domElement.style.width = `${w * zoom}px`;
   domElement.style.height = `${h * zoom}px`;

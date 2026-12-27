@@ -338,6 +338,7 @@ const anchor = z
   .length(2)
   .transform(([x, y]): [number, number] => [x, y]);
 const shapeStyle = {
+  preset: z.string().max(40).optional(),
   icon: z.string().max(16).optional(),
   fontSize: z.number().min(8).max(144).optional(),
   borderWidth: z.number().min(0).max(24).optional(),
@@ -354,6 +355,7 @@ const connectorStyle = {
   width: z.number().min(0.5).max(24).optional(),
   arrowSize: z.number().min(3).max(96).optional(),
   cornerRadius: z.number().min(0).max(128).optional(),
+  jumpRadius: z.number().min(0).max(32).optional(),
   lineStyle: z.enum(['solid', 'dash', 'dot']).optional(),
   startStyle: z
     .enum(['None', 'Arrow', 'Circle', 'Diamond', 'Triangle'])
@@ -547,6 +549,12 @@ const tools = [
       bounds: box.optional(),
       scale: z.number().min(0.25).max(4).optional(),
       imageOnly: z.boolean().optional(),
+      embedImages: z
+        .boolean()
+        .optional()
+        .describe(
+          'For SVG only: embed bounded, compatible bitmap originals rather than placeholders.'
+        ),
     }
   ),
   tool(
@@ -703,11 +711,12 @@ const tools = [
   tool(
     'style_canvas_element',
     'edit',
-    'Change the text, fill, outline or clockwise rotation in degrees of a shape.',
+    'Change shape styling or rename/lock a native group.',
     {
       ...doc,
       elementId: id,
       text: text.optional(),
+      locked: z.boolean().optional(),
       ...shapeStyle,
       fill: hex.optional(),
       stroke: hex.optional(),
@@ -724,11 +733,16 @@ const tools = [
       edge: alignmentEdge,
     }
   ),
-  tool('group_canvas', 'edit', 'Group unlocked shapes on a canvas.', {
-    ...doc,
-    elementIds: z.array(id).min(2).max(100),
-    title,
-  }),
+  tool(
+    'group_canvas',
+    'edit',
+    'Group unlocked root shapes, text, brush strokes, connectors or groups on a canvas.',
+    {
+      ...doc,
+      elementIds: z.array(id).min(2).max(100),
+      title,
+    }
+  ),
   tool(
     'ungroup_canvas',
     'edit',
@@ -1143,6 +1157,47 @@ const tools = [
     { ...block, ...button }
   ),
   tool(
+    'bind_canvas_label',
+    'edit',
+    'Bind an editable shape label to a readable spreadsheet cell in this workspace. Preview by default, apply with expectedRevision. Unlink restores the static label. No writes to the source.',
+    {
+      ...doc,
+      elementId: id,
+      action: z.enum(['link', 'unlink']),
+      sourceDocId: id.optional(),
+      cell: z
+        .string()
+        .regex(/^[A-Z]{1,3}[1-9][0-9]{0,5}$/)
+        .optional(),
+      prefix: z.string().max(200).optional(),
+      suffix: z.string().max(200).optional(),
+      preview: z.boolean().optional(),
+    }
+  ),
+  tool(
+    'list_canvas_presets',
+    'read',
+    'List native editable diagram presets; use preset in shape operations.',
+    { query: z.string().max(120).optional() }
+  ),
+  tool(
+    'export_canvas_component',
+    'read',
+    'Export selected native shapes and internal connectors as reusable editable batch_canvas operations. Supply destination position or use origin 0,0. Excludes unsupported members and external references; inspect warnings before applying.',
+    {
+      ...doc,
+      elementIds: z.array(id).min(1).max(100),
+      origin: point.optional(),
+      drawio: z.boolean().optional(),
+    }
+  ),
+  tool(
+    'parse_drawio_canvas',
+    'read',
+    'Parse a small uncompressed Draw.io XML diagram to editable batch_canvas operations. No writes, scripts, external resources or compressed content.',
+    { xml: z.string().min(1).max(250000), origin: point.optional() }
+  ),
+  tool(
     'list_canvas',
     'read',
     'List Edgeless shapes, notes, frames and connectors with IDs and positions.',
@@ -1180,6 +1235,8 @@ const tools = [
     {
       ...doc,
       points: z.array(point).min(2).max(500),
+      pressure: z.array(z.number().min(0).max(1)).min(2).max(500).optional(),
+      pen: z.enum(['pen', 'pencil', 'fountain', 'marker']).optional(),
       color: hex,
       width: z.number().min(1).max(30),
     }

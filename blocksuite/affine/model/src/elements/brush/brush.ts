@@ -6,6 +6,7 @@ import {
   getSolidStrokePoints,
   getSvgPathFromStroke,
   inflateBound,
+  type InkStyle,
   isPointOnlines,
   type IVec,
   type IVec3,
@@ -35,6 +36,7 @@ export type BrushProps = BaseElementProps & {
   points: number[][];
   color: Color;
   lineWidth: number;
+  inkStyle?: InkStyle;
 };
 
 export class BrushElementModel extends GfxPrimitiveElementModel<BrushProps> {
@@ -43,7 +45,11 @@ export class BrushElementModel extends GfxPrimitiveElementModel<BrushProps> {
    */
   get commands() {
     if (!this._local.has('commands')) {
-      const stroke = getSolidStrokePoints(this.points ?? [], this.lineWidth);
+      const stroke = getSolidStrokePoints(
+        this.points ?? [],
+        this.lineWidth,
+        this.inkStyle
+      );
       const commands = getSvgPathFromStroke(stroke);
 
       this._local.set('commands', commands);
@@ -125,6 +131,12 @@ export class BrushElementModel extends GfxPrimitiveElementModel<BrushProps> {
 
   @field()
   accessor color: Color = DefaultTheme.black;
+
+  @watch((_, instance) => {
+    instance['_local'].delete('commands');
+  })
+  @field()
+  accessor inkStyle: InkStyle | undefined = undefined;
 
   @watch((_, instance) => {
     instance['_local'].delete('commands');

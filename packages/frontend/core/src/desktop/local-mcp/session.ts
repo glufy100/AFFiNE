@@ -112,7 +112,8 @@ export class SessionLog {
     if (
       (call.name === 'layout_canvas' &&
         (call.args.mode === 'inspect' || call.args.preview !== false)) ||
-      (call.name === 'batch_canvas' && call.args.preview !== false)
+      ((call.name === 'batch_canvas' || call.name === 'bind_canvas_label') &&
+        call.args.preview !== false)
     )
       return run();
     // Creating an undo scope would materialize a sheet on an empty page.
@@ -130,6 +131,7 @@ export class SessionLog {
         'import_xlsx',
         'write_cells',
         'batch_spreadsheet',
+        'bind_canvas_label',
         'reference_chart',
       ].includes(call.name) ||
       (call.name === 'create_chart' && call.args.placement === 'spreadsheet');

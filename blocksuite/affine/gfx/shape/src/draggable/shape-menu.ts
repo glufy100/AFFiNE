@@ -1,7 +1,9 @@
 import {
   DefaultTheme,
+  findShapePreset,
   isTransparent,
   type Palette,
+  SHAPE_PRESETS,
   type ShapeName,
   ShapeStyle,
   ShapeType,
@@ -191,6 +193,26 @@ export class EdgelessShapeMenu extends SignalWatcher(
             )}
           </div>
           <menu-divider .vertical=${true}></menu-divider>
+          <select
+            aria-label="Diagram shape library"
+            title="Diagram shape library"
+            style="max-width:145px;background:var(--affine-background-primary-color);color:var(--affine-text-primary-color);border:1px solid var(--affine-border-color);border-radius:6px;"
+            @change=${(e: Event) => {
+              const select = e.target as HTMLSelectElement;
+              const preset = findShapePreset(select.value);
+              if (!preset) return;
+              this.edgeless.std
+                .get(GfxControllerIdentifier)
+                .tool.setTool(ShapeTool, {
+                  shapeName: preset.shape,
+                  preset: preset.id,
+                });
+              select.value = '';
+            }}
+          >
+            <option value="">Diagram library…</option>
+            ${['network', 'architecture', 'flowchart'].map(category => html`<optgroup label=${category}>${SHAPE_PRESETS.filter(p => p.category === category).map(p => html`<option value=${p.id}>${p.glyph} ${p.label}</option>`)}</optgroup>`)}
+          </select>
           <edgeless-color-panel
             class="one-way"
             .value=${fillColor}

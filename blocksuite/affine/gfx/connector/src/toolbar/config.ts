@@ -340,6 +340,7 @@ export const connectorToolbarConfig = {
         if (!models.length) return null;
         const radius = getMostCommonValue(models, 'cornerRadius') ?? 0;
         const dot = getMostCommonValue(models, 'dotted') ?? false;
+        const jump = getMostCommonValue(models, 'jumpRadius') ?? 0;
         return html`
           ${
             models.every(m => m.mode === ConnectorMode.Orthogonal)
@@ -372,6 +373,12 @@ export const connectorToolbarConfig = {
                 `
               : null
           }
+          <edgeless-tool-icon-button
+            .active=${jump > 0}
+            .tooltip=${'Bridge crossings'}
+            @click=${() => updateModelsWith(ctx, models, 'jumpRadius', jump ? 0 : 8)}
+            >⌒</edgeless-tool-icon-button
+          >
           <edgeless-tool-icon-button
             .active=${dot}
             .tooltip=${'Dotted line'}

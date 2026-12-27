@@ -14,6 +14,7 @@ export class LocalConnectorElementModel extends GfxLocalElementModel {
   waypoints?: [number, number][];
   arrowSize?: number;
   cornerRadius?: number;
+  jumpRadius?: number;
   dotted?: boolean;
   private _path: PointLocation[] = [];
 

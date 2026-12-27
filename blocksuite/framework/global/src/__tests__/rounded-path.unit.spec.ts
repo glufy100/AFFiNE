@@ -69,3 +69,31 @@ it('moves only an interior orthogonal segment', async () => {
   expect(moveOrthogonalSegment(route, 0, 5)).toBeNull();
   expect(route[1]).toEqual([20, 0]);
 });
+
+it('bridges only proper crossings away from corners and shared endpoints', () => {
+  const others = [
+    [
+      [50, -20],
+      [50, 20],
+    ],
+    [
+      [0, -10],
+      [0, 10],
+    ],
+    [
+      [10, 0],
+      [90, 0],
+    ],
+  ];
+  expect(
+    roundedPolylinePath(
+      [
+        [0, 0],
+        [100, 0],
+      ],
+      0,
+      others,
+      8
+    )
+  ).toBe('M 0 0 L 42 0 Q 50 16 58 0 L 100 0');
+});

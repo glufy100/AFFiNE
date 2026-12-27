@@ -247,8 +247,8 @@ export const shapeDomRenderer = (
     applyBorderStyles(model, element, strokeColor, zoom); // Uses standard CSS border
   }
 
-  if (model.textDisplay && model.text) {
-    const str = model.text.toString();
+  if (model.textDisplay && (model.liveLabel !== undefined || model.text)) {
+    const str = model.liveLabel ?? model.text?.toString() ?? '';
     const textElement = getOrCreateText(retained, element);
     if (isRTL(str)) {
       textElement.dir = 'rtl';

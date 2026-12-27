@@ -102,6 +102,7 @@ export type ConnectorElementProps = BaseElementProps & {
   waypoints?: [number, number][];
   arrowSize?: number;
   cornerRadius?: number;
+  jumpRadius?: number;
   dotted?: boolean;
   frontEndpointStyle?: PointStyle;
   rearEndpointStyle?: PointStyle;
@@ -426,6 +427,9 @@ export class ConnectorElementModel extends GfxPrimitiveElementModel<ConnectorEle
   @local()
   accessor absolutePath: PointLocation[] = [];
 
+  @local()
+  accessor crossingRevision: number = 0;
+
   // Explicit bends use canvas coordinates. An empty route uses automatic routing.
   @field()
   accessor waypoints: [number, number][] | undefined = undefined;
@@ -435,6 +439,9 @@ export class ConnectorElementModel extends GfxPrimitiveElementModel<ConnectorEle
 
   @field()
   accessor cornerRadius: number | undefined = undefined;
+
+  @field()
+  accessor jumpRadius: number | undefined = undefined;
 
   @field()
   accessor dotted: boolean | undefined = undefined;
@@ -544,4 +551,35 @@ export class ConnectorElementModel extends GfxPrimitiveElementModel<ConnectorEle
 
   @local()
   accessor xywh: SerializedXYWH = '[0,0,0,0]';
+}
+
+// Optional bridge geometry; no changes to source, target or saved waypoints.
+export function connectorCrossingPaths(
+  connector: ConnectorElementModel,
+  points: readonly (readonly number[])[],
+  others = connector.surface
+    .getElementsByType('connector')
+    .filter(
+      (e): e is ConnectorElementModel => e instanceof ConnectorElementModel
+    )
+    .map(e => ({ model: e, path: e.absolutePath })),
+  absolute = false
+) {
+  if (
+    !connector.jumpRadius ||
+    !points.length ||
+    (!absolute && !connector.absolutePath.length)
+  )
+    return [];
+  const x = absolute ? 0 : points[0][0] - connector.absolutePath[0][0],
+    y = absolute ? 0 : points[0][1] - connector.absolutePath[0][1];
+  return others
+    .filter(
+      ({ model }) =>
+        model !== connector &&
+        model.mode !== ConnectorMode.Curve &&
+        !model.hidden &&
+        (!model.jumpRadius || connector.id > model.id)
+    )
+    .map(({ path }) => path.map(p => [p[0] + x, p[1] + y]));
 }
