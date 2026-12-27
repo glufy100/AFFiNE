@@ -37,7 +37,7 @@ Repère initial : les tests Dot du 27 décembre à 11 h 27 ont observé 101 outi
 | Étape | Périmètre | Dépendances | Statut initial |
 |---|---|---|---|
 | 01 | Audit et fondations | Aucune | Validée avec les limites documentées |
-| 02 | Recherche globale et audit MCP | 01 | À faire |
+| 02 | Recherche globale et audit MCP | 01 | Prête pour validation avec limites |
 | 03 | Transactions multi-documents et fiabilité MCP | 01–02 | À faire |
 | 04 | Grille et placement | 01–03 | À faire |
 | 05 | Connecteurs avancés | 04 | À faire |
@@ -97,10 +97,10 @@ Une étape est « validée » seulement lorsque Louis l'approuve. Une fonctionna
 
 ### Validation de l'étape
 
-- [ ] Recherche exacte et par contenu dans tous les types pris en charge.
-- [ ] Filtres, pagination et index mis à jour après modification ; résultat sans accès croisé non autorisé.
-- [ ] Audit identifie les erreurs fictives connues et n'assimile pas les IP de réseaux distincts à des conflits.
-- [ ] Aucune mutation pendant recherche/audit ; erreurs utiles et performances mesurées.
+- [x] Recherche exacte et par contenu dans tous les types pris en charge.
+- [x] Filtres, pagination et index mis à jour après modification ; résultat sans accès croisé non autorisé.
+- [x] Audit identifie les erreurs fictives connues et n'assimile pas les IP de réseaux distincts à des conflits.
+- [x] Aucune mutation pendant recherche/audit ; erreurs utiles et performances mesurées.
 
 ## Étape 03 — Transactions multi-pages et fiabilité MCP
 
@@ -404,5 +404,35 @@ Aucun avertissement sur ces six exports complets. Dans le test Playwright distin
 #### Correctif validé pour exécution entre les étapes 01 et 02
 
 La description précédente reflète uniquement le comportement de la version de référence. Désormais, `batch_spreadsheet` et `layout_canvas` prévisualisent par défaut. L’application exige `preview: false` et une révision actuelle. [Migration des clients MCP](docs/local-mcp.md#compatibility-change-for-spreadsheet-and-layout-writes).
+
+Le correctif séparé `d03ed13` inclut les contrôles de révision, le catalogue, les appelants, les tests et l’exclusion des aperçus de l’historique MCP. Les deux commandes refusent une application sans révision (`REVISION_REQUIRED`) ou avec une révision périmée (`REVISION_CONFLICT`). Leur niveau de permission reste inchangé. Le test compare les cellules, les objets, les révisions et l’historique avant et après chaque appel, puis vérifie l’application explicite. Un aperçu sur une note sans feuille ne crée pas de tableur.
+
+### Bilan étape 02 — Recherche globale et audit du MCP
+
+**Prête pour validation avec limites · 27 décembre 2026 · `affine-community`**. Louis a validé l’étape 01 avec ses limites. Validation de 02 en attente. Aucun travail sur 03.
+
+- **Références Git.** Départ `a552365`, correctif préalable `d03ed13`, réalisation `937c55c`. Le repère local `roadmap/02-search-audit` inclut ce journal. Aucun envoi distant.
+- **Recherche.** [search.ts](packages/frontend/core/src/desktop/local-mcp/search.ts) réunit les lectures de `doc_search` et `search_data`. Notes, bases et propriétés, tableaux, valeurs brutes ou calculées, textes de formes et libellés de liens sont localisés par page et identifiants. Le résultat inclut le chemin AFFiNE, le contexte et la date de modification quand elle est disponible. Les occurrences d’un même bloc donnent à Dot les éléments pour comparer deux affirmations. Aucun verdict automatique sur leur sens ou leur date.
+- **Portée et fraîcheur.** [scope.ts](packages/frontend/core/src/desktop/local-mcp/scope.ts) réutilise `withPage`, les droits de lecture, les dossiers, les tags et les projections autorisées. L’identifiant d’espace vérifie la connexion active sans la changer. L’index textuel asynchrone de l’interface ne couvre pas de façon fiable les propriétés et cellules calculées. Le MCP relit les champs courants, sans second index à synchroniser. La modification d’une cellule est visible dès l’appel suivant. L’ordre est stable à contenu et autorisations constants. Repartir du début après une modification.
+- **Audit.** [audit.ts](packages/frontend/core/src/desktop/local-mcp/audit.ts), [workspace-audit.ts](packages/frontend/core/src/desktop/local-mcp/workspace-audit.ts) et [audit-rules.ts](packages/frontend/core/src/desktop/local-mcp/audit-rules.ts) étendent `audit_document` à une page, un dossier ou l’espace explicitement choisi. Contrôles des mentions et vues, sources graphiques, plages, formules, liens, membres de groupe ou emplacements orphelins et cycles de plages. Un doublon indique les deux emplacements et le groupe comparé. Les IPv4 exigent un réseau ou un domaine renseigné. Les exceptions sont configurables. Les suggestions ne lancent aucune correction.
+- **Compatibilité.** Aucun outil supplémentaire, aucune migration. Les exemples et schémas de [discover_tools](packages/frontend/apps/electron/src/main/local-mcp/tools.ts) et le [guide MCP](docs/local-mcp.md#search-and-audit-with-dot) décrivent les filtres et les limites. Une page peut fournir plusieurs résultats. Utiliser le curseur opaque `nextOffset`. Les anciens champs `issues`, `findings` et `total` de l’audit restent disponibles. Le routage passe par `documents.ts`, `exchange.ts`, `connection.ts` et `access.ts`.
+
+#### Essais ciblés et résultats
+
+[Extraits des exécutions](docs/audits/02/results.txt) · [Playwright](tests/affine-desktop/e2e/local-mcp.spec.ts) · [Vitest](packages/frontend/core/src/desktop/local-mcp/documents.spec.ts)
+
+| Contrôle | Résultat |
+| --- | --- |
+| Compilation macOS arm64 | Couches Electron via `r ./scripts/build-layers.ts` et renderer de production via `BundleCommand.buildWithRspack` réussis dans la copie isolée de 01. Module natif réutilisé. Application pilotée par Playwright, sans remplacement de l’installation. |
+| TypeScript et format | `tsc -b` sur les projets Core, Electron et tests desktop réussi. `oxlint --deny-warnings` et `oxfmt --check` sur les 15 fichiers TypeScript concernés réussis. Format du guide vérifié. Le lint global, en échec en 01 sur un autre guide, n’a pas été relancé. |
+| Vitest ciblé | 2/2 sélectionnés dans `documents.spec.ts`. Aucune ouverture de page refusée. Deux liens réciproques sans chevauchement ne produisent pas de cycle. |
+| Playwright sur la compilation finale | 3/3 en 9,5 s avec `playwright test -c tests/affine-desktop/playwright.config.ts --workers=1 tests/affine-desktop/e2e/local-mcp.spec.ts -g 'sheet and layout require\|scoped MCP'`. Aperçus et historique intacts, contrôle des droits et révisions, recherche et audit sans écriture. |
+| Mesures ponctuelles sur données fictives | 6 ms pour cinq résultats exacts sur trois pages de résultats, filtres dossier imbriqué et tag. 7 ms pour l’audit de deux documents et cinq enregistrements. Une mention et une vue indisponibles, un seul doublon dans le même réseau. Aucune alerte entre réseaux distincts. Exception vérifiée. Ces délais ne prédisent pas ceux d’un gros espace. |
+
+Cinq autres scénarios existants distincts ont réussi sur les compilations intermédiaires, dont les liens graphiques, les pièces jointes, le rendu et la pagination. Les deux premiers échecs de préparation des nouveaux tests ont été corrigés puis rejoués avec succès. Le premier lisait une feuille encore inexistante et le second envoyait deux lectures simultanées à un client séquentiel.
+
+**Limites.** La recherche globale visite au plus 200 pages candidates par appel et fournit une reprise. Un audit refuse un périmètre trop large au lieu de déclarer un résultat partiel sain. Réduire le périmètre si plus de 200 pages lisibles ou si le budget de 12 secondes est dépassé. Deux audits séparés ne comparent pas leurs doublons. Les règles utilisent les noms de propriétés ou la première ligne du tableur et ne déduisent pas le réseau. Les scénarios ne couvrent pas chaque forme de donnée corrompue, les gros espaces, les autres plateformes, Dot en personne ou la synchronisation distante. Seuls des profils et documents locaux fictifs ont été utilisés. Aucun accès aux documents personnels ni à Proxmox.
+
+**Retour arrière.** Pour isoler la version antérieure à 02 tout en conservant la protection des aperçus, utiliser une copie de `d03ed13`. Aucun retour arrière de données n’est requis. Attendre la validation explicite de Louis avant l’étape 03.
 
 **Démarrage : exécuter uniquement l'étape 01.**
