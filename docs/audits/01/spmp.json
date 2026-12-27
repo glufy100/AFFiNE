@@ -1,0 +1,92 @@
+[
+  {
+    "branch": "pr/02-color-palettes",
+    "tip": "https://github.com/spmp/AFFiNE/commit/6d7042e71ed234ecacb8f58b15612f3333c69676",
+    "filesInTipDiff": 37,
+    "relatedPR": "https://github.com/toeverything/AFFiNE/pull/15825"
+  },
+  {
+    "branch": "pr/03-dotted-line-style",
+    "tip": "https://github.com/spmp/AFFiNE/commit/8b93d7ddab8223845a54d706c994e1a15514ceb3",
+    "filesInTipDiff": 19,
+    "relatedPR": "https://github.com/toeverything/AFFiNE/pull/15826"
+  },
+  {
+    "branch": "pr/05-connector-core",
+    "tip": "https://github.com/spmp/AFFiNE/commit/0b23fc5ebcff71583f55bdd6f800767d66ab705b",
+    "filesInTipDiff": 40,
+    "relatedPR": "https://github.com/toeverything/AFFiNE/pull/15827"
+  },
+  {
+    "branch": "pr/06-connector-hover-initiation",
+    "tip": "https://github.com/spmp/AFFiNE/commit/673fafc74e18816fe7edf0a97259b285d99cfb09",
+    "filesInTipDiff": 12,
+    "relatedPR": "https://github.com/toeverything/AFFiNE/pull/15828"
+  },
+  {
+    "branch": "pr/07-flips",
+    "tip": "https://github.com/spmp/AFFiNE/commit/4e6b9c0c63f9cc64213cbc96da897f66fa8b6d71",
+    "filesInTipDiff": 17,
+    "relatedPR": "https://github.com/toeverything/AFFiNE/pull/15829"
+  },
+  {
+    "branch": "pr/08-grid-and-snapping",
+    "tip": "https://github.com/spmp/AFFiNE/commit/bbb0263d3b5bd3738ae16568dd32b645708c3046",
+    "filesInTipDiff": 22,
+    "relatedPR": "https://github.com/toeverything/AFFiNE/pull/15830"
+  },
+  {
+    "branch": "pr/09-shapes-and-edges",
+    "tip": "https://github.com/spmp/AFFiNE/commit/a0b23639192c6956968c12e899dec254bf34c8e5",
+    "filesInTipDiff": 83,
+    "relatedPR": "https://github.com/toeverything/AFFiNE/pull/15831"
+  },
+  {
+    "branch": "pr/10-library-shapes",
+    "tip": "https://github.com/spmp/AFFiNE/commit/312dd29eb2bb6846b9f898cc46e9da123018f7a6",
+    "filesInTipDiff": 240,
+    "relatedPR": "https://github.com/toeverything/AFFiNE/pull/15832"
+  },
+  {
+    "branch": "pr/11-advanced-shapes",
+    "tip": "https://github.com/spmp/AFFiNE/commit/36aee2c26757a326950be54e897d4ff934ddda20",
+    "filesInTipDiff": 18,
+    "relatedPR": "https://github.com/toeverything/AFFiNE/pull/15833"
+  },
+  {
+    "branch": "pr/12-properties-menu-for-shapes-and-connectors",
+    "tip": "https://github.com/spmp/AFFiNE/commit/8edf3abc20b240dea9654925f8972ce0e9eba013",
+    "filesInTipDiff": 7,
+    "relatedPR": "https://github.com/toeverything/AFFiNE/pull/15834"
+  },
+  {
+    "branch": "pr/13-frame-resize",
+    "tip": "https://github.com/spmp/AFFiNE/commit/c2563fbb8e6b06d381451acf277703a5fa9a6552",
+    "filesInTipDiff": 13,
+    "relatedPR": "https://github.com/toeverything/AFFiNE/pull/15835"
+  },
+  {
+    "branch": "pr/14-png-metadata-export-import",
+    "tip": "https://github.com/spmp/AFFiNE/commit/71f497721623c780136b0dc9bfd67da418f15f2d",
+    "filesInTipDiff": 16,
+    "relatedPR": "https://github.com/toeverything/AFFiNE/pull/15836"
+  },
+  {
+    "branch": "pr/15-md-html-export-import",
+    "tip": "https://github.com/spmp/AFFiNE/commit/dd9f78126969cce9de82f89d64e4e6490b02d571",
+    "filesInTipDiff": 17,
+    "relatedPR": "https://github.com/toeverything/AFFiNE/pull/15837"
+  },
+  {
+    "branch": "pr/16-frame-from-image-insert",
+    "tip": "https://github.com/spmp/AFFiNE/commit/e2f73f842c48090e2fc6f91fc5f405a39fa380a8",
+    "filesInTipDiff": 17,
+    "relatedPR": null
+  },
+  {
+    "branch": "pr/18-reusable-blocks",
+    "tip": "https://github.com/spmp/AFFiNE/commit/6fda1fca7ac4ec52952ca0379d608b650aefee17",
+    "filesInTipDiff": 104,
+    "relatedPR": "https://github.com/toeverything/AFFiNE/pull/15839"
+  }
+]
