@@ -21,6 +21,7 @@ import type { Store } from '@blocksuite/affine/store';
 import {
   AiOutlineIcon,
   AllDocsIcon,
+  HelpIcon,
   ImportIcon,
   JournalIcon,
   SettingsIcon,
@@ -38,6 +39,7 @@ import {
   NavigationPanelTags,
 } from '../../desktop/components/navigation-panel';
 import { WorkbenchService } from '../../modules/workbench';
+import { useOpenWelcomeGuide } from '../../utils/use-editor-workshop';
 import { WorkspaceNavigator } from '../workspace-selector';
 import {
   bottomContainer,
@@ -67,6 +69,21 @@ export type RootAppSidebarProps = {
     trash: (workspaceId: string) => string;
     shared: (workspaceId: string) => string;
   };
+};
+
+const WelcomeGuideButton = () => {
+  const t = useI18n();
+  const openGuide = useOpenWelcomeGuide();
+  if (!openGuide) return null;
+  return (
+    <MenuItem
+      data-testid="sidebar-welcome-guide"
+      icon={<HelpIcon />}
+      onClick={() => void openGuide()}
+    >
+      {t['com.affine.workshop.menu']()}
+    </MenuItem>
+  );
 };
 
 const AllDocsButton = () => {
@@ -246,6 +263,7 @@ export const RootAppSidebar = memo((): ReactElement => {
           </MenuItem>
           <InviteMembersButton />
           <TemplateDocEntrance />
+          <WelcomeGuideButton />
           <ExternalMenuLinkItem
             href="https://affine.pro/blog/tag/release-note"
             icon={<JournalIcon />}

@@ -1,15 +1,25 @@
 import { DebugLogger } from '@affine/debug';
-import { useLiveData, useService } from '@toeverything/infra';
-import { useEffect } from 'react';
+import {
+  useLiveData,
+  useService,
+  useServiceOptional,
+} from '@toeverything/infra';
+import { useCallback, useEffect, useRef } from 'react';
 
 import { useGuard } from '../components/guard';
+import { setSheetOpen } from '../components/spreadsheet/model';
 import { DocsService } from '../modules/doc';
+import { EditorService } from '../modules/editor';
+import { GuardService } from '../modules/permissions';
+import { WorkbenchService } from '../modules/workbench';
 import type { FolderNode } from '../modules/organize';
 import { WorkspaceLocalState, WorkspaceService } from '../modules/workspace';
 import {
   installWorkshop,
   prepareWorkshop,
+  welcomeGuideKey,
   workshopKey,
+  workshopOptions,
 } from './editor-workshop';
 
 const logger = new DebugLogger('editor-workshop');
@@ -51,4 +61,41 @@ export function useEditorWorkshop(folders: FolderNode[], loading: boolean) {
       active = false;
     };
   }, [canCreate, docs, folders, loading, local, ready, state]);
+}
+
+// Explicit sidebar action: current workspaces need not be reset, and an old
+// workshop (including any personal edits) is never overwritten.
+export function useOpenWelcomeGuide() {
+  const docs = useService(DocsService);
+  const state = useService(WorkspaceLocalState);
+  const guard = useService(GuardService);
+  const workbench = useService(WorkbenchService).workbench;
+  const editor = useServiceOptional(EditorService)?.editor;
+  const canCreate = useGuard('Workspace_CreateDoc');
+  const ready = useLiveData(docs.list.isReady$);
+  const pending = useRef(false);
+  const open = useCallback(async () => {
+    if (pending.current) return;
+    pending.current = true;
+    try {
+      await prepareWorkshop();
+      if (!(await guard.can('Workspace_CreateDoc'))) return;
+      const savedId = state.get<string>(welcomeGuideKey);
+      let record = savedId ? docs.list.doc$(savedId).value : undefined;
+      if (!record || record.trash$.value) {
+        record = docs.createDoc(workshopOptions());
+        state.set(welcomeGuideKey, record.id);
+      }
+      if (editor?.doc.id === record.id) {
+        setSheetOpen(editor, false);
+        editor.setMode('page');
+      }
+      workbench.openDoc({ docId: record.id, mode: 'page' });
+    } catch (error) {
+      logger.error('Failed to open the welcome guide', error);
+    } finally {
+      pending.current = false;
+    }
+  }, [docs, state, guard, editor, workbench]);
+  return ready && canCreate ? open : undefined;
 }

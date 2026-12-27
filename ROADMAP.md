@@ -508,3 +508,9 @@ Cinq autres scénarios existants distincts ont réussi sur les compilations inte
 - Reproduction : cliquer sur l'en-tête d'une base liée n'établissait pas une sélection de bloc persistante. Le même mécanisme que les graphiques est appliqué aux vues liées et boutons, sans intercepter les contrôles d'édition.
 - Tests Electron : sélection persistant dans Note et dans une note Endless en édition, filtre utilisable, rendu base liée et bouton. Export vectoriel : blocs synchronisés, dashboard tableur et titre du bouton ; garde d'accès et retrait de la source testés. Les trois scénarios ciblés passent. TypeScript, build renderer et démarrage d'un profil isolé validés.
 - La démo dans Main « DÉMO · AFFiNE — laboratoire interactif » est composée de six pages fictives. Elle ne modifie pas les cours ou PVE. Le bloc Note/Endless standard se rendait déjà dans le test baseline ; le cas exact de disparition signalé dans une note personnelle reste à identifier si le symptôme persiste.
+
+### Guide de bienvenue — 28/12/2026
+
+- Premier démarrage local : guide natif en français ou anglais, accessible directement. Cartes de présentation, colonnes, callouts, tâches, base liée, dashboard et actions ; tableur formaté, formules et cases à cocher ; canevas cadré avec organigramme, quatre stylos, graphique et label reliés.
+- Menu Découvrir AFFiNE : création explicite uniquement dans l'espace courant, réouverture sans doublon ; anciennes notes et anciens guides conservés.
+- Test Mac Electron sur profil neuf : modifier B3 de 18 à 24 actualise le total, le graphique Note et Endless ; vue Endless cadrée entièrement ; menu existant testé avec un deuxième espace local. Non-régression de sélection et 5 tests unitaires de premier démarrage réussis. TypeScript et build renderer validés. Les tests web et autres plateformes restent à exécuter.

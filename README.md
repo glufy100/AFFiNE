@@ -11,7 +11,19 @@ Both editions include the same editing tools. New shared features go into these 
 
 ## Try it in a new workspace
 
-Open **Getting Started → Editor workshop**. Change a value in the budget spreadsheet, return to the note and watch the linked chart update. Try the action button to add a task. On the edgeless canvas, select a chart to move or resize it.
+A fresh local workspace opens **Welcome to AFFiNE** (Bienvenue dans AFFiNE), a fictional event project with three interactive views of one document:
+
+- **Note:** native columns, callouts, collapsible sections, a budget database, linked views, dashboard, synchronized text and action buttons.
+- **Edgeless:** a complete diagram board with rounded connectors, a linked database, the same live chart, a cell-backed label and four pen styles.
+- **Spreadsheet:** a formatted worksheet with formulas, checkboxes and the live chart. Change B3 from 18 to 24 and the total changes from 45 to 51; the chart and canvas label reflect the change.
+
+In an existing workspace, choose **Discover AFFiNE** in the sidebar under Others to open a separate guide on demand. Existing notes and older guides are not overwritten.
+
+![The editable Edgeless welcome project](docs/welcome/edgeless.png)
+
+[See the spreadsheet view](docs/welcome/spreadsheet.png). The screenshots are from a fictional test workspace.
+
+This experimental branch adds advanced diagramming and MCP tooling; see the [roadmap and validation notes](ROADMAP.md) and [Local MCP guide](docs/local-mcp.md). It is not a production release; the new macOS flow is validated locally, and other platforms still need independent testing.
 
 | What you want to do | Guide |
 | --- | --- |
