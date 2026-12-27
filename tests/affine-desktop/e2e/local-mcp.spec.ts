@@ -1983,3 +1983,175 @@ test('MCP exports filtered linked databases on closed pages without leaking miss
     expect((await render('linked-restored')).xml).toContain('>309<');
   });
 });
+
+test('MCP preserves a mention through a full note batch, pagination and undo', async ({
+  page,
+  electronApp,
+}) => {
+  await withBridge(
+    page,
+    electronApp,
+    async ({ names, call, rpc }, switches) => {
+      for (const i of [1, 2, 3]) await switches.nth(i).click();
+      await expect.poll(names).toContain('undo_change');
+      const { docId } = await call('create_document', {
+        title: 'Fictional workbook',
+        text: 'Overview',
+      });
+      const target = await call('create_document', {
+        title: 'Fictional index',
+        text: 'Index',
+      });
+      const blocks = Array.from({ length: 100 }, (_, i) => ({
+        kind: 'text',
+        text: 'Line ' + i,
+      }));
+      const added = await call('add_blocks', { docId, blocks });
+      const ids: string[] = added.blocks;
+      const last = ids[99];
+      await call('insert_page_mention', {
+        docId,
+        blockId: last,
+        expectedText: blocks[99].text,
+        targetDocId: target.docId,
+      });
+      async function readAll() {
+        const rows = new Map<
+          string,
+          { blockId: string; text: string; marks?: unknown[] }
+        >();
+        let offset: number | null = 0;
+        do {
+          const result = await call('list_blocks', { docId, offset });
+          for (const block of result.results)
+            if (ids.includes(block.blockId)) rows.set(block.blockId, block);
+          if (result.nextOffset !== null)
+            expect(result.nextOffset).toBeGreaterThan(offset);
+          offset = result.nextOffset;
+        } while (offset !== null);
+        expect(rows.size).toBe(100);
+        return rows;
+      }
+      const before = await readAll();
+      const operations = ids.map(blockId => {
+        const expectedText = before.get(blockId)!.text;
+        return { blockId, expectedText, text: 'Edited ' + expectedText };
+      });
+      const extra = await rpc('tools/call', {
+        name: 'batch_blocks',
+        arguments: { docId, operations: [...operations, operations[0]] },
+      });
+      expect(extra.structuredContent.error.code).toBe('INVALID_ARGUMENT');
+      const preview = await call('batch_blocks', { docId, operations });
+      expect(preview.results).toHaveLength(100);
+      expect(await readAll()).toEqual(before);
+      const batch = await call('batch_blocks', {
+        docId,
+        operations,
+        preview: false,
+        expectedRevision: preview.revision,
+      });
+      const after = await readAll();
+      for (const entry of operations)
+        expect(after.get(entry.blockId)?.text).toBe(entry.text);
+      expect(after.get(last)?.marks).toContainEqual(
+        expect.objectContaining({ targetDocId: target.docId })
+      );
+      await call('undo_change', { docId, changeId: batch.changeId });
+      expect(await readAll()).toEqual(before);
+    }
+  );
+});
+
+test('MCP preserves element IDs and link endpoints when grouping and releasing shapes', async ({
+  page,
+  electronApp,
+}, info) => {
+  await withBridge(
+    page,
+    electronApp,
+    async ({ names, call, rpc }, switches) => {
+      for (const i of [1, 2]) await switches.nth(i).click();
+      await expect.poll(names).toContain('group_canvas');
+      const { docId } = await call('create_document', {
+        title: 'Fictional LAN',
+        text: 'Test network',
+        mode: 'edgeless',
+      });
+      const add = async (x: number, text: string) =>
+        (
+          await call('add_canvas_element', {
+            docId,
+            kind: 'rect',
+            text,
+            bounds: { x, y: 260, width: 164, height: 70 },
+            fill: '#e5efff',
+            stroke: '#3061bf',
+          })
+        ).elementId;
+      const from = await add(10, '192.0.2.1'),
+        to = await add(330, '192.0.2.2');
+      const { elementId: link } = await call('connect_elements', {
+        docId,
+        from,
+        to,
+        label: 'LAN',
+        mode: 'orthogonal',
+      });
+      const { elementId: brush } = await call('draw_path', {
+        docId,
+        color: '#098F88',
+        width: 4,
+        points: [
+          [15, 350],
+          [95, 352],
+          [175, 348],
+        ],
+      });
+      const read = () => call('list_canvas', { docId });
+      const before = await read();
+      const mixed = await rpc('tools/call', {
+        name: 'group_canvas',
+        arguments: { docId, title: 'Mixed', elementIds: [from, brush] },
+      });
+      expect(mixed.isError).toBe(true);
+      expect((await read()).revision).toBe(before.revision);
+      const { elementId } = await call('group_canvas', {
+        docId,
+        title: 'LAN',
+        elementIds: [from, to],
+      });
+      const grouped = await read();
+      expect(grouped.results).toContainEqual(
+        expect.objectContaining({
+          elementId,
+          children: expect.arrayContaining([from, to]),
+        })
+      );
+      for (const id of [from, to])
+        expect(grouped.results).toContainEqual(
+          expect.objectContaining({ elementId: id, groupId: elementId })
+        );
+      const exported = await call('export_canvas', { docId, format: 'svg' });
+      const xml = Buffer.from(exported.data, 'base64').toString();
+      for (const label of ['192.0.2.1', '192.0.2.2', 'LAN'])
+        expect(xml).toContain(label);
+      await writeFile(info.outputPath('group.svg'), xml);
+      const released = await call('ungroup_canvas', { docId, elementId });
+      expect(released.children.sort()).toEqual([from, to].sort());
+      const after = await read();
+      expect(after.results).toHaveLength(before.results.length);
+      for (const id of [from, to, brush])
+        expect(after.results).toContainEqual(
+          expect.objectContaining({ elementId: id })
+        );
+      expect(after.results).toContainEqual(
+        expect.objectContaining({
+          elementId: link,
+          from: expect.objectContaining({ id: from }),
+          to: expect.objectContaining({ id: to }),
+        })
+      );
+    }
+  );
+});

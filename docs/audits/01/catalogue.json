@@ -1,0 +1,156 @@
+{
+  "workspace": "local",
+  "permissions": {
+    "read": true,
+    "create": true,
+    "edit": true,
+    "delete": true
+  },
+  "total": 96,
+  "domains": [
+    {
+      "domain": "workspace",
+      "tools": [
+        "workspace_status",
+        "discover_tools",
+        "schedule_button",
+        "list_schedules",
+        "cancel_schedule",
+        "list_history",
+        "undo_change"
+      ],
+      "examples": 1
+    },
+    {
+      "domain": "notes",
+      "tools": [
+        "find_links",
+        "search_data",
+        "run_button",
+        "list_documents",
+        "doc_search",
+        "read_document",
+        "list_blocks",
+        "create_document",
+        "append_to_document",
+        "use_template",
+        "rename_document",
+        "trash_document",
+        "restore_document",
+        "add_blocks",
+        "add_columns",
+        "edit_block",
+        "batch_blocks",
+        "move_block",
+        "format_block",
+        "insert_page_mention",
+        "delete_block",
+        "audit_document",
+        "create_button",
+        "update_button"
+      ],
+      "examples": 4
+    },
+    {
+      "domain": "organization",
+      "tools": [
+        "delete_tag",
+        "delete_collection",
+        "list_organization",
+        "create_tag",
+        "create_collection",
+        "set_tag",
+        "set_favorite",
+        "set_collection",
+        "rename_collection",
+        "rename_tag",
+        "list_folder",
+        "create_folder",
+        "link_document",
+        "rename_folder",
+        "move_folder_item",
+        "remove_folder_item"
+      ],
+      "examples": 4
+    },
+    {
+      "domain": "sheet",
+      "tools": [
+        "insert_sheet_axis",
+        "delete_sheet_axis",
+        "sort_range",
+        "filter_range",
+        "import_xlsx",
+        "export_xlsx",
+        "batch_spreadsheet",
+        "read_spreadsheet",
+        "write_cells",
+        "import_csv",
+        "export_csv"
+      ],
+      "examples": 3
+    },
+    {
+      "domain": "charts",
+      "tools": [
+        "export_chart",
+        "list_chart_sources",
+        "list_charts",
+        "create_chart",
+        "reference_chart",
+        "update_chart",
+        "delete_chart"
+      ],
+      "examples": 2
+    },
+    {
+      "domain": "canvas",
+      "tools": [
+        "batch_canvas",
+        "update_connector",
+        "layout_canvas",
+        "export_canvas",
+        "style_canvas_element",
+        "align_canvas",
+        "group_canvas",
+        "ungroup_canvas",
+        "list_canvas",
+        "add_canvas_element",
+        "connect_elements",
+        "draw_path",
+        "move_canvas_element",
+        "delete_canvas_element"
+      ],
+      "examples": 2
+    },
+    {
+      "domain": "database",
+      "tools": [
+        "rename_database_column",
+        "delete_database_column",
+        "add_database_option",
+        "link_database_rows",
+        "read_database",
+        "create_database",
+        "add_database_row",
+        "add_database_column",
+        "update_database_cell",
+        "delete_database_row",
+        "create_view",
+        "update_view"
+      ],
+      "examples": 1
+    },
+    {
+      "domain": "files",
+      "tools": [
+        "export_document",
+        "import_document",
+        "list_attachments",
+        "read_attachment",
+        "attach_file"
+      ],
+      "examples": 1
+    }
+  ]
+}

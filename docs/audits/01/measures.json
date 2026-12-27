@@ -1,0 +1,90 @@
+{
+  "unit": "ms",
+  "measures": [
+    {
+      "shapes": 12,
+      "connectors": 10,
+      "batches": [
+        {
+          "operations": 22,
+          "preview": 14.6,
+          "apply": 48.5
+        }
+      ],
+      "previewPNG": [68, 49.5, 31.7],
+      "listFirstPage": 17.5,
+      "searchFirstPage": 7.8,
+      "layoutPreview": 17,
+      "svg": {
+        "ms": 34.2,
+        "bytes": 9283,
+        "warnings": 0
+      },
+      "png": {
+        "ms": 34.7,
+        "bytes": 33282,
+        "warnings": 0
+      }
+    },
+    {
+      "shapes": 60,
+      "connectors": 50,
+      "batches": [
+        {
+          "operations": 110,
+          "preview": 45.9,
+          "apply": 341.9
+        }
+      ],
+      "previewPNG": [63.9, 60.6, 85.3],
+      "listFirstPage": 25,
+      "searchFirstPage": 6.1,
+      "layoutPreview": 203,
+      "svg": {
+        "ms": 81,
+        "bytes": 44651,
+        "warnings": 0
+      },
+      "png": {
+        "ms": 74.1,
+        "bytes": 141819,
+        "warnings": 0
+      }
+    },
+    {
+      "shapes": 180,
+      "connectors": 150,
+      "batches": [
+        {
+          "operations": 110,
+          "preview": 28.2,
+          "apply": 359.5
+        },
+        {
+          "operations": 110,
+          "preview": 39.4,
+          "apply": 177.2
+        },
+        {
+          "operations": 110,
+          "preview": 49.4,
+          "apply": 194.8
+        }
+      ],
+      "previewPNG": [93.3, 95.5, 109.8],
+      "listFirstPage": 11.2,
+      "searchFirstPage": 2.9,
+      "layoutPreview": 299.8,
+      "svg": {
+        "ms": 146.9,
+        "bytes": 133625,
+        "warnings": 0
+      },
+      "png": {
+        "ms": 198.1,
+        "bytes": 410393,
+        "warnings": 0
+      }
+    }
+  ]
+}

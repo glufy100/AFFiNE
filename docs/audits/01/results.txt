@@ -1,0 +1,115 @@
+AFFiNE Desktop 0.27.5 | macOS arm64 | 2026-12-27
+Source 0873c218f3d855295f7dbe4cfd94f54beaa45d3e
+Selected log lines. All fixtures and profiles are synthetic.
+
+[units]
+✓ packages/frontend/core/src/blocksuite/chart/table-dialog.spec.ts (4 tests) 554ms
+✓ packages/frontend/core/src/components/spreadsheet/i18n.spec.ts (3 tests) 224ms
+✓ packages/frontend/core/src/components/spreadsheet/csv.spec.ts (7 tests) 349ms
+✓ packages/frontend/core/src/components/spreadsheet/model.spec.ts (13 tests) 73ms
+✓ packages/frontend/core/src/components/spreadsheet/chart-model.spec.ts (14 tests) 115ms
+✓ packages/frontend/core/src/blocksuite/linked-data/dashboard-data.spec.ts (3 tests) 36ms
+✓ packages/frontend/core/src/components/spreadsheet/integration.spec.ts (3 tests) 1398ms
+✓ packages/frontend/core/src/blocksuite/linked-data/data.spec.ts (3 tests) 46ms
+✓ packages/frontend/core/src/desktop/local-mcp/session.spec.ts (3 tests) 117ms
+✓ packages/frontend/core/src/components/spreadsheet/grid.spec.ts (14 tests) 4811ms
+✓ packages/frontend/core/src/blocksuite/linked-data/source.spec.ts (3 tests) 32ms
+✓ packages/frontend/core/src/blocksuite/linked-data/actions.spec.ts (4 tests) 31ms
+✓ packages/frontend/core/src/desktop/local-mcp/collaboration.spec.ts (2 tests) 39ms
+✓ packages/frontend/core/src/desktop/local-mcp/sheets.spec.ts (3 tests) 59ms
+✓ packages/frontend/core/src/desktop/local-mcp/layout.spec.ts (3 tests) 25ms
+✓ packages/frontend/core/src/modules/doc/spreadsheet-storage.spec.ts (2 tests) 32ms
+✓ |@blocksuite/affine-gfx-connector| src/__tests__/connector-snap.unit.spec.ts (12 tests) 27ms
+✓ |@blocksuite/affine-gfx-connector| src/__tests__/connector-handle-shift.unit.spec.ts (1 test) 19ms
+✓ |@blocksuite/affine-gfx-connector| src/__tests__/connector-snap-bound.unit.spec.ts (14 tests) 479ms
+✓ |@blocksuite/affine-gfx-connector| src/__tests__/connector-snap-path.unit.spec.ts (18 tests) 731ms
+✓ |@blocksuite/global| src/__tests__/di.unit.spec.ts (14 tests) 27ms
+✓ |@blocksuite/global| src/__tests__/snap-point-to-angle.unit.spec.ts (12 tests) 16ms
+✓ |@blocksuite/global| src/__tests__/svg-path.unit.spec.ts (9 tests) 14ms
+✓ |@blocksuite/global| src/__tests__/curve.unit.spec.ts (2 tests) 21ms
+✓ |@blocksuite/affine-gfx-connector| src/__tests__/connector-tool-shift.unit.spec.ts (3 tests) 11ms
+✓ packages/frontend/core/src/desktop/local-mcp/documents.spec.ts (5 tests) 35ms
+✓ |@blocksuite/affine-gfx-group| src/__tests__/group-api.unit.spec.ts (2 tests) 13ms
+✓ |@affine/electron| test/main/auth-session.spec.ts (17 tests) 1274ms
+✓ |@affine/electron| test/main/byok-storage.spec.ts (7 tests) 2657ms
+✓ |@affine/electron| test/workspace/handlers.spec.ts (12 tests) 1473ms
+✓ |@affine/electron| test/local-mcp/server.spec.ts (9 tests) 416ms
+✓ |@affine/electron| test/dialog/dialog.spec.ts (8 tests) 415ms
+✓ |@affine/electron| test/main/redirect-proxy.spec.ts (6 tests) 279ms
+✓ |@affine/electron| test/main/recording-coordinator.spec.ts (11 tests) 332ms
+✓ |@affine/electron| test/main/updater.spec.ts (19 tests) 395ms
+✓ |@affine/electron| test/main/recording-feature.spec.ts (4 tests) 268ms
+✓ |@affine/electron| test/main/tray.spec.ts (1 test) 160ms
+✓ |@affine/electron| test/main/recording-effect.spec.ts (6 tests) 66ms
+✓ |@affine/electron| test/helper/preview.spec.ts (3 tests) 37ms
+✓ |@affine/electron| test/helper/utils.spec.ts (8 tests) 31ms
+✓ |@affine/electron| test/main/handlers.spec.ts (1 test) 26ms
+✓ |@affine/electron| test/helper/disk-sync-handlers.spec.ts (2 tests) 14ms
+✓ |@affine/electron| test/main/recording-index.spec.ts (1 test) 26ms
+✓ |@affine/electron| test/main/secure-storage.spec.ts (31 tests) 26ms
+✓ |@affine/electron| test/local-mcp/handlers.spec.ts (1 test) 10ms
+✓ |@affine/electron| test/main/protocol.spec.ts (5 tests) 10ms
+Test Files  46 passed (46)
+Tests  328 passed (328)
+Duration  82.65s (transform 107.89s, setup 23.08s, import 162.87s, tests 17.25s, environment 11.48s)
+
+[desktop]
+✓   1 tests/affine-desktop/e2e/local-mcp.spec.ts:92:1 › local MCP respects live grants and updates linked charts only (7.9s)
+✓   2 tests/affine-desktop/e2e/local-mcp.spec.ts:219:1 › note edits preserve rich text, mentions and block hierarchy (4.2s)
+✓   3 tests/affine-desktop/e2e/local-mcp.spec.ts:298:1 › the bridge exchanges office files and preserves database selections (4.2s)
+✓   4 tests/affine-desktop/e2e/local-mcp.spec.ts:383:1 › quitting AFFiNE with an active bridge exits without a native crash (2.9s)
+✓   5 tests/affine-desktop/e2e/local-mcp.spec.ts:399:1 › MCP validates and undoes batches, projects a database and shares one chart across views (5.1s)
+✓   6 tests/affine-desktop/e2e/local-mcp.spec.ts:636:1 › MCP lays out and exports the rendered Edgeless diagram (3.8s)
+✓   7 tests/affine-desktop/e2e/local-mcp.spec.ts:734:1 › MCP renders a closed page and atomically routes and undoes a diagram (2.9s)
+✓   8 tests/affine-desktop/e2e/local-mcp.spec.ts:853:1 › MCP shares chart definitions across pages and keeps the owner protected (3.8s)
+✓   9 tests/affine-desktop/e2e/local-mcp.spec.ts:1017:1 › MCP restores exact grants on restart and stays disabled after a manual stop (9.8s)
+✓  10 tests/affine-desktop/e2e/local-mcp.spec.ts:1122:1 › MCP never inherits grants or document access in a second local workspace (7.4s)
+✓  11 tests/affine-desktop/e2e/local-mcp.spec.ts:1185:1 › MCP distinguishes cell errors, paginates matches and protects organization items (4.2s)
+CANVAS_MS png true 19 {"x":-206,"y":-24,"width":1648,"height":851} false undefined
+CANVAS_MS png true 11 {"x":-206,"y":-24,"width":1648,"height":851} false undefined
+CANVAS_MS png true 10 {"x":-206,"y":-24,"width":1648,"height":851} false undefined
+CANVAS_MS png false 27 {"x":-206,"y":-24,"width":1648,"height":851} false undefined
+CANVAS_MS svg false 17 {"x":-206,"y":-24,"width":1648,"height":851} false undefined
+✓  12 tests/affine-desktop/e2e/local-mcp.spec.ts:1279:1 › MCP full canvas export benchmark (2.8s)
+✓  13 tests/affine-desktop/e2e/local-mcp.spec.ts:1396:1 › MCP edits an existing diagram atomically and can undo the entire batch (6.3s)
+✓  14 tests/affine-desktop/e2e/local-mcp.spec.ts:1568:1 › MCP keeps charts vectorial, warns about original bitmap attachments and fits wide diagrams (4.0s)
+✓  15 tests/affine-desktop/e2e/local-mcp.spec.ts:1700:1 › MCP previews note edits without writes and undoes the entire batch (3.6s)
+✓  16 tests/affine-desktop/e2e/local-mcp.spec.ts:1863:1 › MCP exports filtered linked databases on closed pages without leaking missing sources (3.5s)
+✓  17 tests/affine-desktop/e2e/spreadsheet-menu.spec.ts:15:1 › the document menu changes the saved view independently of the visible tab (3.6s)
+✓  18 tests/affine-desktop/e2e/spreadsheet-menu.spec.ts:46:1 › the document menu can select the spreadsheet directly from a note (3.7s)
+✓  19 tests/affine-desktop/e2e/spreadsheet-menu.spec.ts:64:1 › New spreadsheet in the native tray creates a separate sheet that reopens as a sheet (4.4s)
+✓  20 tests/affine-desktop/e2e/spreadsheet-menu.spec.ts:114:1 › sheet actions stay beside the document menu and merged cells retain their data (3.4s)
+✓  21 tests/affine-desktop/e2e/spreadsheet-menu.spec.ts:177:1 › sheet undo and redo handle cell edits, checkbox removal, merged ranges and the single chart action (6.2s)
+21 passed (1.7m)
+
+[extra]
+✓  1 tests/affine-desktop/e2e/local-mcp.spec.ts:1987:1 › MCP preserves a mention through a full note batch, pagination and undo (3.7s)
+✓  2 tests/affine-desktop/e2e/local-mcp.spec.ts:2066:1 › MCP preserves element IDs and link endpoints when grouping and releasing shapes (3.0s)
+2 passed (7.6s)
+
+[pack01]
+Packaged app local only, verified permissions on boot 0 { read: true, create: true, edit: true, delete: true }
+Catalogue matches tools/list 96
+Map 12 [ 68, 49.5, 31.7 ] 34.7 34.2
+Map 60 [ 63.9, 60.6, 85.3 ] 74.1 81
+Map 180 [ 93.3, 95.5, 109.8 ] 198.1 146.9
+Packaged note batch preview, apply and single undo passed
+Packaged linked database SVG and PNG passed
+
+[reopen]
+Packaged app local only, verified permissions on boot 0 { read: true, create: true, edit: true, delete: true }
+Created dummy inventory, two charts, a grouped diagram and a connector.
+Packaged app local only, verified permissions on boot 1 { read: true, create: true, edit: true, delete: true }
+Reopened charts: source edit preserved, independent chart unchanged.
+Reopened canvas: IDs, group, endpoints and SVG labels verified.
+Packaged AFFiNE stays disconnected after manual stop
+
+[lint]
+Checking formatting...
+docs/spreadsheets-and-charts.md (288ms)
+Format issues found in above 1 files. Run without `--check` to fix.
+Finished in 1443ms on 7564 files using 10 threads.
+
+[build]
+Build layers done
+app.asar SHA-256 e790df7e8f349a8fe511b0bf3b047655a4a9b23564b53c5b432cfb37125467e5
