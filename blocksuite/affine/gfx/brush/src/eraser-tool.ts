@@ -3,9 +3,11 @@ import {
   Overlay,
   type SurfaceBlockComponent,
 } from '@blocksuite/affine-block-surface';
+import { BrushElementModel } from '@blocksuite/affine-model';
 import { isTopLevelBlock } from '@blocksuite/affine-shared/utils';
 import {
   Bound,
+  eraseStroke,
   getStroke,
   getSvgPathFromStroke,
   type IVec,
@@ -31,6 +33,8 @@ export class EraserTool extends BaseTool {
   private _erasable = new Set<GfxModel>();
 
   private _eraserPoints: IVec[] = [];
+  private _partial = false;
+  private _partialPath: IVec[] = [];
 
   private readonly _eraseTargets = new Set<GfxModel>();
 
@@ -88,6 +92,8 @@ export class EraserTool extends BaseTool {
     this._surfaceComponent?.renderer.removeOverlay(this._overlay);
     this._erasable.clear();
     this._eraseTargets.clear();
+    this._partialPath = [];
+    this._partial = false;
   }
 
   override activate(): void {
@@ -103,15 +109,63 @@ export class EraserTool extends BaseTool {
   }
 
   override dragEnd(_: PointerEventState): void {
-    this.gfx.std
-      .get(EdgelessCRUDIdentifier)
-      .deleteElements(Array.from(this._eraseTargets));
+    if (this._partial) {
+      const surface = this.gfx.surface;
+      const radius = 8 / this.gfx.viewport.zoom;
+      if (surface && this._partialPath.length <= 512) {
+        const path = this._partialPath;
+        const changes = [...this._erasable]
+          .filter(
+            (e): e is BrushElementModel =>
+              e instanceof BrushElementModel &&
+              !e.isLocked() &&
+              !e.group &&
+              e.rotate === 0
+          )
+          .map(e => {
+            const absolute = e.points.map(([x, y, ...rest]) => [
+              x + e.x,
+              y + e.y,
+              ...rest,
+            ]);
+            return {
+              e,
+              fragments: eraseStroke(absolute, path, radius + e.lineWidth / 2),
+            };
+          })
+          .filter(({ fragments }) => fragments !== null);
+        this.doc.transact(() => {
+          for (const { e, fragments } of changes) {
+            if (!fragments || e.isLocked() || !surface.hasElementById(e.id))
+              continue;
+            for (const points of fragments)
+              surface.addElement({
+                type: 'brush',
+                points,
+                lineWidth: e.lineWidth,
+                color: e.color,
+                inkStyle: e.inkStyle,
+              });
+            surface.deleteElement(e.id);
+          }
+        });
+      }
+    } else {
+      this.gfx.std
+        .get(EdgelessCRUDIdentifier)
+        .deleteElements(Array.from(this._eraseTargets));
+    }
     this._reset();
     this.doc.captureSync();
   }
 
   override dragMove(e: PointerEventState): void {
     const currentPoint = this.gfx.viewport.toModelCoord(e.point.x, e.point.y);
+    if (this._partial) {
+      if (this._partialPath.length <= 512) this._partialPath.push(currentPoint);
+      this._prevPoint = currentPoint;
+      return;
+    }
     this._erasable.forEach(erasable => {
       if (erasable.isLocked()) return;
       if (this._eraseTargets.has(erasable)) return;
@@ -146,6 +200,8 @@ export class EraserTool extends BaseTool {
     const { point } = e;
     const [x, y] = this.gfx.viewport.toModelCoord(point.x, point.y);
     this._eraserPoints = [[x, y]];
+    this._partial = e.keys.shift || this.gfx.keyboard.shiftKey$.peek();
+    this._partialPath = [[x, y]];
     this._prevPoint = [x, y];
     this._erasable = new Set([
       ...this.gfx.layer.canvasElements,

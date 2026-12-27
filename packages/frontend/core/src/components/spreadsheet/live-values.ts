@@ -103,3 +103,38 @@ export function links(map: SheetMap) {
 export function linkedCell(map: SheetMap, cell: string) {
   return state.get(map)?.cells.get(cell);
 }
+
+export type ShapeLabelBinding = {
+  sourceDocId: string;
+  cell: string;
+  prefix?: string;
+  suffix?: string;
+};
+
+export function shapeLabelBindings(map: SheetMap) {
+  const values = new Map<string, ShapeLabelBinding>();
+  for (const [key, raw] of map) {
+    if (!key.startsWith('shape-label:')) continue;
+    try {
+      const v = JSON.parse(raw);
+      if (
+        typeof v?.sourceDocId === 'string' &&
+        v.sourceDocId &&
+        typeof v.cell === 'string' &&
+        /^[A-Z]{1,3}[1-9][0-9]{0,5}$/.test(v.cell) &&
+        (v.prefix === undefined || typeof v.prefix === 'string') &&
+        (v.suffix === undefined || typeof v.suffix === 'string')
+      )
+        values.set(key.slice('shape-label:'.length), {
+          sourceDocId: v.sourceDocId,
+          cell: v.cell,
+          prefix: v.prefix?.slice(0, 200),
+          suffix: v.suffix?.slice(0, 200),
+        });
+    } catch {
+      /* malformed records are never executed */
+    }
+    if (values.size >= 100) break;
+  }
+  return values;
+}

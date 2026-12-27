@@ -4,9 +4,11 @@ import {
   ConnectorElementModel,
   ConnectorLabelOffsetAnchor,
   ConnectorMode,
+  findShapePreset,
   GroupElementModel,
   NoteDisplayMode,
   PointStyle,
+  ShapeElementModel,
   StrokeStyle,
 } from '@blocksuite/affine/model';
 import { type Store, Text } from '@blocksuite/affine/store';
@@ -37,18 +39,39 @@ import { revisionOf } from './revision';
 function shapeStyle(
   args: Pick<
     Args<'style_canvas_element'>,
-    'text' | 'icon' | 'borderWidth' | 'borderStyle' | 'fontSize'
+    | 'text'
+    | 'icon'
+    | 'borderWidth'
+    | 'borderStyle'
+    | 'fontSize'
+    | 'preset'
+    | 'fill'
+    | 'stroke'
   >,
   oldText = '',
   oldIcon = ''
 ) {
-  const icon = args.icon ?? oldIcon;
+  const preset = args.preset ? findShapePreset(args.preset) : undefined;
+  if (args.preset && !preset)
+    throw new McpError('Unknown shape preset.', 'INVALID_PRESET');
+  const icon = args.icon ?? preset?.glyph ?? oldIcon;
   const label =
     args.text ??
-    (oldIcon && oldText.startsWith(oldIcon + ' ')
+    ((oldIcon && oldText.startsWith(oldIcon + ' ')
       ? oldText.slice(oldIcon.length + 1)
-      : oldText);
+      : oldText) ||
+      preset?.label ||
+      '');
   return {
+    ...(preset
+      ? {
+          shapeType: preset.shape,
+          radius: preset.radius,
+          filled: true,
+          fillColor: args.fill ?? preset.fill,
+          strokeColor: args.stroke ?? preset.stroke,
+        }
+      : {}),
     ...(args.fontSize !== undefined ? { fontSize: args.fontSize } : {}),
     ...(args.borderWidth !== undefined
       ? { strokeWidth: args.borderWidth }
@@ -62,7 +85,9 @@ function shapeStyle(
           }[args.borderStyle],
         }
       : {}),
-    ...(args.text !== undefined || args.icon !== undefined
+    ...(args.text !== undefined ||
+    args.icon !== undefined ||
+    preset !== undefined
       ? { text: new YText(icon ? icon + ' ' + label : label) }
       : {}),
   };
@@ -105,6 +130,7 @@ function connectorStyle(
     mode,
     waypoints,
     ...points,
+    ...(args.jumpRadius !== undefined ? { jumpRadius: args.jumpRadius } : {}),
     ...(args.cornerRadius !== undefined
       ? { cornerRadius: args.cornerRadius }
       : {}),
@@ -207,7 +233,11 @@ export function canvasTool(
       kind: el.type,
       xywh: el.xywh,
       locked: el.isLocked(),
+      lockedBySelf: el.lockedBySelf,
+      hidden: el.hidden,
+      title: el instanceof GroupElementModel ? el.title.toString() : undefined,
       text: el.yMap.get('text')?.toString(),
+      liveLabel: el instanceof ShapeElementModel ? el.liveLabel : undefined,
       shape: el.yMap.get('shapeType'),
       rotate: el.rotate,
       fill: el.yMap.get('fillColor'),
@@ -215,12 +245,14 @@ export function canvasTool(
       strokeWidth: el.yMap.get('strokeWidth'),
       borderStyle: el.yMap.get('strokeStyle'),
       fontSize: el.yMap.get('fontSize'),
+      inkStyle: el.yMap.get('inkStyle'),
       icon: el.yMap.get('shapeIcon'),
       ...(el instanceof ConnectorElementModel
         ? {
             waypoints: el.waypoints,
             arrowSize: el.arrowSize,
             cornerRadius: el.cornerRadius ?? 0,
+            jumpRadius: el.jumpRadius ?? 0,
             dotted: el.dotted ?? false,
             labelDistance: el.labelOffset.distance,
             front: el.frontEndpointStyle,
@@ -281,6 +313,8 @@ export function canvasTool(
     if (call.name === 'add_canvas_element') {
       const { kind, bounds, text, fill, stroke } = call.args;
       const rect = xywh(bounds);
+      if (call.args.preset && ['note', 'frame'].includes(kind))
+        throw new McpError('Presets apply only to shapes.');
       if (kind === 'note') {
         if (!store.root) throw new McpError('Page unavailable.');
         const id = store.addBlock(
@@ -307,18 +341,26 @@ export function canvasTool(
         ...(stroke ? { strokeColor: stroke } : {}),
         ...shapeStyle(call.args),
       });
-      if (call.args.icon)
-        surface
-          .getElementById(elementId)
-          ?.yMap.set('shapeIcon', call.args.icon);
+      const icon =
+        call.args.icon ??
+        (call.args.preset
+          ? findShapePreset(call.args.preset)?.glyph
+          : undefined);
+      if (icon !== undefined)
+        surface.getElementById(elementId)?.yMap.set('shapeIcon', icon);
       return { elementId };
     }
     if (call.name === 'draw_path') {
-      const { points, width, color } = call.args;
+      const { points, width, color, pressure, pen } = call.args;
+      if (pressure && pressure.length !== points.length)
+        throw new McpError('Supply one pressure per point.', 'INVALID_STROKE');
       return {
         elementId: surface.addElement({
           type: 'brush',
-          points,
+          points: pressure
+            ? points.map(([x, y], i) => [x, y, pressure[i]])
+            : points,
+          inkStyle: pen,
           lineWidth: width,
           color,
         }),
@@ -343,14 +385,18 @@ export function canvasTool(
     if (call.name === 'group_canvas' || call.name === 'align_canvas') {
       const ids = [...new Set(call.args.elementIds)];
       if (ids.length < 2)
-        throw new McpError('Select at least two different shapes.');
+        throw new McpError('Select at least two different elements.');
       const shapes = ids.map(id => {
         const el = surface.getElementById(id);
-        if (!el || el.type !== 'shape' || el.isLocked() || el.group)
-          throw new McpError('Select unlocked, ungrouped shapes.');
+        const supported =
+          call.name === 'group_canvas'
+            ? ['shape', 'brush', 'text', 'connector', 'group']
+            : ['shape'];
+        if (!el || !supported.includes(el.type) || el.isLocked() || el.group)
+          throw new McpError('Select unlocked, ungrouped compatible elements.');
         return el;
       });
-      if (call.name === 'group_canvas')
+      if (call.name === 'group_canvas') {
         return {
           elementId: surface.addElement({
             type: 'group',
@@ -358,6 +404,7 @@ export function canvasTool(
             children: Object.fromEntries(ids.map(id => [id, true])),
           }),
         };
+      }
       const boxes = new Map(shapes.map(e => [e.id, visibleBox(e)]));
       const next = alignBoxes(boxes, ids, call.args.edge);
       store.transact(() => {
@@ -375,7 +422,14 @@ export function canvasTool(
     }
     const { elementId } = call.args;
     const element = surface.getElementById(elementId);
-    if (element?.isLocked())
+    const unlockSelf =
+      call.name === 'style_canvas_element' &&
+      element instanceof GroupElementModel &&
+      call.args.locked === false &&
+      element.lockedBySelf &&
+      !element.group &&
+      call.args.text === undefined;
+    if (element?.isLocked() && !unlockSelf)
       throw new McpError('Locked element.', 'ELEMENT_LOCKED');
     if (
       element?.group &&
@@ -404,6 +458,46 @@ export function canvasTool(
       return { children: children.map(e => e.id) };
     }
     if (call.name === 'style_canvas_element') {
+      if (element instanceof GroupElementModel) {
+        const {
+          text,
+          locked,
+          fill,
+          stroke,
+          rotate,
+          icon,
+          fontSize,
+          borderWidth,
+          borderStyle,
+          preset,
+        } = call.args;
+        if (
+          [
+            fill,
+            stroke,
+            rotate,
+            icon,
+            fontSize,
+            borderWidth,
+            borderStyle,
+            preset,
+          ].some(v => v !== undefined)
+        )
+          throw new McpError('Groups support only a name and lock state.');
+        store.transact(() => {
+          if (text !== undefined)
+            surface.updateElement(elementId, { title: new YText(text) });
+          if (locked !== undefined)
+            surface.updateElement(elementId, { lockedBySelf: locked });
+        });
+        return {
+          elementId,
+          title: text ?? element.title.toString(),
+          locked: locked ?? element.isLocked(),
+        };
+      }
+      if (call.args.locked !== undefined)
+        throw new McpError('Use locked only for a group.');
       if (element?.type !== 'shape') throw new McpError('Choose a shape.');
       const { fill, stroke, rotate } = call.args;
       surface.updateElement(elementId, {
@@ -416,8 +510,12 @@ export function canvasTool(
         ),
         ...(rotate !== undefined ? { rotate } : {}),
       });
-      if (call.args.icon !== undefined)
-        element.yMap.set('shapeIcon', call.args.icon);
+      const icon =
+        call.args.icon ??
+        (call.args.preset
+          ? findShapePreset(call.args.preset)?.glyph
+          : undefined);
+      if (icon !== undefined) element.yMap.set('shapeIcon', icon);
       return { elementId };
     }
     if (call.name === 'delete_canvas_element') {
@@ -427,6 +525,72 @@ export function canvasTool(
       return { removed: elementId };
     }
     const rect = xywh(call.args.bounds);
+    if (element instanceof GroupElementModel) {
+      const [x, y, w, h] = element.deserializedXYWH;
+      const { x: nextX, y: nextY, width, height } = call.args.bounds;
+      if (Math.abs(width - w) > 0.001 || Math.abs(height - h) > 0.001)
+        throw new McpError('Translate a group without changing its size.');
+      const dx = nextX - x,
+        dy = nextY - y;
+      const ids = new Set(
+        element.descendantElements
+          .filter(e => !(e instanceof GroupElementModel))
+          .map(e => e.id)
+      );
+      const leaves = [...ids].map(id => {
+        const item = surface.getElementById(id);
+        if (!item || item.isLocked())
+          throw new McpError('Group contains a locked or unsupported member.');
+        return item;
+      });
+      for (const item of leaves) {
+        if (item instanceof ConnectorElementModel) {
+          if ([item.source.id, item.target.id].some(id => id && !ids.has(id)))
+            throw new McpError(
+              'Group contains a connector attached outside the group.'
+            );
+        } else if (!['shape', 'brush', 'text'].includes(item.type))
+          throw new McpError('Group contains an unsupported member.');
+      }
+      store.transact(() => {
+        for (const item of leaves) {
+          if (item instanceof ConnectorElementModel) {
+            surface.updateElement(item.id, {
+              waypoints: item.waypoints?.map(
+                ([a, b]) => [a + dx, b + dy] as [number, number]
+              ),
+              ...(item.source.id || !item.source.position
+                ? {}
+                : {
+                    source: {
+                      position: [
+                        item.source.position[0] + dx,
+                        item.source.position[1] + dy,
+                      ] as [number, number],
+                    },
+                  }),
+              ...(item.target.id || !item.target.position
+                ? {}
+                : {
+                    target: {
+                      position: [
+                        item.target.position[0] + dx,
+                        item.target.position[1] + dy,
+                      ] as [number, number],
+                    },
+                  }),
+            });
+          } else {
+            const [a, b, c, d] = item.deserializedXYWH;
+            surface.updateElement(item.id, {
+              xywh: xywh({ x: a + dx, y: b + dy, width: c, height: d }),
+            });
+          }
+        }
+      });
+      for (const leaf of leaves) settleLabel(surface, leaf.id);
+      return { elementId, xywh: rect, movedIds: [...ids] };
+    }
     if (element) {
       if (!['shape', 'brush', 'text'].includes(element.type))
         throw new McpError('This element cannot be moved directly.');
@@ -730,6 +894,8 @@ export function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
         });
     }
     if (op.kind === 'shape' || op.kind === 'update_shape') {
+      if (op.preset && !findShapePreset(op.preset))
+        throw new McpError('Unknown shape preset.', 'INVALID_PRESET');
       const id = op.kind === 'shape' ? op.key : op.elementId;
       if (op.bounds || op.rotate !== undefined) {
         const previous =
@@ -755,7 +921,8 @@ export function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
           boxes.set(id, { x, y, width: w, height: h });
         } else boxes.set(id, bounds);
       }
-      if (op.bounds || op.shape || op.rotate !== undefined) moved.add(id);
+      if (op.bounds || op.shape || op.preset || op.rotate !== undefined)
+        moved.add(id);
       nodes.push(op);
     } else {
       if (op.kind === 'update_connector') modifiedLinks.add(op.elementId);
@@ -822,7 +989,8 @@ export function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
         ? {
             width: props.labelXYWH?.[2] ?? old?.labelXYWH?.[2] ?? 80,
             height: props.labelXYWH?.[3] ?? old?.labelXYWH?.[3] ?? 24,
-            distance: old?.labelOffset?.distance ?? 0.5,
+            distance:
+              props.labelOffset?.distance ?? old?.labelOffset?.distance ?? 0.5,
           }
         : undefined,
     });
@@ -852,8 +1020,11 @@ export function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
           : surface.addElement({ type: 'shape', ...props });
         if (update) surface.updateElement(id, props);
         else created.set(op.key, id);
-        if (op.icon !== undefined)
-          surface.getElementById(id)?.yMap.set('shapeIcon', op.icon);
+        const icon =
+          op.icon ??
+          (op.preset ? findShapePreset(op.preset)?.glyph : undefined);
+        if (icon !== undefined)
+          surface.getElementById(id)?.yMap.set('shapeIcon', icon);
       }
       for (const { op, from, to, props } of planned) {
         props.source.id = resolve(from);

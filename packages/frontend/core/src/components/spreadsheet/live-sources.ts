@@ -1,6 +1,8 @@
 import type { DocsService } from '@affine/core/modules/doc';
 import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import type { GuardService } from '@affine/core/modules/permissions';
+import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
+import { ShapeElementModel } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 
 import type { ChartBlockModel } from '../../blocksuite/chart/model';
@@ -10,7 +12,13 @@ import {
 } from '../../blocksuite/chart/table-source';
 import { chartsIn, readSheetChart, type SheetChart } from './chart-model';
 import { ownChartSnapshot } from './chart-own-data';
-import { chartReference, chartReferences, links, publish } from './live-values';
+import {
+  chartReference,
+  chartReferences,
+  links,
+  publish,
+  shapeLabelBindings,
+} from './live-values';
 import { address, calculateSheet, type SheetMap } from './model';
 import { region } from './sheet-layout';
 
@@ -83,6 +91,12 @@ function createBinding(
     generation = 0,
     previous = '',
     dirty = false;
+  const projectedShapes = new Set<ShapeElementModel>();
+  function clearShapeLabels() {
+    for (const shape of projectedShapes)
+      if (shape.liveLabel !== undefined) shape.liveLabel = undefined;
+    projectedShapes.clear();
+  }
   function refresh() {
     if (closed) return;
     const sources = new Map<string, (cell: string) => string>(),
@@ -164,6 +178,33 @@ function createBinding(
         });
       } else charts.set(key, chart);
     }
+    const surface = getSurfaceBlock(store);
+    const visited = new Set<ShapeElementModel>();
+    for (const [id, binding] of shapeLabelBindings(map)) {
+      const shape = surface?.getElementById(id);
+      if (!(shape instanceof ShapeElementModel)) {
+        issues.push('Missing bound shape ' + id);
+        continue;
+      }
+      const source = sources.get(binding.sourceDocId);
+      const value = source?.(binding.cell);
+      if (!source) {
+        inaccessibleIssues.add(issues.length);
+        issues.push('Unavailable shape label source ' + id);
+      }
+      const text = source
+        ? (binding.prefix ?? '') +
+          (value || '—').slice(0, 1000) +
+          (binding.suffix ?? '')
+        : 'Source unavailable';
+      if (shape.liveLabel !== text) shape.liveLabel = text;
+      visited.add(shape);
+    }
+    for (const shape of projectedShapes)
+      if (!visited.has(shape) && shape.liveLabel !== undefined)
+        shape.liveLabel = undefined;
+    projectedShapes.clear();
+    for (const shape of visited) projectedShapes.add(shape);
     publish(map, { cells, sources, issues, charts, inaccessibleIssues });
   }
   function reset() {
@@ -174,6 +215,8 @@ function createBinding(
   function sourceIds() {
     const ids = new Set(links(map).map(link => link.sourceDocId));
     for (const ref of chartReferences(map).values()) ids.add(ref.sourceDocId);
+    for (const binding of shapeLabelBindings(map).values())
+      ids.add(binding.sourceDocId);
     for (const { chart, key } of chartsIn(map))
       if (
         !chartReference(map, key) &&
@@ -234,7 +277,10 @@ function createBinding(
       if (token !== generation) return;
       if (allowed.value && docs.list.nonTrashDocsIds$.value.includes(id))
         handles.set(id, source);
-      else handles.delete(id);
+      else {
+        handles.delete(id);
+        clearShapeLabels();
+      }
       refresh();
     }
     const permissions = allowed.subscribe(permission);
@@ -261,14 +307,20 @@ function createBinding(
   function sync() {
     if (closed) return Promise.resolve();
     const ids = sourceIds();
-    const signature = JSON.stringify([ids, ...chartReferences(map)]);
+    const signature = JSON.stringify([
+      ids,
+      ...chartReferences(map),
+      ...shapeLabelBindings(map),
+    ]);
     if (signature === previous) return binding.ready;
     previous = signature;
     const token = ++generation;
     reset();
+    clearShapeLabels();
     requested.clear();
     for (const id of ids) requested.add(id);
     if (!ids.length) {
+      clearShapeLabels();
       publish(map, undefined);
       binding.ready = Promise.resolve();
       return binding.ready;
@@ -299,7 +351,12 @@ function createBinding(
             inaccessibleIssues: new Set([0]),
           });
       });
-      if (previous === old && (handles.has(store.id) || links(map).length))
+      if (
+        previous === old &&
+        (handles.has(store.id) ||
+          links(map).length ||
+          shapeLabelBindings(map).size)
+      )
         refresh();
     });
   }
@@ -312,6 +369,7 @@ function createBinding(
       closed = true;
       generation++;
       reset();
+      clearShapeLabels();
       store.spaceDoc.off('afterTransaction', changed);
       if (previous !== '[[]]') publish(map, undefined);
     },

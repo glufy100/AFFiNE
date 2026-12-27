@@ -1,15 +1,24 @@
+import { shapeLabelBindings } from '@affine/core/components/spreadsheet/live-values';
 import { hasSpreadsheetCells } from '@affine/core/components/spreadsheet/model';
 import {
   spreadsheetKey,
   spreadsheetMap,
 } from '@affine/core/modules/doc/spreadsheet-storage';
 import type { LocalMcpCall } from '@affine/electron-api';
+import { SHAPE_PRESETS, ShapeElementModel } from '@blocksuite/affine/model';
 import { type Store, Text } from '@blocksuite/affine/store';
 
-import { type Access, assertVisible, McpError, withPage } from './access';
+import {
+  type Access,
+  assertVisible,
+  McpError,
+  previewOnly,
+  withPage,
+} from './access';
 import { batchDocuments } from './batch-documents';
 import { editNote, walk } from './blocks';
-import { canvasTool } from './canvas';
+import { canvasTool, surfaceOf } from './canvas';
+import { exportCanvasComponent, parseDrawioCanvas } from './canvas-component';
 import {
   chartTool,
   deleteSharedChart,
@@ -115,6 +124,7 @@ export async function executeTool(access: Access, call: LocalMcpCall) {
     'connect_elements',
     'update_connector',
     'batch_canvas',
+    'bind_canvas_label',
     'layout_canvas',
     'delete_canvas_element',
     'style_canvas_element',
@@ -152,6 +162,84 @@ async function dispatch(access: Access, call: LocalMcpCall) {
   const { docs, guard, session } = access;
   access.check();
   switch (call.name) {
+    case 'bind_canvas_label': {
+      const args = call.args;
+      const link = args.action === 'link';
+      if (link && (!args.sourceDocId || !args.cell))
+        throw new McpError('Provide a source page and cell.', 'INVALID_SOURCE');
+      const source = args.sourceDocId;
+      if (link && source) {
+        assertVisible(access, source);
+        if (!(await access.guard.can('Doc_Read', source)))
+          throw new McpError('Source unavailable.', 'SOURCE_INACCESSIBLE');
+      }
+      return withPage(
+        access,
+        args.docId,
+        store => {
+          const preview = previewOnly(store, args);
+          const shape = surfaceOf(store).getElementById(args.elementId);
+          if (!(shape instanceof ShapeElementModel) || shape.isLocked())
+            throw new McpError('Select an unlocked shape.', 'INVALID_TARGET');
+          if (link && source) {
+            assertVisible(access, source);
+            if (!access.guard.can$('Doc_Read', source).value)
+              throw new McpError('Source unavailable.', 'SOURCE_INACCESSIBLE');
+          }
+          const current = store.spaceDoc.share.has(spreadsheetKey)
+            ? spreadsheetMap(store.spaceDoc)
+            : undefined;
+          const key = 'shape-label:' + shape.id;
+          if (
+            link &&
+            current &&
+            !current.has(key) &&
+            shapeLabelBindings(current).size >= 100
+          )
+            throw new McpError('Too many linked shape labels.', 'CANVAS_LIMIT');
+          const binding = link
+            ? {
+                sourceDocId: source,
+                cell: args.cell,
+                prefix: args.prefix,
+                suffix: args.suffix,
+              }
+            : null;
+          if (!preview)
+            store.spaceDoc.transact(() => {
+              if (binding)
+                spreadsheetMap(store.spaceDoc).set(
+                  key,
+                  JSON.stringify(binding)
+                );
+              else current?.delete(key);
+            });
+          return {
+            docId: args.docId,
+            elementId: shape.id,
+            preview,
+            revision: revisionOf(store.spaceDoc),
+            binding,
+          };
+        },
+        true
+      );
+    }
+    case 'list_canvas_presets': {
+      const q = call.args.query?.toLowerCase() ?? '';
+      return {
+        results: SHAPE_PRESETS.filter(p =>
+          [p.id, p.label, p.category].some(v => v.toLowerCase().includes(q))
+        ),
+      };
+    }
+    case 'parse_drawio_canvas':
+      return parseDrawioCanvas(call.args);
+    case 'export_canvas_component':
+      return withPage(access, call.args.docId, store =>
+        exportCanvasComponent(store, call.args)
+      );
+
     case 'workspace_status':
       return {
         workspace: await access.services?.status?.(),
@@ -432,6 +520,10 @@ async function dispatch(access: Access, call: LocalMcpCall) {
           exportCanvas(access, store, call.args)
         )
       );
+    case 'list_canvas':
+      return readWithLinks(access, call.args.docId, store =>
+        canvasTool(store, call)
+      );
     case 'batch_canvas':
     case 'layout_canvas':
     case 'update_connector':
@@ -439,7 +531,6 @@ async function dispatch(access: Access, call: LocalMcpCall) {
     case 'ungroup_canvas':
     case 'align_canvas':
     case 'style_canvas_element':
-    case 'list_canvas':
     case 'add_canvas_element':
     case 'connect_elements':
     case 'draw_path':
@@ -449,7 +540,7 @@ async function dispatch(access: Access, call: LocalMcpCall) {
         access,
         call.args.docId,
         store => canvasTool(store, call),
-        call.name !== 'list_canvas'
+        true
       );
     case 'insert_page_mention': {
       const { docId, targetDocId } = call.args;

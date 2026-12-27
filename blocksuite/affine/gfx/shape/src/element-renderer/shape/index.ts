@@ -91,7 +91,6 @@ function renderText(
   const {
     x,
     y,
-    text,
     fontSize,
     fontFamily,
     fontWeight,
@@ -101,6 +100,8 @@ function renderText(
     textVerticalAlign,
     padding,
   } = model;
+  const text =
+    ('liveLabel' in model ? model.liveLabel : undefined) ?? model.text;
   if (!text) return;
 
   const [verticalPadding, horPadding] = padding;

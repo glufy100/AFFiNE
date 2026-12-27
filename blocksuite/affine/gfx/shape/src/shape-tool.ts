@@ -7,6 +7,7 @@ import {
 import type { ShapeElementModel, ShapeName } from '@blocksuite/affine-model';
 import {
   DefaultTheme,
+  findShapePreset,
   getShapeType,
   ShapeType,
 } from '@blocksuite/affine-model';
@@ -32,6 +33,7 @@ import { ShapeOverlay } from './overlay/shape-overlay.js';
 
 export type ShapeToolOption = {
   shapeName: ShapeName;
+  preset?: string;
 };
 
 export class ShapeTool extends BaseTool<ShapeToolOption> {
@@ -65,7 +67,8 @@ export class ShapeTool extends BaseTool<ShapeToolOption> {
     height: number
   ): string {
     const { viewport } = this.gfx;
-    const { shapeName } = this.activatedOption;
+    const { shapeName, preset: presetId } = this.activatedOption;
+    const preset = presetId ? findShapePreset(presetId) : undefined;
     const attributes =
       this.std.get(EditPropsStore).lastProps$.value[`shape:${shapeName}`];
 
@@ -81,6 +84,17 @@ export class ShapeTool extends BaseTool<ShapeToolOption> {
       shapeType: getShapeType(shapeName),
       xywh: bound.serialize(),
       radius: attributes.radius,
+      ...(preset
+        ? {
+            shapeType: preset.shape,
+            radius: preset.radius,
+            filled: true,
+            fillColor: preset.fill,
+            strokeColor: preset.stroke,
+            text: [preset.glyph, preset.label].filter(Boolean).join(' '),
+            fontSize: 16,
+          }
+        : {}),
     });
 
     this.std.getOptional(TelemetryProvider)?.track('CanvasElementAdded', {

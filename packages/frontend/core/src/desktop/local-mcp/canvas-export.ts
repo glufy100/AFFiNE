@@ -41,8 +41,8 @@ function timeout<T>(promise: Promise<T>, ms: number) {
   return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
 }
 
-// Only the PNG pipeline may draw bitmap originals. An SVG never contains a
-// screenshot, data URL, external link or arbitrary HTML from the document.
+// Local compatible bitmaps only. SVG embedding requires an explicit option and
+// is size-bounded; never fetch external URLs or insert arbitrary HTML.
 async function imageData(store: Store, slot: RasterSlot) {
   const block = store.getModelById(slot.id) as ImageBlockModel | null;
   if (block?.flavour !== 'affine:image' || block.props.sourceId !== slot.source)
@@ -68,16 +68,19 @@ async function prepareImages(
   store: Store,
   images: RasterSlot[],
   warnings: CanvasWarning[],
-  vector: boolean
+  vector: boolean,
+  embedImages = false
 ) {
   const sources = new Map<string, Promise<string | undefined>>();
   for (const slot of images) {
-    if (!vector && sources.size < 12)
+    if ((!vector || embedImages) && sources.size < 12)
       sources.set(
         slot.id,
         timeout(imageData(store, slot), 2000).catch(() => undefined)
       );
   }
+  let embedded = 0,
+    bytes = 0;
   for (const slot of images) {
     const src = await sources.get(slot.id);
     if (!src) {
@@ -87,12 +90,19 @@ async function prepareImages(
       });
       continue;
     }
+    if (vector && bytes + src.length > 1_500_000) {
+      warnings.push({ elementId: slot.id, code: 'BITMAP_SIZE_LIMIT' });
+      continue;
+    }
+    bytes += src.length;
+    embedded++;
     const el = document.createElementNS('http://www.w3.org/2000/svg', 'image');
     for (const [key, value] of Object.entries(slot.box))
       el.setAttribute(key, String(value));
     el.setAttribute('href', src);
     slot.placeholder.replaceWith(el);
   }
+  return embedded;
 }
 
 // Only rasterize at the size the client actually needs. In particular a
@@ -257,7 +267,9 @@ async function render(
   )
     throw new McpError('Invalid export area.', 'INVALID_BOUNDS');
   const vector = args.format === 'svg';
-  if (images.length) await prepareImages(store, images, warnings, vector);
+  const embedded = images.length
+    ? await prepareImages(store, images, warnings, vector, args.embedImages)
+    : 0;
   access.check();
   svg.setAttribute('viewBox', [x, y, width, height].join(' '));
   const scale = args.scale ?? 1;
@@ -309,7 +321,7 @@ async function render(
   access.setImage?.(image);
   return {
     area,
-    embeddedRaster: false,
+    embeddedRaster: vector && embedded > 0,
     data,
     mime: vector ? 'image/svg+xml' : 'image/png',
     ...(vector && !args.imageOnly

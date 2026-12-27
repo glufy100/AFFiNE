@@ -1,5 +1,9 @@
 import { bindSources } from '@affine/core/components/spreadsheet/live-sources';
-import { spreadsheetKey } from '@affine/core/modules/doc/spreadsheet-storage';
+import { shapeLabelBindings } from '@affine/core/components/spreadsheet/live-values';
+import {
+  spreadsheetKey,
+  spreadsheetMap,
+} from '@affine/core/modules/doc/spreadsheet-storage';
 import type { Store } from '@blocksuite/affine/store';
 
 import { getWorkspaceDocPath } from '../route-paths';
@@ -30,7 +34,25 @@ export async function readWithLinks<T>(
       if (!(await access.guard.can('Doc_Read', id)))
         throw new McpError('Document unavailable.', 'DOCUMENT_UNAVAILABLE');
       assertVisible(access, id);
-      return await run(store, title);
+      const shapeSources = [
+        ...new Set(
+          [...shapeLabelBindings(spreadsheetMap(store.spaceDoc)).values()].map(
+            v => v.sourceDocId
+          )
+        ),
+      ].filter(
+        source =>
+          access.docs.list.nonTrashDocsIds$.value.includes(source) &&
+          access.guard.can$('Doc_Read', source).value
+      );
+      const result = await run(store, title);
+      for (const source of shapeSources)
+        if (
+          !access.docs.list.nonTrashDocsIds$.value.includes(source) ||
+          !access.guard.can$('Doc_Read', source).value
+        )
+          throw new McpError('Linked source access changed.', 'FORBIDDEN');
+      return result;
     } finally {
       binding.release();
     }
