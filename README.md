@@ -7,7 +7,7 @@ Default edition for local editing and self-hosting, with billing and checkout re
 - [Community](https://github.com/glufy100/AFFiNE/tree/affine-community) is the default branch. It omits the payment services and purchase screens.
 - [Classic](https://github.com/glufy100/AFFiNE/tree/affine-classic) keeps the upstream services and their access controls.
 
-Both editions include the same editing tools. New shared features go into these two branches. The five branches below are for reviewing specific contributions.
+Both editions include the same editing tools. The original five contribution branches remain independent. [Nine new focused comparisons](docs/review-updates.md) cover the updated MCP, drawing tools and welcome guide.
 
 ## Try it in a new workspace
 
@@ -23,7 +23,7 @@ In an existing workspace, choose **Discover AFFiNE** in the sidebar under Others
 
 [See the spreadsheet view](docs/welcome/spreadsheet.png). The screenshots are from a fictional test workspace.
 
-This experimental branch adds advanced diagramming and MCP tooling; see the [roadmap and validation notes](ROADMAP.md) and [Local MCP guide](docs/local-mcp.md). It is not a production release; the new macOS flow is validated locally, and other platforms still need independent testing.
+Advanced diagramming and Local MCP tools are included. See the [roadmap and validation notes](ROADMAP.md), [Local MCP guide](docs/local-mcp.md) and [focused review branches](docs/review-updates.md). The new macOS flow is validated locally; other platforms still need independent testing.
 
 | What you want to do | Guide |
 | --- | --- |
