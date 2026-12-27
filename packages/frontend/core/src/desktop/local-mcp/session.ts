@@ -86,6 +86,16 @@ export class SessionLog {
     );
     try {
       return run();
+    } catch (error) {
+      // Yjs transactions group notifications but do not roll back exceptions.
+      // Undo only writes captured during this synchronous batch.
+      if (call.name === 'batch_canvas') {
+        recording = false;
+        while (manager.undoStack.length && manager.undo()) {
+          // A single batch normally produces only one stack item.
+        }
+      }
+      throw error;
     } finally {
       recording = false;
       if (manager.undoStack.length === 1 && !this.closed) {

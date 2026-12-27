@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -834,9 +834,7 @@ test('MCP renders a closed page and atomically routes and undoes a diagram', asy
         });
         const png = Buffer.from(result.content[1].data, 'base64');
         expect(png.toString('ascii', 1, 4)).toBe('PNG');
-        await (
-          await import('node:fs/promises')
-        ).writeFile(info.outputPath('rendered-' + format + '.png'), png);
+        await writeFile(info.outputPath('rendered-' + format + '.png'), png);
         await info.attach('closed-' + format + '.png', {
           body: png,
           contentType: 'image/png',
@@ -1275,5 +1273,426 @@ test('MCP distinguishes cell errors, paginates matches and protects organization
     expect(
       (await call('doc_search', { query: docId, match: 'id' })).results[0].title
     ).toBe('Fictional data');
+  });
+});
+
+test('MCP full canvas export benchmark', async ({
+  page,
+  electronApp,
+}, info) => {
+  await withBridge(
+    page,
+    electronApp,
+    async ({ call, rpc, names }, switches) => {
+      await switches.nth(1).click();
+      await expect.poll(names).toContain('batch_canvas');
+      const { docId } = await call('create_document', {
+        title: 'Fictional map',
+        text: 'Overview & details <test>',
+      });
+      const operations: object[] = [];
+      for (let i = 0; i < 24; i++) {
+        operations.push({
+          kind: 'shape',
+          shape: i % 2 ? 'ellipse' : 'rect',
+          key: 's' + i,
+          text: 'Service ' + i,
+          fill: '#E3EEFF',
+          stroke: '#3061bf',
+          bounds: {
+            x: (i % 6) * 275 - 150,
+            y: 240 + Math.floor(i / 6) * 140,
+            width: 163,
+            height: 74,
+          },
+        });
+        if (i % 6)
+          operations.push({
+            kind: 'connector',
+            key: 'l' + i,
+            from: 's' + (i - 1),
+            to: 's' + i,
+            label: 'Link ' + i,
+            arrows: 'both',
+          });
+      }
+      const { revision } = await call('batch_canvas', { docId, operations });
+      await call('batch_canvas', {
+        docId,
+        operations,
+        preview: false,
+        expectedRevision: revision,
+      });
+      await call('add_canvas_element', {
+        docId,
+        kind: 'frame',
+        text: 'Map',
+        bounds: { x: -182, y: 191, width: 1600, height: 612 },
+      });
+      await call('add_canvas_element', {
+        docId,
+        kind: 'note',
+        text: 'Last note',
+        bounds: { x: 930, y: 10, width: 205, height: 75 },
+      });
+      const before = await call('list_canvas', { docId });
+      for (const [format, imageOnly] of [
+        ['png', true],
+        ['png', true],
+        ['png', true],
+        ['png', false],
+        ['svg', false],
+      ] as const) {
+        const started = Date.now();
+        const result = await rpc('tools/call', {
+          name: 'export_canvas',
+          arguments: { docId, format, imageOnly },
+        });
+        const elapsed = Date.now() - started;
+        const meta = JSON.parse(result.content[0].text);
+        console.log(
+          'CANVAS_MS',
+          format,
+          imageOnly,
+          elapsed,
+          JSON.stringify(meta.area),
+          meta.embeddedRaster,
+          meta.error?.message
+        );
+        expect(result.isError, meta.error?.message).toBe(false);
+        expect(result.content[1].mimeType).toBe('image/png');
+        expect(meta.embeddedRaster).toBe(false);
+        expect(meta.area.x).toBeLessThanOrEqual(-182);
+        expect(meta.area.x + meta.area.width).toBeGreaterThanOrEqual(1418);
+        expect(elapsed).toBeLessThan(8000);
+        if (imageOnly) expect(meta.data).toBeUndefined();
+        if (format === 'svg') {
+          const xml = Buffer.from(meta.data, 'base64').toString();
+          expect(xml).not.toMatch(/<image|data:image|foreignObject/i);
+          expect(xml).toContain('Overview &amp; details &lt;test&gt;');
+          expect(xml).toContain('Last note');
+          expect(xml.match(/<ellipse /g)).toHaveLength(12);
+          expect(xml.match(/<path /g)).toHaveLength(20);
+          expect(xml).toContain('Link 23');
+        }
+        if (!imageOnly)
+          await writeFile(
+            info.outputPath('full.' + format),
+            Buffer.from(meta.data, 'base64')
+          );
+        else
+          await writeFile(
+            info.outputPath('preview.png'),
+            Buffer.from(result.content[1].data, 'base64')
+          );
+      }
+      expect((await call('list_canvas', { docId })).revision).toBe(
+        before.revision
+      );
+    }
+  );
+});
+
+test('MCP edits an existing diagram atomically and can undo the entire batch', async ({
+  page,
+  electronApp,
+}) => {
+  await withBridge(
+    page,
+    electronApp,
+    async ({ rpc, call, names }, switches) => {
+      for (const i of [1, 2, 3]) await switches.nth(i).click();
+      await expect.poll(names).toContain('undo_change');
+      const { docId } = await call('create_document', {
+        title: 'Fictional existing network',
+        text: 'Diagram',
+      });
+      const add = async (x: number, text: string) =>
+        (
+          await call('add_canvas_element', {
+            docId,
+            kind: 'rect',
+            text,
+            bounds: { x, y: 200, width: 144, height: 68 },
+          })
+        ).elementId;
+      const a = await add(10, 'Start'),
+        b = await add(360, 'Middle'),
+        c = await add(705, 'End');
+      const ab = (
+        await call('connect_elements', {
+          docId,
+          from: a,
+          to: b,
+          label: 'Original',
+        })
+      ).elementId;
+      const bc = (await call('connect_elements', { docId, from: b, to: c }))
+        .elementId;
+      const list = () => call('list_canvas', { docId });
+      const before = await list();
+      const operations = [
+        {
+          kind: 'update_shape',
+          elementId: a,
+          text: 'New start',
+          icon: '★',
+          fontSize: 19,
+          fill: '#fff1d1',
+          borderWidth: 4,
+          bounds: { x: -220, y: 80, width: 200, height: 84 },
+        },
+        {
+          kind: 'update_connector',
+          elementId: ab,
+          label: 'New link',
+          arrows: 'both',
+          to: 'last',
+          mode: 'straight',
+          waypoints: [
+            [0, 122],
+            [0, 234],
+          ],
+        },
+        {
+          kind: 'connector',
+          key: 'new-link',
+          from: 'last',
+          to: b,
+          label: 'Existing ID',
+        },
+        {
+          kind: 'shape',
+          key: 'last',
+          shape: 'ellipse',
+          text: 'New node',
+          bounds: { x: 50, y: 200, width: 140, height: 68 },
+        },
+        { kind: 'delete', elementId: c },
+        { kind: 'delete', elementId: bc },
+      ];
+      const preview = await call('batch_canvas', { docId, operations });
+      expect(preview.preview).toBe(true);
+      expect((await list()).revision).toBe(before.revision);
+      const apply = {
+        docId,
+        operations,
+        expectedRevision: preview.revision,
+        preview: false,
+      };
+      for (const [args, code] of [
+        [{ ...apply, operations: operations.slice(0, -1) }, 'IN_USE'],
+        [
+          {
+            ...apply,
+            operations: [...operations, { kind: 'delete', elementId: a }],
+          },
+          'DUPLICATE_TARGET',
+        ],
+        [
+          {
+            ...apply,
+            operations: [
+              ...operations,
+              { kind: 'update_shape', elementId: 'bad-id', text: 'Bad' },
+            ],
+          },
+          'INVALID_TARGET',
+        ],
+        [{ ...apply, expectedRevision: 'stale' }, 'REVISION_CONFLICT'],
+      ] as const) {
+        const error = await rpc('tools/call', {
+          name: 'batch_canvas',
+          arguments: args,
+        });
+        expect(error.structuredContent?.error.code).toBe(code);
+        expect((await list()).revision).toBe(before.revision);
+      }
+      const result = await call('batch_canvas', apply);
+      const after = await list();
+      expect(after.revision).toBe(result.revision);
+      const find = (id: string) =>
+        after.results.find((r: { id: string }) => r.id === id);
+      const fresh = result.results[3].elementId;
+      expect(find(a)).toMatchObject({
+        text: '★ New start',
+        fill: '#fff1d1',
+        xywh: '[-220,80,200,84]',
+        strokeWidth: 4,
+      });
+      expect(find(ab)).toMatchObject({
+        from: { id: a },
+        to: { id: fresh },
+        text: 'New link',
+        waypoints: [
+          [0, 122],
+          [0, 234],
+        ],
+      });
+      expect(find(result.results[2].elementId)).toMatchObject({
+        from: { id: fresh },
+        to: { id: b },
+      });
+      expect(find(bc)).toBeUndefined();
+      expect(find(c)).toBeUndefined();
+      const change = (await call('list_history', {})).results[0];
+      expect(change).toMatchObject({ tool: 'batch_canvas', undoable: true });
+      await call('undo_change', { docId, changeId: change.changeId });
+      const restored = await list();
+      expect(restored.results).toHaveLength(before.results.length);
+      expect(restored.results).toEqual(expect.arrayContaining(before.results));
+      await switches.nth(1).click();
+      await expect.poll(names).not.toContain('create_document');
+      const forbidden = await rpc('tools/call', {
+        name: 'batch_canvas',
+        arguments: { ...apply, expectedRevision: restored.revision },
+      });
+      expect(forbidden.structuredContent.error.code).toBe('FORBIDDEN');
+      const edit = {
+        docId,
+        operations: [{ kind: 'update_shape', elementId: a, text: 'Edit only' }],
+      };
+      const p = await call('batch_canvas', edit);
+      await call('batch_canvas', {
+        ...edit,
+        expectedRevision: p.revision,
+        preview: false,
+      });
+      expect((await list()).results).toContainEqual(
+        expect.objectContaining({ id: a, text: 'Edit only' })
+      );
+    }
+  );
+});
+
+test('MCP keeps charts vectorial, warns about original bitmap attachments and fits wide diagrams', async ({
+  page,
+  electronApp,
+}, info) => {
+  await withBridge(page, electronApp, async ({ call, names }, switches) => {
+    for (const i of [1, 2]) await switches.nth(i).click();
+    await expect.poll(names).toContain('update_connector');
+    const { docId } = await call('create_document', {
+      title: 'Fictional dashboard',
+      text: 'Overview',
+    });
+    await call('create_chart', {
+      docId,
+      placement: 'canvas',
+      title: 'Traffic',
+      bounds: { x: 650, y: 40, width: 510, height: 315 },
+      source: {
+        kind: 'own',
+        rows: [
+          { x: 'Mon', y: 42 },
+          { x: 'Tue', y: 27 },
+        ],
+      },
+      type: 'bar',
+    });
+    const data = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 60;
+      canvas.height = 25;
+      const context = canvas.getContext('2d')!;
+      context.fillStyle = '#ff1300';
+      context.fillRect(0, 0, 60, 25);
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    await call('append_to_document', { docId, text: 'Another paragraph' });
+    await call('append_to_document', {
+      docId,
+      text: 'Last line on the closed page',
+    });
+    const image = await call('attach_file', {
+      docId,
+      name: 'sample.png',
+      image: true,
+      mime: 'image/png',
+      data,
+    });
+    await call('draw_path', {
+      docId,
+      points: [
+        [15, 385],
+        [280, 410],
+        [371, 428],
+      ],
+      width: 6,
+      color: '#098F88',
+    });
+    const add = async (x: number, text: string) =>
+      (
+        await call('add_canvas_element', {
+          docId,
+          kind: 'rect',
+          bounds: { x, y: 520, width: 175, height: 70 },
+          text,
+        })
+      ).elementId;
+    const from = await add(10, 'First'),
+      to = await add(660, 'Second');
+    await call('connect_elements', {
+      docId,
+      from,
+      to,
+      mode: 'curve',
+      label: 'Samples',
+    });
+    const svg = await call('export_canvas', { docId, format: 'svg' });
+    expect(svg.warnings).toContainEqual({
+      elementId: image.blockId,
+      code: 'BITMAP_PLACEHOLDER',
+    });
+    const xml = Buffer.from(svg.data, 'base64').toString('utf8');
+    expect(xml).not.toMatch(/<image|data:image|foreignObject/i);
+    expect(xml).toContain('Traffic');
+    expect(xml).toContain('Last line on the closed page');
+    expect(xml).toContain('sample.png');
+    expect(xml).toMatch(/<path[^>]+ C /);
+    expect(xml).toContain('Samples');
+    expect(xml.toLowerCase()).toContain('#098f88');
+    const png = await call('export_canvas', { docId, format: 'png' });
+    expect(png.warnings).toEqual([]);
+    await writeFile(info.outputPath('dashboard-vector.svg'), xml);
+    await writeFile(
+      info.outputPath('dashboard-png.png'),
+      Buffer.from(png.data, 'base64')
+    );
+    const painted = await page.evaluate(async url => {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const bytes = ctx.getImageData(0, 0, 500, 370).data;
+      let count = 0;
+      for (let i = 0; i < bytes.length; i += 4)
+        if (bytes[i] > 240 && bytes[i + 1] < 35 && bytes[i + 2] < 10) count++;
+      return count;
+    }, 'data:image/png;base64,' + png.data);
+    expect(painted).toBeGreaterThan(1000);
+    await add(20000, 'Far end');
+    const wide = await call('export_canvas', { docId, format: 'svg' });
+    expect(wide.area.width).toBeGreaterThan(20000);
+    expect(wide.previewSize.width).toBeLessThanOrEqual(1280);
+    expect(Buffer.from(wide.data, 'base64').toString()).toContain('Far end');
+    const widePng = await call('export_canvas', { docId, format: 'png' });
+    expect(widePng.width).toBeLessThanOrEqual(8192);
+    expect(widePng.area).toEqual(wide.area);
+    const crop = { x: 19975, y: 500, width: 240, height: 115 };
+    const zone = await call('export_canvas', {
+      docId,
+      format: 'svg',
+      bounds: crop,
+    });
+    expect(zone.area).toEqual(crop);
+    const part = Buffer.from(zone.data, 'base64').toString();
+    expect(part).toContain('Far end');
+    expect(part).not.toContain('Traffic');
+    expect(part).not.toContain('Samples');
   });
 });

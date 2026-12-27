@@ -12,12 +12,7 @@ import { GuardService } from '@affine/core/modules/permissions';
 import { TagService } from '@affine/core/modules/tag';
 import { WorkspaceService } from '@affine/core/modules/workspace';
 import { apis, events, type LocalMcpRequest } from '@affine/electron-api';
-import {
-  LiveData,
-  useFramework,
-  useLiveData,
-  useService,
-} from '@toeverything/infra';
+import { LiveData, useLiveData, useService } from '@toeverything/infra';
 import { useEffect } from 'react';
 import { firstValueFrom } from 'rxjs';
 
@@ -117,18 +112,21 @@ class Connection {
     requestId,
     call,
     permission,
+    requiredGrants,
   }: LocalMcpRequest) {
     const previous = this.log.entries[0];
     const deadline = Date.now() + 20000;
-    const version = permission === 'read' ? 0 : this.versions[permission];
+    const required =
+      requiredGrants ?? (permission === 'read' ? [] : [permission]);
+    const versions = { ...this.versions };
     const check = (write = false) => {
       const state = this.state$.value;
       if (
         state?.session !== session ||
         (write && permission === 'read') ||
-        (permission !== 'read' &&
-          (!state.grants[permission] ||
-            version !== this.versions[permission])) ||
+        required.some(
+          key => !state.grants[key] || versions[key] !== this.versions[key]
+        ) ||
         Date.now() > deadline
       )
         throw new McpError('Access expired or disabled.', 'ACCESS_EXPIRED');
@@ -189,7 +187,6 @@ export function useLocalMcp() {
   const organize = useService(OrganizeService);
   const workspace = useService(WorkspaceService).workspace;
   const services = {
-    framework: useFramework(),
     status: async () => {
       const state = await firstValueFrom(workspace.engine.doc.state$);
       return {
