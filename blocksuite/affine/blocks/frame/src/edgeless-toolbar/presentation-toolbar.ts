@@ -494,8 +494,16 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
       isPresentToolActive && toolOptions?.restoredAfterPan
     );
 
-    if (changedProperties.has('_currentFrameIndex') && isPresentToolActive) {
-      // When the current frame index changes (e.g., user navigates), a viewport update is needed.
+    const frameId = this._frames[this._currentFrameIndex]?.id;
+    const frameChanged =
+      this._previousFrameId !== undefined && frameId !== this._previousFrameId;
+    this._previousFrameId = frameId;
+
+    if (
+      (changedProperties.has('_currentFrameIndex') || frameChanged) &&
+      isPresentToolActive
+    ) {
+      // Navigation or reordering can change which frame occupies this index.
       // However, if PresentTool is merely being restored after a pan (isRestoredAfterPan = true)
       // without an explicit index change in this update cycle, we avoid forcing a move to preserve the panned position.
       // Thus, `forceMove` is true unless it's a pan restoration.
@@ -519,6 +527,8 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
     },
   })
   private accessor _currentFrameIndex = 0;
+
+  private _previousFrameId: string | undefined;
 
   private accessor _fullScreenMode = true;
 

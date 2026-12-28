@@ -65,8 +65,15 @@ import {
 import { NotionHtmlAdapter } from '@blocksuite/affine-shared/adapters';
 import type { AffineTextAttributes } from '@blocksuite/affine-shared/types';
 import { TestAffineEditorContainer } from '@blocksuite/integration-test';
+import redoIcon from '@shoelace-icons/arrow-clockwise.svg?url';
+import undoIcon from '@shoelace-icons/arrow-counterclockwise.svg?url';
+import brightnessIcon from '@shoelace-icons/brightness-high.svg?url';
+import easelIcon from '@shoelace-icons/easel.svg?url';
+import moonIcon from '@shoelace-icons/moon.svg?url';
+import repeatIcon from '@shoelace-icons/repeat.svg?url';
+import trashIcon from '@shoelace-icons/trash.svg?url';
 import type { SlDropdown } from '@shoelace-style/shoelace';
-import { setBasePath } from '@shoelace-style/shoelace/dist/utilities/base-path.js';
+import { registerIconLibrary } from '@shoelace-style/shoelace/dist/utilities/icon-library.js';
 import { css, html } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import * as lz from 'lz-string';
@@ -83,9 +90,19 @@ import type { CustomOutlineViewer } from './custom-outline-viewer.js';
 import type { DocsPanel } from './docs-panel.js';
 import type { LeftSidePanel } from './left-side-panel.js';
 
-const basePath =
-  'https://cdn.jsdelivr.net/npm/@shoelace-style/shoelace@2.11.2/dist';
-setBasePath(basePath);
+// The playground must run without a CDN, including in browser tests.
+const playgroundIcons: Record<string, string> = {
+  'arrow-counterclockwise': undoIcon,
+  'arrow-clockwise': redoIcon,
+  'brightness-high': brightnessIcon,
+  easel: easelIcon,
+  moon: moonIcon,
+  repeat: repeatIcon,
+  trash: trashIcon,
+};
+registerIconLibrary('playground', {
+  resolver: name => playgroundIcons[name] ?? '',
+});
 
 const OTHER_CSS_VARIABLES = StyleVariables.filter(
   variable =>
@@ -811,7 +828,11 @@ export class StarterDebugMenu extends ShadowlessElement {
                 .disabled="${!this._canUndo}"
                 @click="${() => this.doc.undo()}"
               >
-                <sl-icon name="arrow-counterclockwise" label="Undo"></sl-icon>
+                <sl-icon
+                  library="playground"
+                  name="arrow-counterclockwise"
+                  label="Undo"
+                ></sl-icon>
               </sl-button>
             </sl-tooltip>
             <!-- redo -->
@@ -821,7 +842,11 @@ export class StarterDebugMenu extends ShadowlessElement {
                 .disabled="${!this._canRedo}"
                 @click="${() => this.doc.redo()}"
               >
-                <sl-icon name="arrow-clockwise" label="Redo"></sl-icon>
+                <sl-icon
+                  library="playground"
+                  name="arrow-clockwise"
+                  label="Redo"
+                ></sl-icon>
               </sl-button>
             </sl-tooltip>
           </sl-button-group>
@@ -936,13 +961,13 @@ export class StarterDebugMenu extends ShadowlessElement {
 
           <sl-tooltip content="Switch Editor" placement="bottom" hoist>
             <sl-button size="small" @click="${this._switchEditorMode}">
-              <sl-icon name="repeat"></sl-icon>
+              <sl-icon library="playground" name="repeat"></sl-icon>
             </sl-button>
           </sl-tooltip>
 
           <sl-tooltip content="Clear Site Data" placement="bottom" hoist>
             <sl-button size="small" @click="${this._clearSiteData}">
-              <sl-icon name="trash"></sl-icon>
+              <sl-icon library="playground" name="trash"></sl-icon>
             </sl-button>
           </sl-tooltip>
 
@@ -953,6 +978,7 @@ export class StarterDebugMenu extends ShadowlessElement {
           >
             <sl-button size="small" @click="${this._toggleDarkMode}">
               <sl-icon
+                library="playground"
                 name="${this._dark ? 'moon' : 'brightness-high'}"
               ></sl-icon>
             </sl-button>
@@ -964,7 +990,7 @@ export class StarterDebugMenu extends ShadowlessElement {
             hoist
           >
             <sl-button size="small" @click="${this._present}">
-              <sl-icon name="easel"></sl-icon>
+              <sl-icon library="playground" name="easel"></sl-icon>
             </sl-button>
           </sl-tooltip>
 

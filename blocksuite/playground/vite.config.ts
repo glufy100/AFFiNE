@@ -79,6 +79,18 @@ export default defineConfig(({ mode }) => {
       target: 'es2018',
     },
     resolve: {
+      alias: {
+        '@playground-fonts': resolve(
+          __dirname,
+          '../../packages/frontend/core/public/fonts'
+        ),
+        '@shoelace-icons': fileURLToPath(
+          new URL(
+            './assets/icons/',
+            import.meta.resolve('@shoelace-style/shoelace/dist/shoelace.js')
+          )
+        ),
+      },
       extensions: ['.ts', '.js'],
     },
     build: {

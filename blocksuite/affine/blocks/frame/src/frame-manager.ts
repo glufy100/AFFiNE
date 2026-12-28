@@ -169,30 +169,29 @@ export class EdgelessFrameManager extends GfxExtension {
         | FrameBlockModel
         | { props: { index: string; presentationIndex?: string } }
     ): x is FrameBlockModel => {
-      return 'presentationIndex$' in x;
+      return 'presentationIndex$' in x.props;
     };
 
-    if (
-      isModel(a) &&
-      isModel(b) &&
-      a.props.presentationIndex$.value &&
-      b.props.presentationIndex$.value
-    ) {
-      return stringCompare(
-        a.props.presentationIndex$.value,
-        b.props.presentationIndex$.value
-      );
-    } else if (a.props.presentationIndex && b.props.presentationIndex) {
-      return stringCompare(
-        a.props.presentationIndex,
-        b.props.presentationIndex
-      );
-    } else if (a.props.presentationIndex) {
+    // The toolbar consumes this order reactively. Access the model signals
+    // even for legacy frames, instead of reading their non-reactive values.
+    const presentationA = isModel(a)
+      ? a.props.presentationIndex$.value
+      : a.props.presentationIndex;
+    const presentationB = isModel(b)
+      ? b.props.presentationIndex$.value
+      : b.props.presentationIndex;
+
+    if (presentationA && presentationB) {
+      return stringCompare(presentationA, presentationB);
+    } else if (presentationA) {
       return -1;
-    } else if (b.props.presentationIndex) {
+    } else if (presentationB) {
       return 1;
     } else {
-      return stringCompare(a.props.index, b.props.index);
+      return stringCompare(
+        isModel(a) ? a.props.index$.value : a.props.index,
+        isModel(b) ? b.props.index$.value : b.props.index
+      );
     }
   }
 
