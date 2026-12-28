@@ -33,33 +33,22 @@ test('New a page and open it, then favorite it', async ({
   expect(currentWorkspace.meta.flavour).toContain('local');
 });
 
-test('Export to html, markdown and png', async ({ page }) => {
-  await openHomePage(page);
-  await waitForEditorLoad(page);
-  {
+for (const kind of ['markdown', 'html'] as const) {
+  test(`Export the welcome guide to ${kind}`, async ({ page }) => {
+    await openHomePage(page);
+    await waitForEditorLoad(page);
     await clickPageMoreActions(page);
     await page.getByTestId('export-menu').hover();
-    const downloadPromise = page.waitForEvent('download');
-    await page.getByTestId('export-to-markdown').click();
-    await downloadPromise;
-  }
-  await page.waitForTimeout(50);
-  {
-    await clickPageMoreActions(page);
-    await page.getByTestId('export-menu').click();
-    const downloadPromise = page.waitForEvent('download');
-    await page.getByTestId('export-to-html').click();
-    await downloadPromise;
-  }
-  // await page.waitForTimeout(50);
-  // {
-  //   await clickPageMoreActions(page);
-  //   await page.getByTestId('export-menu').click();
-  //   const downloadPromise = page.waitForEvent('download');
-  //   await page.getByTestId('export-to-png').click();
-  //   await downloadPromise;
-  // }
-});
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId(`export-to-${kind}`).click(),
+    ]);
+    expect(await download.failure()).toBeNull();
+    expect(download.suggestedFilename()).toMatch(
+      kind === 'html' ? /\.(html|zip)$/ : /\.(md|zip)$/
+    );
+  });
+}
 
 test('Cancel favorite', async ({ page, workspace }) => {
   await openHomePage(page);

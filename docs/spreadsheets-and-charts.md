@@ -12,13 +12,13 @@ Open **All docs**, click the arrow beside **New doc** and choose **New spreadshe
 
 The spreadsheet actions appear just after **…** in the document header. On narrow windows, hover over the icons for their labels. Use **Insert chart** to create a chart. Open **… → Library** to place an existing chart or import a JSON file. **Merge cells** appears when you select a range. Presentation remains available in the other document modes.
 
-| Task           | Steps                                                                                                                                                                            |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Move around    | Enter an address such as `B12` in **Go to cell** and press Enter. Use arrows to scroll across the sheet. Tab and Shift+Tab leave the grid at the last and first visible columns. |
-| Edit a cell    | Double-click it, press F2 or use **Value or formula**. Press Enter to commit the edit or Escape to cancel an in-cell edit.                                                       |
-| Use a formula  | Start with `=`. Type `=SU`, select a suggestion with the arrow keys and press Tab to complete its name. Try `=SUM(B2:B4)` or `=IF(B3>15;"High";"Low")`.                          |
-| Add a checkbox | Select a blank cell or one containing 0 or 1. Choose **Checkbox**. Click the box to toggle it. Choose **Remove checkbox** to restore the previous value, or press Delete to clear the cell.                                |
-| Format cells   | Click a cell to open its floating toolbar. Choose text style, alignment, text color or fill. Press Escape to dismiss the toolbar.                                                |
+| Task           | Steps                                                                                                                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Move around    | Enter an address such as `B12` in **Go to cell** and press Enter. Use arrows to scroll across the sheet. Tab and Shift+Tab leave the grid at the last and first visible columns.            |
+| Edit a cell    | Double-click it, press F2 or use **Value or formula**. Press Enter to commit the edit or Escape to cancel an in-cell edit.                                                                  |
+| Use a formula  | Start with `=`. Type `=SU`, select a suggestion with the arrow keys and press Tab to complete its name. Try `=SUM(B2:B4)` or `=IF(B3>15;"High";"Low")`.                                     |
+| Add a checkbox | Select a blank cell or one containing 0 or 1. Choose **Checkbox**. Click the box to toggle it. Choose **Remove checkbox** to restore the previous value, or press Delete to clear the cell. |
+| Format cells   | Click a cell to open its floating toolbar. Choose text style, alignment, text color or fill. Press Escape to dismiss the toolbar.                                                           |
 
 You can also select a rectangle of empty cells and choose **Checkbox** once. Select the same range and choose **Remove checkbox** to remove the controls together. A cell that was empty before stays empty when you remove its checkbox.
 

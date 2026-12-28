@@ -19,6 +19,7 @@ import {
   candidates,
   checkWorkspace,
   location,
+  projectedSourceIds,
   readWithLinks,
   verifyRead,
 } from './scope';
@@ -192,11 +193,9 @@ export async function searchDocuments(access: Access, args: Query) {
         template?: boolean;
       }
   > = [];
+  const sourceIds = new Set<string>();
   const finish = async (nextOffset: number | null) => {
-    await verifyRead(
-      access,
-      results.map(r => r.docId)
-    );
+    await verifyRead(access, [...results.map(r => r.docId), ...sourceIds]);
     return {
       results,
       scanned: page - start + (skip ? 1 : 0),
@@ -233,6 +232,11 @@ export async function searchDocuments(access: Access, args: Query) {
     let cursor: number | undefined;
     try {
       cursor = await read(access, docId, (store, title) => {
+        const before = results.length;
+        const rememberSources = () => {
+          if (read === readWithLinks && results.length > before)
+            for (const id of projectedSourceIds(store)) sourceIds.add(id);
+        };
         const revision = revisionOf(store.spaceDoc);
         const updatedAt = access.docs.list.doc$(docId).value?.updatedAt$.value;
         let index = 0;
@@ -253,7 +257,10 @@ export async function searchDocuments(access: Access, args: Query) {
               )
             : excerpt(text, needle, match === 'exact', field.type === 'note');
           if (!hit) continue;
-          if (results.length >= limit) return index - 1;
+          if (results.length >= limit) {
+            rememberSources();
+            return index - 1;
+          }
           results.push({
             ...base,
             title: title.slice(0, 500),
@@ -263,6 +270,7 @@ export async function searchDocuments(access: Access, args: Query) {
             updatedAt,
           });
         }
+        rememberSources();
         return;
       });
     } catch (error) {

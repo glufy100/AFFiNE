@@ -1,5 +1,5 @@
 import { bindSources } from '@affine/core/components/spreadsheet/live-sources';
-import { shapeLabelBindings } from '@affine/core/components/spreadsheet/live-values';
+import { projections } from '@affine/core/components/spreadsheet/live-values';
 import {
   spreadsheetKey,
   spreadsheetMap,
@@ -14,6 +14,15 @@ import {
   McpError,
   withPage,
 } from './access';
+
+// Only sources actually opened by the authorized live binding are included.
+// Unavailable links are represented by placeholders, not by stored values.
+export function projectedSourceIds(store: Store): string[] {
+  if (!store.spaceDoc.share.has(spreadsheetKey)) return [];
+  return [
+    ...(projections(spreadsheetMap(store.spaceDoc))?.sources.keys() ?? []),
+  ].filter(id => id !== store.id);
+}
 
 export async function readWithLinks<T>(
   access: Access,
@@ -34,19 +43,9 @@ export async function readWithLinks<T>(
       if (!(await access.guard.can('Doc_Read', id)))
         throw new McpError('Document unavailable.', 'DOCUMENT_UNAVAILABLE');
       assertVisible(access, id);
-      const shapeSources = [
-        ...new Set(
-          [...shapeLabelBindings(spreadsheetMap(store.spaceDoc)).values()].map(
-            v => v.sourceDocId
-          )
-        ),
-      ].filter(
-        source =>
-          access.docs.list.nonTrashDocsIds$.value.includes(source) &&
-          access.guard.can$('Doc_Read', source).value
-      );
+      const sourceIds = projectedSourceIds(store);
       const result = await run(store, title);
-      for (const source of shapeSources)
+      for (const source of sourceIds)
         if (
           !access.docs.list.nonTrashDocsIds$.value.includes(source) ||
           !access.guard.can$('Doc_Read', source).value

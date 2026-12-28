@@ -431,40 +431,43 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
       this.store.deleteBlock(this.model);
     };
     return html`<section
-      class="ld-panel"
-      contenteditable="false"
-      @keydown=${stop}
-      @copy=${stop}
-      @cut=${stop}
-      @paste=${stop}
-    >
-      <header class="ld-tools">
-        <strong title=${label('editInfo')}
-          >${label(this.dashboard ? 'dashboard' : kind === 'database' ? 'linked' : 'synced')}</strong
-        >
+        class="ld-panel"
+        contenteditable="false"
+        @keydown=${stop}
+        @copy=${stop}
+        @cut=${stop}
+        @paste=${stop}
+      >
+        <header class="ld-tools">
+          <strong title=${label('editInfo')}
+            >${label(this.dashboard ? 'dashboard' : kind === 'database' ? 'linked' : 'synced')}</strong
+          >
+          ${
+            readonly
+              ? nothing
+              : html` ${source ? html`<button type="button" @click=${() => (picking ? this.finish() : this.pick())}>${label(picking ? 'cancel' : 'change')}</button>` : nothing}
+                  <button
+                    type="button"
+                    aria-label=${label('remove')}
+                    title=${label('remove')}
+                    @click=${remove}
+                  >
+                    ×
+                  </button>`
+          }
+        </header>
         ${
-          readonly
-            ? nothing
-            : html` ${source ? html`<button type="button" @click=${() => (picking ? this.finish() : this.pick())}>${label(picking ? 'cancel' : 'change')}</button>` : nothing}
-                <button
-                  type="button"
-                  aria-label=${label('remove')}
-                  title=${label('remove')}
-                  @click=${remove}
-                >
-                  ×
-                </button>`
+          !services
+            ? html`<p>${label('missing')}</p>`
+            : picking
+              ? keyed(this.candidate, this.picker(services))
+              : valid
+                ? keyed(source.blockId, this.linked(source))
+                : html`<p>${label('missing')}</p>`
         }
-      </header>
-      ${
-        !services
-          ? html`<p>${label('missing')}</p>`
-          : picking
-            ? keyed(this.candidate, this.picker(services))
-            : valid
-              ? keyed(source.blockId, this.linked(source))
-              : html`<p>${label('missing')}</p>`
-      }
-    </section><affine-block-selection .selected=${watch(this.selected$)}></affine-block-selection>`;
+      </section>
+      <affine-block-selection
+        .selected=${watch(this.selected$)}
+      ></affine-block-selection>`;
   }
 }

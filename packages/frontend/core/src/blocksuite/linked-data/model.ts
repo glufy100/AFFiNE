@@ -36,7 +36,7 @@ export type LinkedProps = {
 
 export class LinkedDataModel extends BlockModel<LinkedProps> {}
 
-const schema = defineBlockSchema({
+export const LinkedDataBlockSchema = defineBlockSchema({
   flavour: linkedDataFlavour,
   props: (): LinkedProps => ({
     kind: 'database',
@@ -58,7 +58,7 @@ const schema = defineBlockSchema({
 export const buttonFlavour = 'affine:action-button';
 type ButtonProps = { config: ButtonConfig | null };
 export class ButtonModel extends BlockModel<ButtonProps> {}
-const buttonSchema = defineBlockSchema({
+export const ActionButtonBlockSchema = defineBlockSchema({
   flavour: buttonFlavour,
   props: (): ButtonProps => ({ config: null }),
   metadata: {
@@ -75,8 +75,8 @@ export class LinkedDataStoreExtension extends StoreExtensionProvider {
 
   override setup(context: StoreExtensionContext) {
     super.setup(context);
-    context.register(BlockSchemaExtension(schema));
-    context.register(BlockSchemaExtension(buttonSchema));
+    context.register(BlockSchemaExtension(LinkedDataBlockSchema));
+    context.register(BlockSchemaExtension(ActionButtonBlockSchema));
   }
 }
 
