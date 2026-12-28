@@ -75,8 +75,16 @@ async function list(access: Access, offset = 0) {
       template: !!doc?.getProperties()?.isTemplate,
     });
   }
+  // Permission checks for later entries may have yielded to a revocation
+  // event for an earlier title. Use the same live policy as linked sources.
+  access.check();
+  const visible = new Set(docs.list.nonTrashDocsIds$.value);
   return {
-    results,
+    results: results.filter(
+      doc =>
+        visible.has(doc.docId) &&
+        guard.can$('Doc_Read', doc.docId).value === true
+    ),
     scanned: next - offset,
     hasMore: next < ids.length,
     nextOffset: next < ids.length ? next : null,
@@ -143,7 +151,12 @@ export async function executeTool(access: Access, call: LocalMcpCall) {
         }
       : undefined;
   const result = await dispatch(
-    { ...access, target, ...(capture ? { capture: call } : {}) },
+    {
+      ...access,
+      target,
+      readSources: new Set<string>(),
+      ...(capture ? { capture: call } : {}),
+    },
     call
   );
   if (!access.session || !result || typeof result !== 'object') return result;

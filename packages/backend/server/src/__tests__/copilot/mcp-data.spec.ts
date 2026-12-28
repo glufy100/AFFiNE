@@ -79,7 +79,7 @@ function fixture() {
     const r = await tool.execute(args, { signal });
     return r.isError ? null : JSON.parse(r.content[0].text);
   };
-  return { run, reads, tools };
+  return { run, reads, tools, source };
 }
 
 test('server filters inaccessible and trashed pages before touching document storage', async t => {
@@ -107,6 +107,71 @@ test('server filters inaccessible and trashed pages before touching document sto
   ]);
   t.deepEqual(reads, ['d']);
 });
+test('server drops an export when access changes during the document load', async t => {
+  const { source } = fixture();
+  for (const change of ['permission', 'trash', 'abort'] as const) {
+    let permitted = true;
+    let visible = true;
+    const abort = new AbortController();
+    const reader = {
+      ...source,
+      async listWorkspaceDocIds() {
+        return visible ? ['d'] : [];
+      },
+      async getDocMarkdown(
+        spaceId: string,
+        docId: string,
+        includeChildren: boolean
+      ) {
+        const value = await source.getDocMarkdown(
+          spaceId,
+          docId,
+          includeChildren
+        );
+        if (change === 'permission') permitted = false;
+        else if (change === 'trash') visible = false;
+        else abort.abort();
+        return value;
+      },
+    };
+    const tool = workspaceDataTools(reader, 'ws', async () => permitted).find(
+      t => t.name === 'export_document'
+    );
+    if (!tool) throw new Error('Missing tool');
+    const response = await tool.execute(
+      { docId: 'd', format: 'markdown' },
+      { signal: abort.signal }
+    );
+    t.true(response.isError);
+    t.false(response.content[0].text.includes('"text":"Text"'));
+  }
+});
+
+test('server omits a title revoked while reading another document', async t => {
+  const { source } = fixture();
+  let firstAllowed = true;
+  const tools = workspaceDataTools(
+    {
+      ...source,
+      async getDocMarkdown(spaceId, docId, includeChildren) {
+        if (docId === 'private') firstAllowed = false;
+        return source.getDocMarkdown(spaceId, docId, includeChildren);
+      },
+    },
+    'ws',
+    async id => id !== 'd' || firstAllowed
+  );
+  const tool = tools.find(t => t.name === 'list_documents');
+  if (!tool) throw new Error('Missing tool');
+  const response = await tool.execute(
+    {},
+    { signal: new AbortController().signal }
+  );
+  t.deepEqual(JSON.parse(response.content[0].text).results, [
+    { docId: 'private', title: 'Note' },
+  ]);
+});
+
 test('workspace MCP resolves formulas and safely encodes CSV from persisted Yjs data', async t => {
   const { run } = fixture();
   const read = (name: string, args = {}) => run(name, { docId: 'd', ...args });

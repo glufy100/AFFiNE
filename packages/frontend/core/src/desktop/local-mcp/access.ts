@@ -42,6 +42,9 @@ export type Access = {
     changeId?: string;
   };
   grants?: () => { create: boolean; edit: boolean; delete: boolean };
+  // Source pages whose content contributes to this read response. Recheck
+  // them after the final asynchronous target permission check, too.
+  readSources?: Set<string>;
   docs: DocsService;
   guard: GuardService;
   organize?: OrganizeService;
@@ -136,6 +139,17 @@ export async function withPage<T>(
             }
           )
         : await execute();
+    if (!write) {
+      if (!(await guard.can('Doc_Read', id)))
+        throw new McpError('Document unavailable.', 'DOCUMENT_UNAVAILABLE');
+      assertVisible(access, id);
+      for (const source of access.readSources ?? []) {
+        if (source === id) continue;
+        assertVisible(access, source);
+        if (guard.can$('Doc_Read', source).value !== true)
+          throw new McpError('Linked source access changed.', 'FORBIDDEN');
+      }
+    }
     if (target && doc.blockSuiteDoc.spaceDoc)
       target.revision = revisionOf(doc.blockSuiteDoc.spaceDoc);
     return value;

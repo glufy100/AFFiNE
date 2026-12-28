@@ -316,6 +316,9 @@ async function render(
   assertVisible(access, store.id);
   checkRevision(store, revision);
   verify();
+  for (const source of sources.keys()) {
+    if (source !== store.id) access.readSources?.add(source);
+  }
   access.setImage?.(image);
   return {
     area,

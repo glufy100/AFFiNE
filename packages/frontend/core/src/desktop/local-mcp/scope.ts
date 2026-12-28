@@ -51,6 +51,7 @@ export async function readWithLinks<T>(
           !access.guard.can$('Doc_Read', source).value
         )
           throw new McpError('Linked source access changed.', 'FORBIDDEN');
+      for (const source of sourceIds) access.readSources?.add(source);
       return result;
     } finally {
       binding.release();

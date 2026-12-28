@@ -174,6 +174,7 @@ class Connection {
       check();
     } catch (error) {
       failed = true;
+      image = undefined;
       text = JSON.stringify({
         error:
           error instanceof McpError

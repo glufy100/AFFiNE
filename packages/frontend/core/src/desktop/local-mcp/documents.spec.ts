@@ -8,7 +8,8 @@ vi.mock('./sheet-operations', () => ({}));
 vi.mock('./charts', () => ({}));
 vi.mock('./canvas', () => ({}));
 vi.mock('./data', () => ({}));
-vi.mock('./files', () => ({}));
+const { fileTool } = vi.hoisted(() => ({ fileTool: vi.fn() }));
+vi.mock('./files', () => ({ fileTool }));
 
 function fixture() {
   const page = {
@@ -33,6 +34,7 @@ function fixture() {
     can: vi.fn(
       async (permission: string, _id?: string) => permission === 'Doc_Read'
     ),
+    can$: vi.fn((_permission: string, _id?: string) => ({ value: true })),
   };
   const check = vi.fn();
   const access = { docs, guard, check } as unknown as Access;
@@ -86,6 +88,57 @@ describe('local MCP workspace permissions', () => {
     ids.value = [];
     await expect(read('note')).rejects.toThrow('unavailable');
     expect(docs.open).not.toHaveBeenCalled();
+  });
+
+  it.each(['permission', 'trash'])(
+    'rejects attachment data after %s changes during an asynchronous read',
+    async revoked => {
+      const { access, ids, guard, release } = fixture();
+      fileTool.mockImplementationOnce(async () => {
+        if (revoked === 'permission') guard.can.mockResolvedValue(false);
+        else ids.value = [];
+        return { text: 'synthetic attachment' };
+      });
+      await expect(
+        executeTool(access, {
+          name: 'read_attachment',
+          args: { docId: 'note', blockId: 'file' },
+        })
+      ).rejects.toMatchObject({ code: 'DOCUMENT_UNAVAILABLE' });
+      expect(release).toHaveBeenCalledOnce();
+    }
+  );
+
+  it('returns an attachment when read access remains valid', async () => {
+    const { access, release } = fixture();
+    fileTool.mockResolvedValueOnce({ text: 'synthetic attachment' });
+    await expect(
+      executeTool(access, {
+        name: 'read_attachment',
+        args: { docId: 'note', blockId: 'file' },
+      })
+    ).resolves.toMatchObject({ text: 'synthetic attachment' });
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it('rechecks projected source rights after the final target permission await and isolates requests', async () => {
+    const { access, ids, guard } = fixture();
+    ids.value.push('source');
+    guard.can$.mockReturnValue({ value: false });
+    fileTool.mockImplementationOnce((requestAccess: Access) => {
+      requestAccess.readSources?.add('source');
+      return { text: 'synthetic linked data' };
+    });
+    const read = () =>
+      executeTool(access, {
+        name: 'read_attachment',
+        args: { docId: 'note', blockId: 'file' },
+      });
+    await expect(read()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    fileTool.mockResolvedValueOnce({ text: 'independent attachment' });
+    await expect(read()).resolves.toMatchObject({
+      text: 'independent attachment',
+    });
   });
 
   it('requires read access to a page before inserting a mention', async () => {

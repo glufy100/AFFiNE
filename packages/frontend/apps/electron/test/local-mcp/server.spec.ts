@@ -208,9 +208,22 @@ describe('local MCP', () => {
         server.reply(requestId, 'ok', false)
       );
       expect(JSON.parse(await send(token)).content[0].text).toBe('ok');
+      dispatch.mockImplementationOnce(({ requestId }) =>
+        server.reply(
+          requestId,
+          JSON.stringify({ error: { code: 'DOCUMENT_UNAVAILABLE' } }),
+          true,
+          'synthetic-image'
+        )
+      );
+      const denied = JSON.parse(await send(token));
+      expect(denied.isError).toBe(true);
+      expect(denied.content).toHaveLength(1);
+      expect(denied.content[0].type).toBe('text');
+      expect(JSON.stringify(denied)).not.toContain('synthetic-image');
       server.setGrants(read);
       expect(JSON.parse(await send(token)).isError).toBe(true);
-      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(dispatch).toHaveBeenCalledTimes(2);
       server.stop();
       expect(existsSync(file)).toBe(false);
     } finally {
