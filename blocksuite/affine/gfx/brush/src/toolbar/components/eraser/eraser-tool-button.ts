@@ -1,5 +1,8 @@
 import { DefaultTool } from '@blocksuite/affine-block-surface';
-import { ThemeProvider } from '@blocksuite/affine-shared/services';
+import {
+  diagramLabel,
+  ThemeProvider,
+} from '@blocksuite/affine-shared/services';
 import { EdgelessToolbarToolMixin } from '@blocksuite/affine-widget-edgeless-toolbar';
 import { css, html, LitElement } from 'lit';
 
@@ -61,7 +64,7 @@ export class EdgelessEraserToolButton extends EdgelessToolbarToolMixin(
       <edgeless-toolbar-button
         class="edgeless-eraser-button"
         .tooltip=${html`<affine-tooltip-content-with-shortcut
-          data-tip="${'Eraser (hold Shift for partial strokes)'}"
+          data-tip=${diagramLabel(this.edgeless.std, 'eraserPartial')}
           data-shortcut="${'E'}"
         ></affine-tooltip-content-with-shortcut>`}
         .tooltipOffset=${4}

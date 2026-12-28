@@ -10,6 +10,7 @@ import { getWorkspaceDocPath } from '../route-paths';
 import {
   type Access,
   type Args,
+  assertReadableNow,
   assertVisible,
   McpError,
   withPage,
@@ -129,11 +130,14 @@ export async function candidates(access: Access, args: Scope) {
 // Keep the authorization check close to the reply as a scan can outlive
 // an individual document handle, or a permission grant.
 export async function verifyRead(access: Access, ids: Iterable<string>) {
-  for (const id of new Set(ids)) {
+  const requiredIds = new Set(ids);
+  for (const id of requiredIds) {
     access.check();
     if (!(await access.guard.can('Doc_Read', id)))
       throw new McpError('Document unavailable.', 'DOCUMENT_UNAVAILABLE');
     assertVisible(access, id);
   }
+  // Earlier grants may have changed during the last asynchronous check.
+  for (const id of requiredIds) assertReadableNow(access, id);
   access.check();
 }

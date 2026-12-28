@@ -9,6 +9,8 @@ import {
   ShapeType,
 } from '@blocksuite/affine-model';
 import {
+  diagramLabel,
+  diagramPresetLabel,
   EditPropsStore,
   FeatureFlagService,
   ThemeProvider,
@@ -194,8 +196,8 @@ export class EdgelessShapeMenu extends SignalWatcher(
           </div>
           <menu-divider .vertical=${true}></menu-divider>
           <select
-            aria-label="Diagram shape library"
-            title="Diagram shape library"
+            aria-label=${diagramLabel(this.edgeless.std, 'shapeLibrary')}
+            title=${diagramLabel(this.edgeless.std, 'shapeLibrary')}
             style="max-width:145px;background:var(--affine-background-primary-color);color:var(--affine-text-primary-color);border:1px solid var(--affine-border-color);border-radius:6px;"
             @change=${(e: Event) => {
               const select = e.target as HTMLSelectElement;
@@ -210,8 +212,10 @@ export class EdgelessShapeMenu extends SignalWatcher(
               select.value = '';
             }}
           >
-            <option value="">Diagram library…</option>
-            ${['network', 'architecture', 'flowchart'].map(category => html`<optgroup label=${category}>${SHAPE_PRESETS.filter(p => p.category === category).map(p => html`<option value=${p.id}>${p.glyph} ${p.label}</option>`)}</optgroup>`)}
+            <option value="">
+              ${diagramLabel(this.edgeless.std, 'shapeLibraryPlaceholder')}
+            </option>
+            ${(['network', 'architecture', 'flowchart'] as const).map(category => html`<optgroup label=${diagramLabel(this.edgeless.std, `category-${category}`)}>${SHAPE_PRESETS.filter(p => p.category === category).map(p => html`<option value=${p.id}>${[p.glyph, diagramPresetLabel(this.edgeless.std, p)].filter(Boolean).join(' ')}</option>`)}</optgroup>`)}
           </select>
           <edgeless-color-panel
             class="one-way"

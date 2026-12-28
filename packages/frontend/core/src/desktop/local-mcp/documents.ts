@@ -10,6 +10,7 @@ import { type Store, Text } from '@blocksuite/affine/store';
 
 import {
   type Access,
+  assertReadableNow,
   assertVisible,
   McpError,
   previewOnly,
@@ -436,6 +437,19 @@ async function dispatch(access: Access, call: LocalMcpCall) {
             );
         });
       access.check(true);
+      if (
+        docs.list.doc$(record.id).value !== record ||
+        record.trash$.value === trash ||
+        guard.can$(trash ? 'Doc_Trash' : 'Doc_Restore', record.id).value !==
+          true ||
+        (call.name === 'trash_document' &&
+          record.title$.value !== call.args.expectedTitle)
+      )
+        throw new McpError(
+          'Document unavailable or permission changed.',
+          'FORBIDDEN'
+        );
+      if (trash) assertReadableNow(access, record.id);
       if (trash) await record.moveToTrash();
       else await record.restoreFromTrash();
       return { docId: record.id, trashed: trash };
@@ -449,6 +463,12 @@ async function dispatch(access: Access, call: LocalMcpCall) {
         throw new McpError('Template unavailable.');
       return withPage(access, id, async () => {
         access.check(true);
+        assertReadableNow(access, id);
+        if (
+          !docs.list.doc$(id).value?.getProperties()?.isTemplate ||
+          guard.can$('Workspace_CreateDoc').value !== true
+        )
+          throw new McpError('Template unavailable.', 'FORBIDDEN');
         return { docId: await docs.duplicateFromTemplate(id) };
       });
     }
@@ -524,7 +544,15 @@ async function dispatch(access: Access, call: LocalMcpCall) {
       return readWithLinks(
         access,
         call.args.docId,
-        store => chartTool(store, call),
+        store => {
+          if (
+            (call.name === 'create_chart' || call.name === 'update_chart') &&
+            call.args.source.kind === 'sheet' &&
+            call.args.source.sourceDocId
+          )
+            assertReadableNow(access, call.args.source.sourceDocId);
+          return chartTool(store, call);
+        },
         call.name !== 'list_charts' && call.name !== 'list_chart_sources'
       );
     case 'export_canvas':
@@ -564,7 +592,7 @@ async function dispatch(access: Access, call: LocalMcpCall) {
         access,
         docId,
         store => {
-          assertVisible(access, targetDocId);
+          assertReadableNow(access, targetDocId);
           return editNote(store, call);
         },
         true

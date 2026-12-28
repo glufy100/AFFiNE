@@ -109,7 +109,7 @@ function fixture() {
       list: { nonTrashDocsIds$: { value: ['D'] } },
       open: () => ({ doc, release: vi.fn() }),
     },
-    guard: { can: async () => true },
+    guard: { can: async () => true, can$: () => ({ value: true }) },
     check: vi.fn(),
   } as unknown as Access;
   cleanup.push(() => {

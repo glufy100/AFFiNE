@@ -1236,6 +1236,118 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.appearanceSettings.menubar.windowBehavior.startMinimized.description"](): string;
     /**
+      * `Bridge crossings`
+      */
+    ["com.affine.canvas-diagram.bridgeCrossings"](): string;
+    /**
+      * `Architecture`
+      */
+    ["com.affine.canvas-diagram.category-architecture"](): string;
+    /**
+      * `Flowchart`
+      */
+    ["com.affine.canvas-diagram.category-flowchart"](): string;
+    /**
+      * `Network`
+      */
+    ["com.affine.canvas-diagram.category-network"](): string;
+    /**
+      * `Corner radius`
+      */
+    ["com.affine.canvas-diagram.cornerRadius"](): string;
+    /**
+      * `Dotted line`
+      */
+    ["com.affine.canvas-diagram.dottedLine"](): string;
+    /**
+      * `Eraser (hold Shift for partial strokes)`
+      */
+    ["com.affine.canvas-diagram.eraserPartial"](): string;
+    /**
+      * `Fountain pen`
+      */
+    ["com.affine.canvas-diagram.fountain"](): string;
+    /**
+      * `Marker`
+      */
+    ["com.affine.canvas-diagram.marker"](): string;
+    /**
+      * `Move connector segment`
+      */
+    ["com.affine.canvas-diagram.moveConnectorSegment"](): string;
+    /**
+      * `Pen`
+      */
+    ["com.affine.canvas-diagram.pen"](): string;
+    /**
+      * `Pen type`
+      */
+    ["com.affine.canvas-diagram.penType"](): string;
+    /**
+      * `Pencil`
+      */
+    ["com.affine.canvas-diagram.pencil"](): string;
+    /**
+      * `Cloud / Internet`
+      */
+    ["com.affine.canvas-diagram.preset-cloud"](): string;
+    /**
+      * `Container`
+      */
+    ["com.affine.canvas-diagram.preset-container"](): string;
+    /**
+      * `Database`
+      */
+    ["com.affine.canvas-diagram.preset-database"](): string;
+    /**
+      * `Decision`
+      */
+    ["com.affine.canvas-diagram.preset-decision"](): string;
+    /**
+      * `Firewall`
+      */
+    ["com.affine.canvas-diagram.preset-firewall"](): string;
+    /**
+      * `Process`
+      */
+    ["com.affine.canvas-diagram.preset-process"](): string;
+    /**
+      * `Router`
+      */
+    ["com.affine.canvas-diagram.preset-router"](): string;
+    /**
+      * `Server`
+      */
+    ["com.affine.canvas-diagram.preset-server"](): string;
+    /**
+      * `NAS / storage`
+      */
+    ["com.affine.canvas-diagram.preset-storage"](): string;
+    /**
+      * `Switch`
+      */
+    ["com.affine.canvas-diagram.preset-switch"](): string;
+    /**
+      * `Start / End`
+      */
+    ["com.affine.canvas-diagram.preset-terminal"](): string;
+    /**
+      * `Virtual machine`
+      */
+    ["com.affine.canvas-diagram.preset-vm"](): string;
+    /**
+      * `Reset manual route`
+      */
+    ["com.affine.canvas-diagram.resetRoute"](): string;
+    /**
+      * `Diagram shape library`
+      */
+    ["com.affine.canvas-diagram.shapeLibrary"](): string;
+    /**
+      * `Diagram library…`
+      */
+    ["com.affine.canvas-diagram.shapeLibraryPlaceholder"](): string;
+    /**
       * `Adaptive dots`
       */
     ["com.affine.canvas-placement.auto"](): string;

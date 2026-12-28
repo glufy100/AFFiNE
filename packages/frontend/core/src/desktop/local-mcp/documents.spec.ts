@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { withPage } from './access';
 import { rangeCycles } from './audit-rules';
 import { type Access, executeTool } from './documents';
+import { verifyRead } from './scope';
 
 // Keep editor widgets out of the headless workspace permission tests.
 vi.mock('./sheet-operations', () => ({}));
@@ -18,6 +20,7 @@ function fixture() {
     waitForSyncReady: vi.fn(async () => {}),
     addPriorityLoad: () => vi.fn(),
     blockSuiteDoc: {
+      id: 'note',
       readonly: false,
       root: { children: [] },
       addBlock: vi.fn(),
@@ -124,7 +127,7 @@ describe('local MCP workspace permissions', () => {
   it('rechecks projected source rights after the final target permission await and isolates requests', async () => {
     const { access, ids, guard } = fixture();
     ids.value.push('source');
-    guard.can$.mockReturnValue({ value: false });
+    guard.can$.mockImplementation((_, id) => ({ value: id !== 'source' }));
     fileTool.mockImplementationOnce((requestAccess: Access) => {
       requestAccess.readSources?.add('source');
       return { text: 'synthetic linked data' };
@@ -138,6 +141,41 @@ describe('local MCP workspace permissions', () => {
     fileTool.mockResolvedValueOnce({ text: 'independent attachment' });
     await expect(read()).resolves.toMatchObject({
       text: 'independent attachment',
+    });
+  });
+
+  it.each(['Doc_Read', 'Doc_Update'])(
+    'denies a write when %s is revoked during permission loading',
+    async revoked => {
+      const { access, guard, release } = fixture();
+      let changed = false;
+      guard.can.mockImplementation(async permission => {
+        if (permission === 'Doc_Update') changed = true;
+        return true;
+      });
+      guard.can$.mockImplementation(permission => ({
+        value: !(changed && permission === revoked),
+      }));
+      const write = vi.fn();
+      await expect(withPage(access, 'note', write, true)).rejects.toThrow();
+      expect(write).not.toHaveBeenCalled();
+      expect(release).toHaveBeenCalledOnce();
+    }
+  );
+
+  it('rechecks all earlier titles after the final permission check', async () => {
+    const { access, guard, ids } = fixture();
+    ids.value.push('later');
+    let changed = false;
+    guard.can.mockImplementation(async (_, id) => {
+      if (id === 'later') changed = true;
+      return true;
+    });
+    guard.can$.mockImplementation((_, id) => ({
+      value: !(changed && id === 'note'),
+    }));
+    await expect(verifyRead(access, ['note', 'later'])).rejects.toMatchObject({
+      code: 'DOCUMENT_UNAVAILABLE',
     });
   });
 

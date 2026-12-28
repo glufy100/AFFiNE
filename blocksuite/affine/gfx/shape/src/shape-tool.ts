@@ -12,6 +12,7 @@ import {
   ShapeType,
 } from '@blocksuite/affine-model';
 import {
+  diagramPresetLabel,
   EditPropsStore,
   snapAxis,
   TelemetryProvider,
@@ -91,7 +92,9 @@ export class ShapeTool extends BaseTool<ShapeToolOption> {
             filled: true,
             fillColor: preset.fill,
             strokeColor: preset.stroke,
-            text: [preset.glyph, preset.label].filter(Boolean).join(' '),
+            text: [preset.glyph, diagramPresetLabel(this.std, preset)]
+              .filter(Boolean)
+              .join(' '),
             fontSize: 16,
           }
         : {}),
