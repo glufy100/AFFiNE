@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use super::{
   super::{BackendRuntime, RuntimeError, RuntimeResult, permission::PermissionAuthorizer},
-  StorageOperation, chargeable_invitation_statuses, invalidate_storage_usage, lock_subject,
+  StorageOperation, invalidate_storage_usage, lock_subject,
   promotion::{final_storage_locator, promote_storage_object, temporary_storage_locator},
   storage::storage_resource,
   storage_usage,
@@ -17,7 +17,9 @@ pub(in crate::runtime::backend_runtime) async fn finalize_reservation(
 ) -> RuntimeResult<bool> {
   let pool = runtime.pool().await?;
   let final_locator = final_storage_locator(&input.kind, &input.workspace_id, input.doc_id.as_deref(), &input.key)?;
-  let mut operation = StorageOperation::acquire(&pool, &input.workspace_id, Some(final_locator.key.as_str())).await?;
+  let storage_pool = runtime.storage_pool().await?;
+  let mut operation =
+    StorageOperation::acquire(&storage_pool, &input.workspace_id, Some(final_locator.key.as_str())).await?;
   let deployment = runtime.config()?.deployment;
   let authorizer = PermissionAuthorizer::with_telemetry(pool.clone(), deployment, runtime.permission_telemetry.clone());
   let resource = storage_resource(&input.kind)?;
@@ -73,18 +75,7 @@ pub(in crate::runtime::backend_runtime) async fn finalize_reservation(
     let Ok(actual_size_i32) = i32::try_from(actual_size) else {
       return Ok((false, subject.owner_id, metadata.1));
     };
-    let chargeable_statuses = chargeable_invitation_statuses();
-    let charged_seats: i64 = sqlx::query_scalar(
-      r#"SELECT
-        (SELECT count(*) FROM workspace_members WHERE workspace_id=$1 AND state='active')
-        + (SELECT count(*) FROM workspace_invitations WHERE workspace_id=$1
-          AND status::text = ANY($2))"#,
-    )
-    .bind(&input.workspace_id)
-    .bind(chargeable_statuses.as_slice())
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|error| RuntimeError::database("load storage finalization seat usage", error))?;
+    let charged_seats = super::occupied_seats(&mut *tx, &input.workspace_id).await?;
     let used = storage_usage(&mut tx, &input.workspace_id, &subject, deployment, now).await?;
     if effective_grant.limits.seat_limit <= 0
       || effective_grant.limits.storage_quota <= 0
