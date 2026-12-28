@@ -28,7 +28,8 @@ test('should close embed editing modal when editor switching to page mode by sho
   page,
 }) => {
   await page.keyboard.press('@');
-  await page.getByTestId('cmdk-label').getByText('Getting Started').click();
+  await page.keyboard.type('Welcome to AFFiNE');
+  await page.getByTestId('cmdk-label').getByText('Welcome to AFFiNE').click();
   const toolbar = locateToolbar(page);
   await toolbar.getByLabel('Switch view').click();
   await toolbar.getByLabel('Card view').click();

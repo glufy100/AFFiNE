@@ -238,7 +238,14 @@ export function drawLinkedView(
     ? readDashboardSheet(sheetDashboard)
     : tableDashboard
       ? tableData(block as TableBlockModel)
-      : databaseData(db!);
+      : db
+        ? databaseData(db)
+        : undefined;
+  if (!data) {
+    warnings.push({ elementId: view.id, code: 'LINKED_SOURCE_UNAVAILABLE' });
+    message(label('missing'));
+    return finish();
+  }
   const rows = dashboardRows(data, filter, order);
   const fields = data.fields;
   const types = new Map(db?.props.columns.map(c => [c.id, c.type]) ?? []);
