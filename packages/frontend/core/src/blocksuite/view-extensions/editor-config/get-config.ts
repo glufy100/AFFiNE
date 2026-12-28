@@ -20,6 +20,7 @@ export function getEditorConfigExtension(
   return [
     EditorSettingExtension({
       placementLabel: key => I18n[`com.affine.canvas-placement.${key}`](),
+      diagramLabel: key => I18n[`com.affine.canvas-diagram.${key}`](),
       setting$: editorSettingService.editorSetting.settingSignal,
       set: (k, v) => editorSettingService.editorSetting.set(k, v),
     }),

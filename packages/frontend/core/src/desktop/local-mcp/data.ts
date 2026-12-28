@@ -2,6 +2,7 @@ import {
   buttonSchema,
   resolveActions,
 } from '@affine/core/blocksuite/linked-data/actions';
+import { hasLiveButtonPermissions } from '@affine/core/blocksuite/linked-data/button-permissions';
 import {
   databases,
   describe,
@@ -30,6 +31,7 @@ import { nanoid } from 'nanoid';
 import {
   type Access,
   type Args,
+  assertReadableNow,
   type Call,
   container,
   McpError,
@@ -303,6 +305,7 @@ export async function linkedView(
       access,
       docId,
       store => {
+        assertReadableNow(access, sourceDocId);
         if (sourceBlockId) {
           const model = requireBlock(source, sourceBlockId);
           if (
@@ -372,6 +375,7 @@ export async function linkRows(
       access,
       docId,
       store => {
+        assertReadableNow(access, targetDocId);
         const ref = requireBlock(target, targetDatabaseId, 'affine:database');
         if (!ref.children.some(row => row.id === targetRowId))
           throw new McpError('Target row missing.');
@@ -459,11 +463,17 @@ export async function buttonTool(
           }),
           page,
         });
-        if (!create && actions.some(a => a.kind === 'pageAction'))
-          throw new McpError('Cannot create pages.');
+        const createsPage = actions.some(a => a.kind === 'pageAction');
+        if (
+          (createsPage && !create) ||
+          !hasLiveButtonPermissions(access, docId, createsPage)
+        )
+          throw new McpError('Button permission changed.', 'FORBIDDEN');
         const sources = databases(store);
         describe(actions, sources);
         check();
+        if (!hasLiveButtonPermissions(access, docId, createsPage))
+          throw new McpError('Button permission changed.', 'FORBIDDEN');
         if (preview) return;
         const pages = runActions(button, access.docs, actions, sources);
         if (scheduled)

@@ -1,9 +1,11 @@
+import type { DocPermissionActions } from '@affine/core/modules/permissions/stores/guard';
 import { ShareInfoService } from '@affine/core/modules/share-doc';
 import { PublicDocMode } from '@affine/graphql';
 import { type BlockSnapshot, Text } from '@blocksuite/affine/store';
 
 import {
   type Access,
+  assertReadableNow,
   assertVisible,
   type Call,
   McpError,
@@ -48,7 +50,12 @@ export async function collaborate(
   if (!services?.synced)
     throw new McpError('This action requires a synced workspace.');
   const { docId } = call.args;
-  return withPage(access, docId, async (_, title) => {
+  const assertPermission = (permission: DocPermissionActions) => {
+    assertReadableNow(access, docId);
+    if (guard.can$(permission, docId).value !== true)
+      throw new McpError('Document permission changed.', 'FORBIDDEN');
+  };
+  const result = await withPage(access, docId, async (_, title) => {
     if (call.name === 'get_sharing' || call.name === 'set_sharing') {
       const ref = access.docs.open(docId);
       try {
@@ -72,6 +79,9 @@ export async function collaborate(
               ? 'Désactiver le lien public ?'
               : 'Disable the public link?';
           confirmInApp(access, docId, message + '\n' + title);
+          assertPermission(enabled ? 'Doc_Publish' : 'Doc_Unpublish');
+          if (expectedTitle !== ref.doc.title$.value)
+            throw new McpError('Title changed.');
           if (enabled)
             await share.enableShare(
               mode === 'edgeless' ? PublicDocMode.Edgeless : PublicDocMode.Page
@@ -114,6 +124,8 @@ export async function collaborate(
               ' ?\n\n' +
               call.args.text
           );
+          assertPermission('Doc_Comments_Read');
+          assertPermission('Doc_Comments_Create');
           return {
             commentId: await entity.postSnapshot({
               snapshot,
@@ -173,10 +185,14 @@ export async function collaborate(
           ' ?\n' +
           commentText(comment.content?.snapshot.blocks)
       );
+      assertPermission('Doc_Comments_Read');
+      assertPermission('Doc_Comments_Moderate');
       await entity.resolveComment(commentId, resolved);
       return { commentId, resolved };
     } finally {
       ref.release();
     }
   });
+  if (call.name === 'list_comments') assertPermission('Doc_Comments_Read');
+  return result;
 }

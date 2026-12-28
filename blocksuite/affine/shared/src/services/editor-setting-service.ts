@@ -45,7 +45,60 @@ export function placementLabel(std: BlockStdScope, key: PlacementKey) {
     placementLabels[key]
   );
 }
+// Only presentation labels are injected by an embedding application. Stable
+// tool option values, persisted model IDs and the MCP catalog are independent
+// of locale. Standalone BlockSuite keeps its own English fallback.
+const diagramLabels = {
+  penType: 'Pen type',
+  pen: 'Pen',
+  pencil: 'Pencil',
+  fountain: 'Fountain pen',
+  marker: 'Marker',
+  eraserPartial: 'Eraser (hold Shift for partial strokes)',
+  shapeLibrary: 'Diagram shape library',
+  shapeLibraryPlaceholder: 'Diagram library…',
+  'category-network': 'Network',
+  'category-architecture': 'Architecture',
+  'category-flowchart': 'Flowchart',
+  'preset-router': 'Router',
+  'preset-switch': 'Switch',
+  'preset-firewall': 'Firewall',
+  'preset-server': 'Server',
+  'preset-storage': 'NAS / storage',
+  'preset-cloud': 'Cloud / Internet',
+  'preset-vm': 'Virtual machine',
+  'preset-container': 'Container',
+  'preset-database': 'Database',
+  'preset-process': 'Process',
+  'preset-decision': 'Decision',
+  'preset-terminal': 'Start / End',
+  cornerRadius: 'Corner radius',
+  bridgeCrossings: 'Bridge crossings',
+  dottedLine: 'Dotted line',
+  resetRoute: 'Reset manual route',
+  moveConnectorSegment: 'Move connector segment',
+};
+export type DiagramLabelKey = keyof typeof diagramLabels;
+
+export function diagramLabel(std: BlockStdScope, key: DiagramLabelKey) {
+  return (
+    std.getOptional(EditorSettingProvider)?.diagramLabel?.(key) ??
+    diagramLabels[key]
+  );
+}
+
+export function diagramPresetLabel(
+  std: BlockStdScope,
+  preset: { id: string; label: string }
+) {
+  const key = `preset-${preset.id}`;
+  if (Object.hasOwn(diagramLabels, key))
+    return diagramLabel(std, key as DiagramLabelKey);
+  return preset.label;
+}
+
 export interface EditorSettingService {
+  diagramLabel?: (key: DiagramLabelKey) => string;
   placementLabel?: (key: PlacementKey) => string;
   setting$: Signal<DeepPartial<EditorSetting>>;
   set?: (

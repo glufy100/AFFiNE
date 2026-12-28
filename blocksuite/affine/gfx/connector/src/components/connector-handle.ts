@@ -6,6 +6,7 @@ import {
   type ConnectorElementModel,
   ConnectorMode,
 } from '@blocksuite/affine-model';
+import { diagramLabel } from '@blocksuite/affine-shared/services';
 import { DisposableGroup } from '@blocksuite/global/disposable';
 import { moveOrthogonalSegment, Vec } from '@blocksuite/global/gfx';
 import { WithDisposable } from '@blocksuite/global/lit';
@@ -221,7 +222,7 @@ export class EdgelessConnectorHandle extends WithDisposable(LitElement) {
                 y = ((a[1] + b[1]) / 2) * zoom - HALF_SIZE;
               return html`<div
                 class="line-controller"
-                title="Move connector segment"
+                title=${diagramLabel(this.std, 'moveConnectorSegment')}
                 style=${styleMap({ transform: `translate3d(${x}px,${y}px,0)`, borderRadius: '2px', cursor: vertical ? 'ew-resize' : 'ns-resize' })}
                 @pointerdown=${(e: PointerEvent) => this._moveSegment(e, index)}
               ></div>`;

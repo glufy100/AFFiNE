@@ -14,6 +14,10 @@ import {
 } from './actions';
 import { linkedConfig } from './block';
 import { editor } from './button-editor';
+import {
+  authorizeButtonActions,
+  hasLiveButtonPermissions,
+} from './button-permissions';
 import { databases, describe, runActions } from './button-runner';
 import { label } from './labels';
 import type { ButtonModel } from './model';
@@ -227,11 +231,9 @@ export class ActionButtonBlock extends BlockComponent<ButtonModel> {
     this.requestUpdate();
     let started = false;
     try {
-      const { guard, docs } = services;
+      const { docs } = services;
       if (
-        !(await guard.can('Doc_Update', this.store.id)) ||
-        (review.actions.some(a => a.kind === 'pageAction') &&
-          !(await guard.can('Workspace_CreateDoc')))
+        !(await authorizeButtonActions(services, this.store.id, review.actions))
       )
         return this.report('denied');
       // Permissions can resolve after the note was closed or the button edited.
@@ -245,6 +247,14 @@ export class ActionButtonBlock extends BlockComponent<ButtonModel> {
         details.some((value, i) => value !== review.details[i])
       )
         return this.report('changed');
+      if (
+        !hasLiveButtonPermissions(
+          services,
+          this.store.id,
+          review.actions.some(a => a.kind === 'pageAction')
+        )
+      )
+        return this.report('denied');
       started = true;
       this.pages = runActions(this.model, docs, review.actions, sources);
       this.report('finished');

@@ -8,6 +8,7 @@ import { firstValueFrom, timeout } from 'rxjs';
 
 import {
   type Access,
+  assertWritableNow,
   type Call,
   container,
   McpError,
@@ -87,7 +88,9 @@ async function attach(access: Access, store: Store, call: Call<'attach_file'>) {
     const bitmap = await createImageBitmap(blob);
     bitmap.close();
   }
-  access.check(true);
+  assertWritableNow(access, store);
+  if (access.guard.can$('Workspace_Blobs_Upload').value !== true)
+    throw new McpError('File uploads are disabled.', 'FORBIDDEN');
   container(store, parentId);
   const sourceId = await store.blobSync.set(blob);
   if (
@@ -97,7 +100,9 @@ async function attach(access: Access, store: Store, call: Call<'attach_file'>) {
     !access.docs.list.nonTrashDocsIds$.value.includes(store.id)
   )
     throw new McpError('Cannot attach this file.');
-  access.check(true);
+  assertWritableNow(access, store);
+  if (access.guard.can$('Workspace_Blobs_Upload').value !== true)
+    throw new McpError('File uploads are disabled.', 'FORBIDDEN');
   const parent = container(store, parentId);
   const props = { sourceId, size: blob.size };
   const blockId = image

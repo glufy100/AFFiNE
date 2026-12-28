@@ -92,6 +92,24 @@ export function assertVisible(access: Access, id: string) {
     throw new McpError('Document unavailable.', 'DOCUMENT_UNAVAILABLE');
 }
 
+// Verify the latest observed permission immediately before using a loaded page.
+// Asynchronous permission checks alone can outlive a revocation event.
+export function assertReadableNow(access: Access, id: string) {
+  assertVisible(access, id);
+  if (access.guard.can$('Doc_Read', id).value !== true)
+    throw new McpError('Document unavailable.', 'DOCUMENT_UNAVAILABLE');
+}
+
+export function assertWritableNow(access: Access, store: Store) {
+  assertReadableNow(access, store.id);
+  access.check(true);
+  if (
+    store.readonly ||
+    access.guard.can$('Doc_Update', store.id).value !== true
+  )
+    throw new McpError('This document is read-only.', 'DOCUMENT_READ_ONLY');
+}
+
 export async function withPage<T>(
   access: Access,
   id: string,
@@ -119,7 +137,11 @@ export async function withPage<T>(
     access.check(write);
     const target = access.target?.docId === id ? access.target : undefined;
     checkRevision(doc.blockSuiteDoc, target?.expectedRevision);
-    const execute = () => run(doc.blockSuiteDoc, doc.title$.value);
+    const execute = () => {
+      if (write) assertWritableNow(access, doc.blockSuiteDoc);
+      else assertReadableNow(access, id);
+      return run(doc.blockSuiteDoc, doc.title$.value);
+    };
     const value =
       write && access.capture && access.session
         ? await access.session.capture(
@@ -142,7 +164,7 @@ export async function withPage<T>(
     if (!write) {
       if (!(await guard.can('Doc_Read', id)))
         throw new McpError('Document unavailable.', 'DOCUMENT_UNAVAILABLE');
-      assertVisible(access, id);
+      assertReadableNow(access, id);
       for (const source of access.readSources ?? []) {
         if (source === id) continue;
         assertVisible(access, source);

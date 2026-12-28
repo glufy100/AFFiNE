@@ -22,6 +22,7 @@ import {
   StrokeStyle,
 } from '@blocksuite/affine-model';
 import {
+  diagramLabel,
   type ToolbarContext,
   type ToolbarGenericAction,
   type ToolbarModuleConfig,
@@ -124,6 +125,16 @@ const CONNECTOR_MODE_LIST = [
     icon: ConnectorLIcon(),
   },
 ] as const satisfies MenuItem<ConnectorMode>[];
+
+// These focused controls must consume activation keys before the canvas
+// keyboard dispatcher interprets Enter as editing the selected connector.
+function activateRouteControl(event: KeyboardEvent) {
+  if (event.isComposing || (event.key !== 'Enter' && event.key !== ' ')) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (!event.repeat && event.currentTarget instanceof HTMLElement)
+    event.currentTarget.click();
+}
 
 export const connectorToolbarConfig = {
   actions: [
@@ -341,17 +352,21 @@ export const connectorToolbarConfig = {
         const radius = getMostCommonValue(models, 'cornerRadius') ?? 0;
         const dot = getMostCommonValue(models, 'dotted') ?? false;
         const jump = getMostCommonValue(models, 'jumpRadius') ?? 0;
+        const cornerRadiusLabel = diagramLabel(ctx.std, 'cornerRadius');
+        const crossingsLabel = diagramLabel(ctx.std, 'bridgeCrossings');
+        const dottedLabel = diagramLabel(ctx.std, 'dottedLine');
+        const resetLabel = diagramLabel(ctx.std, 'resetRoute');
         return html`
           ${
             models.every(m => m.mode === ConnectorMode.Orthogonal)
               ? html`
                   <label
-                    title="Corner radius"
+                    title=${cornerRadiusLabel}
                     style="display:flex;align-items:center;gap:4px"
                   >
                     <span>R</span>
                     <input
-                      aria-label="Corner radius"
+                      aria-label=${cornerRadiusLabel}
                       type="number"
                       min="0"
                       max="128"
@@ -373,19 +388,25 @@ export const connectorToolbarConfig = {
                 `
               : null
           }
-          <edgeless-tool-icon-button
+          <editor-icon-button
             .active=${jump > 0}
-            .tooltip=${'Bridge crossings'}
+            .tooltip=${crossingsLabel}
+            aria-label=${crossingsLabel}
+            aria-pressed=${String(jump > 0)}
+            @keydown=${activateRouteControl}
             @click=${() => updateModelsWith(ctx, models, 'jumpRadius', jump ? 0 : 8)}
-            >⌒</edgeless-tool-icon-button
+            >⌒</editor-icon-button
           >
-          <edgeless-tool-icon-button
+          <editor-icon-button
             .active=${dot}
-            .tooltip=${'Dotted line'}
+            .tooltip=${dottedLabel}
+            aria-label=${dottedLabel}
+            aria-pressed=${String(dot)}
+            @keydown=${activateRouteControl}
             @click=${() => updateModelsWith(ctx, models, 'dotted', !dot)}
-            >···</edgeless-tool-icon-button
+            >···</editor-icon-button
           >
-          ${models.some(m => m.waypoints?.length) ? html`<edgeless-tool-icon-button .tooltip=${'Reset manual route'} @click=${() => updateModelsWith(ctx, models, 'waypoints', [])}>↺</edgeless-tool-icon-button>` : null}
+          ${models.some(m => m.waypoints?.length) ? html`<editor-icon-button .tooltip=${resetLabel} aria-label=${resetLabel} @keydown=${activateRouteControl} @click=${() => updateModelsWith(ctx, models, 'waypoints', [])}>↺</editor-icon-button>` : null}
         `;
       },
     },

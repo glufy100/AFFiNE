@@ -53,6 +53,7 @@ function fixture() {
     dispose: vi.fn(),
   };
   const guard = vi.fn(async () => true);
+  const livePermission = vi.fn((_permission: string) => ({ value: true }));
   const access = {
     docs: {
       list: { nonTrashDocsIds$: { value: ['p'] } },
@@ -63,13 +64,13 @@ function fixture() {
       comments: { get: () => ({ obj: entity, release: vi.fn() }) },
       snapshots: { createStore: () => temp, getSnapshot: () => snapshot },
     },
-    guard: { can: guard },
+    guard: { can: guard, can$: livePermission },
     check: vi.fn(),
   } as unknown as Access;
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   const confirm = vi.fn(() => false);
   vi.stubGlobal('confirm', confirm);
-  return { access, entity, share, confirm, guard, temp };
+  return { access, entity, share, confirm, guard, temp, livePermission };
 }
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -101,6 +102,39 @@ describe('synced workspace tools', () => {
     await collaborate(access, { name: 'get_sharing', args: { docId: 'p' } });
     expect(share.waitForRevalidation).toHaveBeenCalledOnce();
   });
+  it('does not disclose comments after the comments read permission is revoked during retrieval', async () => {
+    const { access, entity, livePermission } = fixture();
+    const read = entity.fetchCommentPage.getMockImplementation();
+    entity.fetchCommentPage.mockImplementationOnce(async after => {
+      const page = await read?.(after);
+      livePermission.mockImplementation(permission => ({
+        value: permission !== 'Doc_Comments_Read',
+      }));
+      if (!page) throw new Error('Missing fixture');
+      return page;
+    });
+    await expect(
+      collaborate(access, { name: 'list_comments', args: { docId: 'p' } })
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('rechecks publication permission after the confirmation dialog', async () => {
+    const { access, share, confirm, livePermission } = fixture();
+    confirm.mockImplementationOnce(() => {
+      livePermission.mockImplementation(permission => ({
+        value: permission !== 'Doc_Publish',
+      }));
+      return true;
+    });
+    await expect(
+      collaborate(access, {
+        name: 'set_sharing',
+        args: { docId: 'p', expectedTitle: 'Page', enabled: true },
+      })
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(share.enableShare).not.toHaveBeenCalled();
+  });
+
   it('checks thread membership and honors revocations before showing a prompt', async () => {
     const { access, entity, guard, confirm } = fixture();
     const resolve = (commentId: string) =>

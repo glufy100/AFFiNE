@@ -5,6 +5,7 @@ import {
   HIGHLIGHTER_LINE_WIDTHS,
 } from '@blocksuite/affine-model';
 import {
+  diagramLabel,
   FeatureFlagService,
   ThemeProvider,
 } from '@blocksuite/affine-shared/services';
@@ -172,8 +173,8 @@ export class EdgelessPenMenu extends EdgelessToolbarToolMixin(
           ${
             type === 'brush'
               ? html`<select
-                  aria-label="Pen type"
-                  title="Pen type"
+                  aria-label=${diagramLabel(this.edgeless.std, 'penType')}
+                  title=${diagramLabel(this.edgeless.std, 'penType')}
                   style="max-width:100px;border-radius:6px;color:var(--affine-text-primary-color);background:var(--affine-background-primary-color);"
                   @change=${(e: Event) => {
                     this.setEdgelessTool(BrushTool, {
@@ -182,7 +183,7 @@ export class EdgelessPenMenu extends EdgelessToolbarToolMixin(
                     });
                   }}
                 >
-                  ${['pen', 'pencil', 'fountain', 'marker'].map(style => html`<option value=${style} ?selected=${(this.gfx.tool.currentToolOption$.value?.options as { inkStyle?: InkStyle } | undefined)?.inkStyle === style}>${style}</option>`)}
+                  ${(['pen', 'pencil', 'fountain', 'marker'] as const).map(style => html`<option value=${style} ?selected=${(this.gfx.tool.currentToolOption$.value?.options as { inkStyle?: InkStyle } | undefined)?.inkStyle === style}>${diagramLabel(this.edgeless.std, style)}</option>`)}
                 </select>`
               : null
           }
