@@ -19,17 +19,18 @@ export function triangle(
 ) {
   const {
     seed,
-    strokeWidth,
-    filled,
+    displayStrokeWidth: strokeWidth,
+    displayFilled: filled,
     strokeStyle,
     roughness,
     rotate,
     shapeStyle,
   } = model;
   const [, , w, h] = model.deserializedXYWH;
-  const renderOffset = Math.max(strokeWidth, 0) / 2;
-  const renderWidth = w - renderOffset * 2;
-  const renderHeight = h - renderOffset * 2;
+  const renderOffset =
+    Math.min(Math.max(strokeWidth, 0), Math.max(0, Math.min(w, h))) / 2;
+  const renderWidth = Math.max(0, w - renderOffset * 2);
+  const renderHeight = Math.max(0, h - renderOffset * 2);
   const cx = renderWidth / 2;
   const cy = renderHeight / 2;
 

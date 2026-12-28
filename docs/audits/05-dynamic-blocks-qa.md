@@ -70,3 +70,13 @@ Full TypeScript and stable production web build passed. Real Chromium UI: all si
 All six historic linked-data E2E scenarios also passed in WebKit on the third build, including both earlier list/sort failures. The iPad intermittent immediate-reload reproduction passed under lighter load and with an explicit engine persistence acknowledgement; this is a local storage-queue timing issue, not a deterministic wrong-row edit. A visible save acknowledgement is being added and must be retested under the real UI.
 
 Phase3b rebuild (full TypeScript and web stable) after adding title save acknowledgement: Chromium repeated the menu/list write, row-sorting edit and iPad-size title persist after actual save confirmation twice each, 6/6 passed. WebKit native authority full scenario passed, including actual number editor locked until transfer and recovery after deleting an alias; WebKit iPad standalone retry passed without changing the build or assertion (14.2 s), title and cost and checkbox persist after actual saved status and reload. Initial combined run timed out loading the document before any edits, retained as a startup observation rather than a product fix.
+
+## Native canvas baseline before the fourth lot
+
+Third checkpoint b9f6bb41 is local, full hooks passed. Nine existing Chromium UI scenarios on its stable web build passed without retries: connector creation/toolbar and text color, embed mode/size, frame z-order, shape text in black and white, and theme-responsive canvas text. The fourth lot extends shape properties and canonical editing via group instances; these tests are a baseline, not verification of those new changes.
+
+Ten additional existing list/paragraph browser scenarios passed on the third checkpoint in Chromium, including list splitting/tab behavior and collapsed heading indentation, movement and insertion. These are a baseline for the new todo authority protections.
+
+## Fourth lot integrated baseline
+
+Full TypeScript and stable web build passed. Focused tests: native shape projection/guards 13/13; group authored style 5/5; native task checked authority 10/10; actual scalar DB resolution and schedule/write tests 18/18 plus final resolver 6/6 (overlapping); MCP 30 distinct targeted tests. Chromium+WebKit actual group styles and native task authority each passed in both engines, including source write-through, reload, explicit task owner recovery and no stored projection. Shape/connector UI passed 3/3 in Chromium and 3/3 in WebKit, without retries or product changes. Root repeated all ten native list/paragraph E2E regressions on the fourth build, 10/10, and three more integrated Gantt + native database authority cases passed. No native hardware or server-side exclusive enforcement is claimed.

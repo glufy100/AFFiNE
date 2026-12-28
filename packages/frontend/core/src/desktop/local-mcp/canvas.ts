@@ -3,6 +3,8 @@ import {
   connectorStyleBindingKey,
   connectorStyleBindings,
   type ConnectorStyleField,
+  shapeStyleBindingKey,
+  shapeStyleBindings,
 } from '@affine/core/components/spreadsheet/live-values';
 import {
   spreadsheetKey,
@@ -15,6 +17,7 @@ import {
   ConnectorMode,
   findShapePreset,
   GroupElementModel,
+  hasBoundCanvasStyle,
   hasCanvasBinding,
   NoteDisplayMode,
   ShapeElementModel,
@@ -110,6 +113,15 @@ function requireUnboundProperties(
     );
 }
 
+function requireUnboundShapeStyle(store: Store, id: string, props: object) {
+  if (hasBoundCanvasStyle(store.spaceDoc, 'shape', id, Object.keys(props)))
+    throw new McpError(
+      'Use change_cell_representation for bound shape styles.',
+      'IN_USE',
+      { elementId: id }
+    );
+  if ('text' in props) requireUnboundLabel(store, id);
+}
 function canvasBlock(store: Store, id: string) {
   const block = requireBlock(store, id);
   if (
@@ -143,6 +155,9 @@ export function canvasTool(
     const bindings = labelBindings(store);
     const styleBindings = store.spaceDoc.share.has(spreadsheetKey)
       ? connectorStyleBindings(spreadsheetMap(store.spaceDoc))
+      : undefined;
+    const shapeStyles = store.spaceDoc.share.has(spreadsheetKey)
+      ? shapeStyleBindings(spreadsheetMap(store.spaceDoc))
       : undefined;
     const elements = surface.elementModels.map(el => ({
       id: el.id,
@@ -191,6 +206,21 @@ export function canvasTool(
             front: el.frontEndpointStyle,
             rear: el.rearEndpointStyle,
             mode: el.mode,
+          }
+        : {}),
+      ...(el instanceof ShapeElementModel
+        ? {
+            styleBindings:
+              shapeStyles &&
+              (['fillColor', 'strokeColor', 'strokeWidth'] as const)
+                .map(field =>
+                  shapeStyles.get(shapeStyleBindingKey(el.id, field))
+                )
+                .filter(Boolean),
+            displayFillColor: el.displayFillColor,
+            displayStrokeColor: el.displayStrokeColor,
+            displayStrokeWidth: el.displayStrokeWidth,
+            displayFilled: el.displayFilled,
           }
         : {}),
       groupId: el.group?.id,
@@ -449,7 +479,7 @@ export function canvasTool(
       if (element?.type !== 'shape') throw new McpError('Choose a shape.');
       if (call.args.text !== undefined) requireUnboundLabel(store, element.id);
       const { fill, stroke, rotate } = call.args;
-      surface.updateElement(elementId, {
+      const patch = {
         ...(fill ? { fillColor: fill, filled: true } : {}),
         ...(stroke ? { strokeColor: stroke } : {}),
         ...shapeStyle(
@@ -458,7 +488,9 @@ export function canvasTool(
           String(element.yMap.get('shapeIcon') ?? '')
         ),
         ...(rotate !== undefined ? { rotate } : {}),
-      });
+      };
+      requireUnboundShapeStyle(store, elementId, patch);
+      surface.updateElement(elementId, patch);
       const icon =
         call.args.icon ??
         (call.args.preset
@@ -874,6 +906,13 @@ export function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
         requireUnboundLabel(store, op.elementId);
       if (op.kind === 'update_connector')
         requireUnboundProperties(store, op.elementId, op);
+      if (op.kind === 'update_shape')
+        requireUnboundShapeStyle(
+          store,
+          op.elementId,
+          shapePatch(op, surface.getElementById(op.elementId) ?? undefined)
+        );
+
       if (Object.keys(op).length === 2)
         throw new McpError('Provide at least one change.', 'EMPTY_UPDATE', {
           elementId: op.elementId,

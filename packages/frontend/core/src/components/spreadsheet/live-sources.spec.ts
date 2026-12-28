@@ -3,7 +3,10 @@
 import type { DocsService } from '@affine/core/modules/doc';
 import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import type { GuardService } from '@affine/core/modules/permissions';
-import { ConnectorElementModel } from '@blocksuite/affine/model';
+import {
+  ConnectorElementModel,
+  ShapeElementModel,
+} from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 import { BehaviorSubject, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -21,9 +24,11 @@ import {
   connectorStyleBindingKey,
   liveCellAuthority,
   parseConnectorStyleValue,
+  parseShapeStyleValue,
   projections,
   setSourceExclusive,
   shapeLabelBindings,
+  shapeStyleBindingKey,
   toggleLiveCellAuthority,
   writeLiveCell,
 } from './live-values';
@@ -42,7 +47,7 @@ vi.mock('@blocksuite/affine/blocks/surface', () => ({
 }));
 vi.mock('../../blocksuite/chart/table-source', () => ({}));
 
-function fixture(withConnector = false) {
+function fixture(withConnector = false, withShape = false) {
   const destDoc = new Doc();
   const sourceDoc = new Doc();
   const destination = {
@@ -109,11 +114,38 @@ function fixture(withConnector = false) {
     editLiveLabel: { value: undefined, writable: true },
     isLocked: { value: () => false },
   });
-  if (withConnector) {
+  const shape = Object.create(ShapeElementModel.prototype) as ShapeElementModel;
+  Object.defineProperties(shape, {
+    id: { value: 'node' },
+    filled: { value: false },
+    fillColor: { value: '#abcabc' },
+    strokeColor: { value: '#000000' },
+    strokeWidth: { value: 3 },
+    liveStrokeWidth: { value: undefined, writable: true },
+    liveStrokeColor: { value: undefined, writable: true },
+    liveFillColor: { value: undefined, writable: true },
+    strokeWidthBound: { value: false, writable: true },
+    fillColorBound: { value: false, writable: true },
+    strokeColorBound: { value: false, writable: true },
+    isLocked: { value: () => false },
+  });
+  if (withConnector || withShape) {
     surfaceMocks.set(destination, {
-      getElementById: id => (id === 'wire' ? connector : undefined),
-      getElementsByType: kind => (kind === 'connector' ? [connector] : []),
+      getElementById: id =>
+        id === 'wire' && withConnector
+          ? connector
+          : id === 'node' && withShape
+            ? shape
+            : undefined,
+      getElementsByType: kind =>
+        kind === 'connector' && withConnector
+          ? [connector]
+          : kind === 'shape' && withShape
+            ? [shape]
+            : [],
     });
+  }
+  if (withConnector) {
     destMap.set(
       canvasLabelBindingKey('connector', 'wire'),
       JSON.stringify({
@@ -128,6 +160,7 @@ function fixture(withConnector = false) {
   return {
     binding,
     connector,
+    shape,
     destDoc,
     sourceDoc,
     destMap,
@@ -152,6 +185,76 @@ function fixture(withConnector = false) {
 }
 
 describe('live spreadsheet sources', () => {
+  it('projects typed shape styles and formula results with independent authority and safe revocation', async () => {
+    const f = fixture(true, true);
+    try {
+      f.sourceMap.set('B1', '#AB00FF');
+      f.sourceMap.set('C1', '#114455');
+      f.sourceMap.set('D1', '=2+3');
+      for (const [field, cell] of [
+        ['fillColor', 'B1'],
+        ['strokeColor', 'C1'],
+        ['strokeWidth', 'D1'],
+      ] as const)
+        f.destMap.set(
+          shapeStyleBindingKey('node', field),
+          JSON.stringify({ sourceDocId: 'source', cell })
+        );
+      f.destMap.set(
+        connectorStyleBindingKey('wire', 'stroke'),
+        JSON.stringify({ sourceDocId: 'source', cell: 'C1' })
+      );
+      f.read.next(true);
+      await vi.waitFor(() => expect(f.shape.displayStrokeWidth).toBe(5));
+      expect(f.shape.displayFilled).toBe(true);
+      expect(f.shape.displayFillColor).toBe('#ab00ff');
+      expect(f.shape.displayStrokeColor).toBe('#114455');
+      expect(f.connector.liveStroke).toBe('#114455');
+      expect(f.shape.editLiveStrokeWidth).toBeUndefined();
+      const before = f.destMap.toJSON();
+      expect(
+        await toggleLiveCellAuthority(
+          f.destMap,
+          'C1',
+          'shape:node:strokeColor',
+          'source'
+        )
+      ).toBe(true);
+      expect(
+        canWriteLiveCell(f.destMap, 'C1', 'source', 'connector:wire:stroke')
+      ).toBe(false);
+      expect(
+        await writeLiveCell(
+          f.destMap,
+          'C1',
+          '#998877',
+          '#114455',
+          'source',
+          undefined,
+          'shape:node:strokeColor'
+        )
+      ).toBe(true);
+      await vi.waitFor(() => expect(f.connector.liveStroke).toBe('#998877'));
+      expect(f.shape.displayStrokeColor).toBe('#998877');
+      f.sourceMap.set('D1', '=8+9');
+      await vi.waitFor(() => expect(f.shape.displayStrokeWidth).toBe(3));
+      f.sourceMap.set('B1', 'transparent');
+      await vi.waitFor(() => expect(f.shape.displayFilled).toBe(false));
+      expect(f.shape.fillColorBound).toBe(true);
+      f.read.next(false);
+      await vi.waitFor(() =>
+        expect(f.shape.displayStrokeColor).toBe('#000000')
+      );
+      expect(f.shape.editLiveStrokeColor).toBeUndefined();
+      expect(f.shape.strokeColorBound).toBe(true);
+      expect(f.destMap.toJSON()).toEqual(before);
+    } finally {
+      f.dispose();
+    }
+    expect(parseShapeStyleValue('fillColor', '#F00')).toBeUndefined();
+    expect(parseShapeStyleValue('strokeWidth', 'Infinity')).toBeUndefined();
+  });
+
   it('projects validated connector styles with independent source ownership and clears on revocation', async () => {
     const f = fixture(true);
     try {

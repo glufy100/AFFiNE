@@ -7,9 +7,9 @@ import type { GuardService } from '@affine/core/modules/permissions';
 import { I18n } from '@affine/i18n';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
+  canvasStyleBindingKey,
+  type CanvasStyleField,
   ConnectorElementModel,
-  connectorStyleBindingKey,
-  type ConnectorStyleField,
   type ShapeElementModel,
 } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
@@ -20,6 +20,7 @@ import {
   canvasLabelBindings,
   cellAuthority,
   connectorStyleBindings,
+  shapeStyleBindings,
 } from './live-values';
 import { coordinates } from './model';
 import { editSheet } from './sheet-history';
@@ -29,7 +30,7 @@ export function openShapeBindingDialog(
   shape: ShapeElementModel | ConnectorElementModel,
   docs: DocsService,
   guard: GuardService,
-  fieldKind?: ConnectorStyleField
+  fieldKind?: CanvasStyleField
 ) {
   const currentShape = () =>
     !store.readonly &&
@@ -41,8 +42,19 @@ export function openShapeBindingDialog(
       ? spreadsheetMap(store.spaceDoc)
       : undefined;
   const kind = shape instanceof ConnectorElementModel ? 'connector' : 'shape';
+  if (
+    fieldKind &&
+    !(
+      kind === 'shape'
+        ? ['fillColor', 'strokeColor', 'strokeWidth']
+        : ['stroke', 'strokeWidth']
+    ).includes(fieldKind)
+  )
+    return;
+  const styleBindings =
+    kind === 'shape' ? shapeStyleBindings : connectorStyleBindings;
   const key = fieldKind
-    ? connectorStyleBindingKey(shape.id, fieldKind)
+    ? canvasStyleBindingKey(kind, shape.id, fieldKind)
     : canvasLabelBindingKey(kind, shape.id);
   const view = kind + ':' + shape.id + (fieldKind ? ':' + fieldKind : '');
   const initialMap = existingMap();
@@ -53,7 +65,7 @@ export function openShapeBindingDialog(
       : undefined;
   const binding =
     fieldKind && initialMap
-      ? connectorStyleBindings(initialMap).get(key)
+      ? styleBindings(initialMap).get(key)
       : labelBinding || undefined;
   // Ambiguous or malformed imported metadata should be reported by audit,
   // never silently rebound over another representation's identity.
@@ -304,9 +316,8 @@ export function openShapeBindingDialog(
       if (
         !remove &&
         !before &&
-        (fieldKind
-          ? connectorStyleBindings(map).size
-          : canvasLabelBindings(map).size) >= 100
+        (fieldKind ? styleBindings(map).size : canvasLabelBindings(map).size) >=
+          100
       )
         throw new Error('Too many linked labels');
       const change = () => {

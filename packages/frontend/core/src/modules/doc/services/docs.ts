@@ -1,7 +1,10 @@
 import { DebugLogger } from '@affine/debug';
 import { Unreachable } from '@affine/env/constant';
 import type { SurfaceBlockModel } from '@blocksuite/affine/blocks/surface';
-import { databaseAuthorityMapKey } from '@blocksuite/affine/model';
+import {
+  databaseAuthorityMapKey,
+  todoAuthorityMapKey,
+} from '@blocksuite/affine/model';
 import { replaceIdMiddleware } from '@blocksuite/affine/shared/adapters';
 import type { AffineTextAttributes } from '@blocksuite/affine/shared/types';
 import type { DeltaInsert } from '@blocksuite/affine/store';
@@ -304,6 +307,8 @@ export class DocsService extends Service {
       // Remove stale destination metadata when replacing an existing target.
       if (to.spaceDoc.share.has(databaseAuthorityMapKey))
         to.spaceDoc.getMap(databaseAuthorityMapKey).clear();
+      if (to.spaceDoc.share.has(todoAuthorityMapKey))
+        to.spaceDoc.getMap(todoAuthorityMapKey).clear();
       restoreSpreadsheet(
         to.spaceDoc,
         spreadsheetForDuplicate(

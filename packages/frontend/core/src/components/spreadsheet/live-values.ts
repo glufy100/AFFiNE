@@ -1,8 +1,14 @@
-import type { ConnectorStyleField } from '@blocksuite/affine/model';
+import type {
+  ConnectorStyleField,
+  ShapeStyleField,
+} from '@blocksuite/affine/model';
 export {
   connectorStyleBindingKey,
   type ConnectorStyleField,
   parseConnectorStyleValue,
+  parseShapeStyleValue,
+  shapeStyleBindingKey,
+  type ShapeStyleField,
 } from '@blocksuite/affine/model';
 import type { SheetChart } from './chart-model';
 import type { SheetMap } from './model';
@@ -293,20 +299,29 @@ export function canvasLabelBindings(map: SheetMap) {
   return bindings;
 }
 
-// Typed properties have independent writer identities and never serialize
-// their derived style or source value into the connector's native props.
-export type ConnectorStyleBinding = {
+// Typed properties share one reader; preserve the connector's public API.
+type StyleBinding<Field extends string> = {
   elementId: string;
-  field: ConnectorStyleField;
+  field: Field;
   sourceDocId: string;
   cell: string;
 };
+export type ConnectorStyleBinding = StyleBinding<ConnectorStyleField>;
+export type ShapeStyleBinding = StyleBinding<ShapeStyleField>;
 
-export function connectorStyleBindings(map: SheetMap) {
-  const values = new Map<string, ConnectorStyleBinding>();
+function readStyleBindings<Field extends string>(
+  map: SheetMap,
+  kind: 'shape' | 'connector',
+  fields: readonly Field[]
+) {
+  const values = new Map<string, StyleBinding<Field>>();
+  const prefix = kind + '-style:';
   for (const [key, raw] of map) {
-    const match = /^connector-style:(.+):(strokeWidth|stroke)$/.exec(key);
-    if (!match) continue;
+    if (!key.startsWith(prefix)) continue;
+    const last = key.lastIndexOf(':');
+    const elementId = key.slice(prefix.length, last);
+    const field = key.slice(last + 1) as Field;
+    if (!elementId || !fields.includes(field)) continue;
     try {
       const value = JSON.parse(raw);
       if (
@@ -317,8 +332,8 @@ export function connectorStyleBindings(map: SheetMap) {
       )
         continue;
       values.set(key, {
-        elementId: match[1],
-        field: match[2] as ConnectorStyleField,
+        elementId,
+        field,
         sourceDocId: value.sourceDocId,
         cell: value.cell,
       });
@@ -328,4 +343,17 @@ export function connectorStyleBindings(map: SheetMap) {
     if (values.size >= 100) break;
   }
   return values;
+}
+export function connectorStyleBindings(map: SheetMap) {
+  return readStyleBindings(map, 'connector', [
+    'strokeWidth',
+    'stroke',
+  ] as const);
+}
+export function shapeStyleBindings(map: SheetMap) {
+  return readStyleBindings(map, 'shape', [
+    'strokeWidth',
+    'strokeColor',
+    'fillColor',
+  ] as const);
 }

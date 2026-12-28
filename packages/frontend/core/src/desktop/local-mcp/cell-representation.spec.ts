@@ -5,7 +5,10 @@ import { initDocFromProps } from '@affine/core/blocksuite/initialization';
 import { getStoreManager } from '@affine/core/blocksuite/manager/store';
 import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
-import { ConnectorElementModel } from '@blocksuite/affine/model';
+import {
+  ConnectorElementModel,
+  ShapeElementModel,
+} from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 import { TestWorkspace } from '@blocksuite/affine/store/test';
 import { expect, it, vi } from 'vitest';
@@ -20,7 +23,10 @@ import {
   changeCellRepresentation,
   inspectCellRepresentation,
 } from './cell-representation';
-import { bindConnectorProperty } from './connector-style-binding';
+import {
+  bindConnectorProperty,
+  bindShapeProperty,
+} from './connector-style-binding';
 import { SessionLog } from './session';
 import { bindCanvasLabel } from './shape-binding';
 import { sheetTool } from './sheets';
@@ -741,5 +747,123 @@ it('validates connector style writes, transfers real property authority and pres
     false
   );
   expect(connector.strokeWidth).toBe(2);
+  f.session.close();
+});
+
+it('binds and writes typed native shape fill without overwriting authored fill, guards presets and exports fallback components', async () => {
+  const ws = new TestWorkspace({ id: 'w' });
+  ws.meta.initialize();
+  const extensions = getStoreManager().config.init().value.get('store');
+  const destination = ws.createDoc('alias').getStore({ extensions });
+  initDocFromProps(destination);
+  const surface = getSurfaceBlock(destination)!;
+  const elementId = surface.addElement({
+    type: 'shape',
+    shapeType: 'rect',
+    xywh: '[0,0,120,80]',
+    fillColor: '#abcdef',
+    filled: false,
+  });
+  const model = surface.getElementById(elementId);
+  if (!(model instanceof ShapeElementModel)) throw new Error('Expected shape');
+  const f = fixture(undefined, destination);
+  f.sourceMap.set('A1', '#123456');
+  const request = {
+    docId: 'alias',
+    elementId,
+    property: 'fillColor' as const,
+    action: 'link' as const,
+    sourceDocId: 'source',
+    cell: 'A1',
+  };
+  const preview = await bindShapeProperty(f.access, request);
+  await bindShapeProperty(f.access, {
+    ...request,
+    preview: false,
+    expectedRevision: preview.revision,
+    expectedSourceRevision: preview.sourceRevision,
+  });
+  const representation = {
+    kind: 'shape' as const,
+    elementId,
+    property: 'fillColor' as const,
+  };
+  await f.apply({ action: 'select_authority', representation });
+  expect(f.sourceMap.get('authority:A1')).toBe(
+    JSON.stringify(['alias', 'shape:' + elementId + ':fillColor', 'A1'])
+  );
+  await expect(
+    f.run({ action: 'write', representation, value: 'red' })
+  ).rejects.toMatchObject({ code: 'CELL_VALIDATION' });
+  await f.apply({ action: 'write', representation, value: '#654321' });
+  expect(f.sourceMap.get('A1')).toBe('#654321');
+  model.liveFillColor = '#654321';
+  expect(model.displayFilled).toBe(true);
+  expect(model.filled).toBe(false);
+  const listed = canvasTool(destination, {
+    name: 'list_canvas',
+    args: { docId: 'alias' },
+  });
+  expect(listed).toMatchObject({
+    results: expect.arrayContaining([
+      expect.objectContaining({
+        elementId,
+        displayFillColor: '#654321',
+        displayFilled: true,
+        fill: '#abcdef',
+      }),
+    ]),
+  });
+  const context = vi
+    .spyOn(HTMLCanvasElement.prototype, 'getContext')
+    .mockReturnValue(null);
+  try {
+    expect(
+      vectorDiagram(destination, undefined, new Map()).svg.querySelector(
+        '[fill="#654321"]'
+      )
+    ).not.toBeNull();
+  } finally {
+    context.mockRestore();
+  }
+  const component = exportCanvasComponent(destination, {
+    docId: 'alias',
+    elementIds: [elementId],
+  });
+  expect(JSON.stringify(component)).not.toContain('#654321');
+  expect(component.warnings).toContain(
+    'Live shape styles were reduced to authored styles; references and projected values were omitted.'
+  );
+  expect(() =>
+    canvasTool(destination, {
+      name: 'style_canvas_element',
+      args: { docId: 'alias', elementId, fill: '#ffffff' },
+    })
+  ).toThrow('change_cell_representation');
+  expect(() =>
+    canvasTool(destination, {
+      name: 'batch_canvas',
+      args: {
+        docId: 'alias',
+        operations: [{ kind: 'update_shape', elementId, fill: '#ffffff' }],
+      },
+    })
+  ).toThrow('change_cell_representation');
+  await f.apply({ action: 'release_authority', representation });
+  const unlink = {
+    docId: 'alias',
+    elementId,
+    property: 'fillColor' as const,
+    action: 'unlink' as const,
+  };
+  const draft = await bindShapeProperty(f.access, unlink);
+  await bindShapeProperty(f.access, {
+    ...unlink,
+    preview: false,
+    expectedRevision: draft.revision,
+    expectedSourceRevision: draft.sourceRevision,
+  });
+  expect(f.destMap.has('shape-style:' + elementId + ':fillColor')).toBe(false);
+  expect(model.fillColor).toBe('#abcdef');
   f.session.close();
 });

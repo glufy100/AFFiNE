@@ -188,6 +188,87 @@ describe('local MCP', () => {
     ).toBeUndefined();
   });
 
+  it('guards local database scalar and shape binding schemas against writer/source impersonation', () => {
+    const scalar = {
+      docId: 'D',
+      representation: { kind: 'native-view', databaseId: 'DB', viewId: 'V' },
+      rowId: 'R',
+      columnId: 'C',
+    };
+    const edit = { ...read, edit: true };
+    expect(
+      parseCall('inspect_database_representation', scalar, read)?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'change_database_representation',
+        { ...scalar, action: 'write', value: 3 },
+        read
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_database_representation',
+        { ...scalar, action: 'write', value: 3 },
+        edit
+      )?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_database_representation',
+        {
+          ...scalar,
+          representation: { ...scalar.representation, writer: 'fake' },
+          action: 'select_authority',
+        },
+        edit
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_database_representation',
+        { ...scalar, action: 'write', value: '3' },
+        edit
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'recover_database_authority',
+        { docId: 'D', databaseId: 'DB', rowId: 'R', columnId: 'C' },
+        edit
+      )?.permission
+    ).toBe('edit');
+    const style = {
+      docId: 'D',
+      elementId: 'S',
+      property: 'fillColor',
+      action: 'link',
+      sourceDocId: 'D',
+      cell: 'A1',
+    };
+    expect(parseCall('bind_shape_property', style, read)).toBeUndefined();
+    expect(parseCall('bind_shape_property', style, edit)?.permission).toBe(
+      'edit'
+    );
+    expect(
+      parseCall('bind_shape_property', { ...style, property: 'stroke' }, edit)
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'inspect_cell_representation',
+        {
+          docId: 'D',
+          representation: {
+            kind: 'shape',
+            elementId: 'S',
+            property: 'strokeWidth',
+          },
+        },
+        read
+      )?.permission
+    ).toBe('read');
+  });
+
   it('exposes synchronized group inspection to read grants and placement to creation grants', () => {
     const args = {
       docId: 'D',

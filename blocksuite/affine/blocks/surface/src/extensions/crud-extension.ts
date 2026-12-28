@@ -1,6 +1,5 @@
 import {
-  canvasBindingStorageKey,
-  connectorStyleBindingKey,
+  hasBoundCanvasStyle,
   type SurfaceElementModelMap,
 } from '@blocksuite/affine-model';
 import {
@@ -128,17 +127,15 @@ export class EdgelessCRUDExtension extends Extension {
 
     const element = this._surface.getElementById(id);
     if (element) {
-      if (this.std.store.spaceDoc.share.has(canvasBindingStorageKey)) {
-        const map = this.std.store.spaceDoc.getMap(canvasBindingStorageKey);
-        if (
-          element.type === 'connector' &&
-          (['strokeWidth', 'stroke'] as const).some(
-            field =>
-              field in props && map.has(connectorStyleBindingKey(id, field))
-          )
+      if (
+        hasBoundCanvasStyle(
+          this.std.store.spaceDoc,
+          element.type,
+          id,
+          Object.keys(props)
         )
-          return;
-      }
+      )
+        return;
       const key = getLastPropsKey(element.type, {
         ...element.yMap.toJSON(),
         ...props,

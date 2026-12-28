@@ -12,6 +12,7 @@ import {
   getShapeName,
   getShapeRadius,
   getShapeType,
+  hasBoundCanvasStyle,
   isTransparent,
   LineWidth,
   MindmapElementModel,
@@ -20,10 +21,12 @@ import {
   ShapeElementModel,
   type ShapeName,
   ShapeStyle,
+  type ShapeStyleField,
   ShapeType,
   StrokeStyle,
 } from '@blocksuite/affine-model';
 import {
+  type ToolbarContext,
   type ToolbarGenericAction,
   type ToolbarModuleConfig,
   ToolbarModuleExtension,
@@ -59,7 +62,12 @@ import { ShapeComponentConfig } from './shape-menu-config';
 export const shapeDataBinding = ConfigExtensionFactory<{
   label(): string;
   valueLabel(): string;
-  open(std: BlockStdScope, shape: ShapeElementModel): void;
+  open(
+    std: BlockStdScope,
+    shape: ShapeElementModel,
+    field?: ShapeStyleField
+  ): void;
+  styleLabel(field: ShapeStyleField, edit: boolean): string;
 }>('shape-data-binding');
 
 function activateDataAction(event: KeyboardEvent, action: () => void) {
@@ -67,6 +75,17 @@ function activateDataAction(event: KeyboardEvent, action: () => void) {
   event.preventDefault();
   event.stopPropagation();
   if (!event.repeat) action();
+}
+
+function shapeStyleEditor(model: ShapeElementModel, field: ShapeStyleField) {
+  switch (field) {
+    case 'fillColor':
+      return model.editLiveFillColor;
+    case 'strokeColor':
+      return model.editLiveStrokeColor;
+    case 'strokeWidth':
+      return model.editLiveStrokeWidth;
+  }
 }
 
 export const shapeToolbarConfig = {
@@ -164,6 +183,16 @@ export const shapeToolbarConfig = {
         const models = ctx.getSurfaceModelsByType(ShapeElementModel);
         if (!models.length) return null;
 
+        if (
+          models.some(model =>
+            hasBoundCanvasStyle(ctx.store.spaceDoc, 'shape', model.id, [
+              'fillColor',
+              'strokeColor',
+              'strokeWidth',
+            ])
+          )
+        )
+          return null;
         const enableCustomColor = ctx.features.getFlag('enable_color_picker');
         const theme = ctx.theme.edgeless$.value;
 
@@ -355,6 +384,63 @@ export const shapeToolbarConfig = {
         </edgeless-tool-icon-button>`;
       },
     },
+    ...(['fillColor', 'strokeColor', 'strokeWidth'] as const).flatMap(field => [
+      {
+        id: 'f.link-style-' + field,
+        when(ctx: ToolbarContext) {
+          const models = ctx.getSurfaceModelsByType(ShapeElementModel);
+          return (
+            !ctx.store.readonly &&
+            !!ctx.std.getOptional(shapeDataBinding.identifier) &&
+            models.length === 1 &&
+            !models[0].isLocked()
+          );
+        },
+        content(ctx: ToolbarContext) {
+          const binding = ctx.std.getOptional(shapeDataBinding.identifier);
+          const model = ctx.getCurrentModelByType(ShapeElementModel);
+          if (!binding || !model) return null;
+          const label = binding.styleLabel(field, false);
+          const action = () => binding.open(ctx.std, model, field);
+          return html`<edgeless-tool-icon-button
+            .tooltip=${label}
+            aria-label=${label}
+            tabindex="0"
+            @click=${action}
+            @keydown=${(e: KeyboardEvent) => activateDataAction(e, action)}
+            >${LinkIcon()}</edgeless-tool-icon-button
+          >`;
+        },
+      },
+      {
+        id: 'f.edit-style-' + field,
+        when(ctx: ToolbarContext) {
+          const models = ctx.getSurfaceModelsByType(ShapeElementModel);
+          return (
+            !ctx.store.readonly &&
+            !!ctx.std.getOptional(shapeDataBinding.identifier) &&
+            models.length === 1 &&
+            !models[0].isLocked() &&
+            !!shapeStyleEditor(models[0], field)
+          );
+        },
+        content(ctx: ToolbarContext) {
+          const binding = ctx.std.getOptional(shapeDataBinding.identifier);
+          const model = ctx.getCurrentModelByType(ShapeElementModel);
+          if (!binding || !model) return null;
+          const label = binding.styleLabel(field, true);
+          const action = () => shapeStyleEditor(model, field)?.();
+          return html`<edgeless-tool-icon-button
+            .tooltip=${label}
+            aria-label=${label}
+            tabindex="0"
+            @click=${action}
+            @keydown=${(e: KeyboardEvent) => activateDataAction(e, action)}
+            >${EditIcon()}</edgeless-tool-icon-button
+          >`;
+        },
+      },
+    ]),
     // id: `g.text`
     ...createTextActions(ShapeElementModel, 'shape', (ctx, model, props) => {
       // No need to adjust element bounds

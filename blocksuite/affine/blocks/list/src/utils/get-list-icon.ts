@@ -1,4 +1,7 @@
-import type { ListBlockModel } from '@blocksuite/affine-model';
+import {
+  type ListBlockModel,
+  todoCheckedWritable,
+} from '@blocksuite/affine-model';
 import { getNumberPrefix } from '@blocksuite/affine-shared/utils';
 import {
   BulletedList01Icon,
@@ -55,7 +58,8 @@ export function getListIcon(
     case 'todo':
       return html`<div
         contenteditable="false"
-        class=${`affine-list-block__prefix affine-list-block__todo-prefix ${model.store.readonly ? 'readonly' : ''}`}
+        class=${`affine-list-block__prefix affine-list-block__todo-prefix ${!todoCheckedWritable(model) ? 'readonly' : ''}`}
+        aria-disabled=${!todoCheckedWritable(model)}
         @click=${onClick}
       >
         ${

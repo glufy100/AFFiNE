@@ -32,6 +32,18 @@ members clear the projection instead of retaining its previous content.
   Y.Text in one native edit group. Other instances and the original update
   from the same source. Linked spreadsheet labels, rich styled/embedded
   text, and locked shapes do not expose this edit action.
+- **Edit properties** edits authored fill and fill visibility, border color
+  and border thickness from any writable instance. The same shared typed
+  parser accepts six-digit hex colors and finite widths between 1 and 16.
+  Choosing a fill color enables that fill; hiding or showing it preserves
+  its authored color. Color replacement is explicitly a literal (theme-
+  conditioned palette values can be replaced, not implicitly flattened).
+  The native source shape is updated in one edit group only after both page
+  permissions, member identity, lock, raw binding metadata and exact field
+  snapshot are checked. Fill color and visibility are compared together to
+  prevent losing a concurrent change. A bound or malformed binding disables
+  the corresponding field, including visibility when fill color is bound.
+  Instances remain independently placed and no destination data is rewritten.
 - Bound shape labels, connector labels and styles use authored fallbacks in
   the group preview. This observer does not open their third-party sources or
   project values from an unrelated editor. The preview explicitly notes
@@ -50,7 +62,7 @@ follow the copied group identity. Portable component exports do not capture
 source projections; SVG exports use an explicit placeholder where no
 authorized source-render path is available.
 
-Exclusive write-authority selection for group properties, direct geometry/style
+Exclusive write-authority selection for group properties, direct geometry
 editing through instances, full native connector render parity, nested live
 data permissions, and native HTML/PDF/snapshot export fidelity remain follow-up
 work. The preview is not an additional editing or source-permission boundary.
@@ -62,11 +74,14 @@ return private projected labels or hidden neighbors.
 
 ## Checks
 
-Three focused TestWorkspace tests verify native creation, two placements and
-canonical write-through with unchanged destination Yjs data, rejection of
-unsupported or external members, and stale edit or bound-label refusal.
-The real `group-instance.spec.ts` passed without retries on Chromium (27.5 s)
-and WebKit (33.1 s): two native toolbar placements in a separate document,
-canonical edit from one instance and propagation to both and the original,
+Five focused TestWorkspace tests verify native creation, two placements and
+canonical label/style write-through with unchanged destination Yjs data,
+rejection of unsupported or external members, typed value constraints, coupled
+fill visibility, and stale/locked/bound edits refused. Native style E2E expands
+the existing two-instance browser scenario.
+The expanded real `group-instance.spec.ts` passed without retries on Chromium
+(26.8 s) and WebKit (34.9 s): two native toolbar placements in a separate
+document, canonical label, fill color, fill visibility, border color and border
+thickness edits from one instance and propagation to both and the original,
 reload and both views clearing after trashing the fictitious source. Browser
 engines are simulated; this is not a physical mobile or desktop app test.

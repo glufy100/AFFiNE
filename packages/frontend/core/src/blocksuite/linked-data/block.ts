@@ -401,10 +401,22 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     if (access.status !== 'ready') return this.message();
     if (this.schedule) {
       const layout = this.model.props.layout;
+      const configured = JSON.stringify(this.model.props.ganttFields ?? null);
       if (!isScheduleLayout(layout)) return nothing;
       const block = source.sheet
         ? undefined
         : access.store.getModelById(source.blockId);
+      const scheduleColumns = () =>
+        block?.flavour === 'affine:database'
+          ? JSON.stringify(
+              (block as DatabaseBlockModel).props.columns.map(c => [
+                c.id,
+                c.name,
+                c.type,
+              ])
+            )
+          : undefined;
+      const configuredColumns = scheduleColumns();
       const writable = () =>
         this.editable() &&
         this.access.status === 'ready' &&
@@ -413,6 +425,9 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
         !access.store.readonly &&
         this.model.props.source?.docId === source.docId &&
         this.model.props.source?.blockId === source.blockId &&
+        this.model.props.layout === layout &&
+        JSON.stringify(this.model.props.ganttFields ?? null) === configured &&
+        scheduleColumns() === configuredColumns &&
         !this.choosing &&
         (!block || access.store.getModelById(block.id) === block);
       const sheet = this.std.getOptional(dashboardSheet.identifier);
@@ -575,7 +590,13 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
               () => this.requestUpdate(),
               authorityEnabled
             )
-          : renderSync(block, writable, authorize)
+          : renderSync(
+              block,
+              writable,
+              authorize,
+              databaseViewWriter(this.store.id, this.model.id),
+              authorityEnabled
+            )
       }`;
   }
 

@@ -1,4 +1,12 @@
-import type { ListBlockModel, TableBlockModel } from '@blocksuite/affine/model';
+import {
+  assignTodoAuthority,
+  type ListBlockModel,
+  nativeTodoWriter,
+  type TableBlockModel,
+  todoCheckedAuthority,
+  todoCheckedWritable,
+  writeTodoChecked,
+} from '@blocksuite/affine/model';
 import { type BlockModel, Text } from '@blocksuite/affine/store';
 
 import { patchText } from './data';
@@ -99,25 +107,36 @@ export function captureSyncCell(
   );
 }
 
-export function captureTodoChecked(list: ListBlockModel, canWrite: CanWrite) {
+export function captureTodoChecked(
+  list: ListBlockModel,
+  canWrite: CanWrite,
+  writer = nativeTodoWriter
+) {
   const value = list.props.checked;
-  const writable = () =>
+  const authority = todoCheckedAuthority(list);
+  const editable = () =>
     currentBlock(list, canWrite) && list.props.type === 'todo';
+  const writable = () => editable() && todoCheckedWritable(list, writer);
   return {
-    identity: JSON.stringify([identity(list), 'checked']),
+    identity: JSON.stringify([identity(list), 'checked', writer]),
     value,
+    authority,
+    selected: authority === writer,
+    editable,
     writable,
-    read: () => (writable() ? list.props.checked : undefined),
+    read: () => (editable() ? list.props.checked : undefined),
     write(next: boolean) {
-      if (!writable() || list.props.checked !== value) return false;
-      if (next === value) return true;
-      list.store.captureSync();
-      try {
-        list.store.updateBlock(list, { checked: next });
-        return list.props.checked === next;
-      } finally {
-        list.store.captureSync();
-      }
+      return writable() && writeTodoChecked(list, value, next, writer);
+    },
+    toggleAuthority() {
+      return (
+        editable() &&
+        assignTodoAuthority(
+          list,
+          authority,
+          authority === writer ? null : writer
+        )
+      );
     },
   };
 }

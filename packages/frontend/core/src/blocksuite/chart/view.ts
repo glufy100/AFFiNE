@@ -259,7 +259,9 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
   private canEdit() {
     return (
       !this.store.readonly &&
-      this.store.getModelById(this.model.id) === this.model
+      this.store.getModelById(this.model.id) === this.model &&
+      (this.model.parent?.flavour !== 'affine:surface' ||
+        !this.model.isLocked())
     );
   }
 
@@ -485,23 +487,20 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
       if (mode === 'table' && tableChart) {
         const current = () =>
           this.isConnected &&
-          this.store.getModelById(this.model.id) === this.model &&
-          this.model.props.tableChart?.sourceId === tableChart.sourceId &&
-          !this.store.readonly;
+          this.canEdit() &&
+          chartMode(this.model.props) === 'table' &&
+          this.model.props.tableChart?.sourceId === tableChart.sourceId;
         const services = this.std.getOptional(linkedConfig.identifier);
-        return tableChartData(
-          this.store,
-          tableChart,
-          services
-            ? {
-                writer: databaseViewWriter(this.store.id, this.model.id),
-                authorityEnabled: services.docs.localDatabaseAuthorityEnabled,
-                current,
-                authorize: () =>
-                  authorizeSourceEdit(services, [this.store.id], current),
-              }
-            : undefined
-        );
+        return tableChartData(this.store, tableChart, {
+          writer: databaseViewWriter(this.store.id, this.model.id),
+          authorityEnabled:
+            services?.docs.localDatabaseAuthorityEnabled === true,
+          current: () => !!services && current(),
+          authorize: () =>
+            services
+              ? authorizeSourceEdit(services, [this.store.id], current)
+              : Promise.resolve(false),
+        });
       }
       if (!map || !chart) return;
       return sheetChartData(

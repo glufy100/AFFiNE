@@ -4,7 +4,10 @@ import {
   ColorScheme,
   ConnectorElementModel,
   GroupElementModel,
+  parseShapeStyleValue,
   ShapeElementModel,
+  shapeStyleBindingKey,
+  type ShapeStyleField,
   ShapeType,
   StrokeStyle,
 } from '@blocksuite/affine/model';
@@ -209,6 +212,114 @@ function hasLabelBinding(store: Store, elementId: string) {
   return map.has('shape-label:' + elementId);
 }
 
+export type GroupShapeField = ShapeStyleField | 'filled';
+const groupShapeFields: readonly GroupShapeField[] = [
+  'fillColor',
+  'filled',
+  'strokeColor',
+  'strokeWidth',
+];
+
+function canEditStyle(
+  store: Store,
+  shape: ShapeElementModel,
+  field: GroupShapeField
+) {
+  if (shape.isLocked()) return false;
+  if (!store.spaceDoc.share.has(canvasBindingStorageKey)) return true;
+  // The fill toggle is the second half of a fillColor mutation and must not
+  // bypass a bound fill even if the referenced source isn't currently loaded.
+  const key = shapeStyleBindingKey(
+    shape.id,
+    field === 'filled' ? 'fillColor' : field
+  );
+  return !store.spaceDoc.getMap(canvasBindingStorageKey).has(key);
+}
+
+function fieldSnapshot(shape: ShapeElementModel, field: GroupShapeField) {
+  // Exact authored state, not theme-resolved or projected value. Fill and
+  // visibility are coupled so a delayed edit cannot clobber either change.
+  return JSON.stringify(
+    field === 'filled' || field === 'fillColor'
+      ? [shape.fillColor, shape.filled]
+      : shape[field]
+  );
+}
+
+/** Capture a native property for editing from an instance. Caller authorizes
+ * both pages after any asynchronous permission reload; this guard then checks
+ * the same member, current property, lock and raw third-party binding before
+ * performing a single canonical native write. No destination state changes. */
+export function captureGroupShapeProperty(
+  store: Store,
+  groupId: string,
+  memberId: string,
+  field: GroupShapeField,
+  theme = ColorScheme.Light
+) {
+  if (!groupShapeFields.includes(field)) return undefined;
+  const shape = resolveGroup(store, groupId)?.shapes.find(
+    member => member.id === memberId
+  );
+  const surface = getSurfaceBlock(store);
+  if (
+    !surface ||
+    !shape ||
+    store.readonly ||
+    !canEditStyle(store, shape, field)
+  )
+    return undefined;
+  const snapshot = fieldSnapshot(shape, field);
+  const expected =
+    field === 'filled' || field === 'strokeWidth'
+      ? String(shape[field])
+      : staticColor(shape[field], '', theme);
+  return {
+    expected,
+    write: (next: string) => {
+      const current = resolveGroup(store, groupId)?.shapes.find(
+        member => member.id === memberId
+      );
+      if (
+        store.readonly ||
+        getSurfaceBlock(store) !== surface ||
+        current !== shape ||
+        !canEditStyle(store, current, field) ||
+        fieldSnapshot(current, field) !== snapshot
+      )
+        return false;
+      // Use the shared typed shape parser; no arbitrary SVG/CSS values.
+      const value =
+        field === 'filled'
+          ? next === 'true'
+            ? true
+            : next === 'false'
+              ? false
+              : undefined
+          : parseShapeStyleValue(field, next);
+      if (value === undefined) return false;
+      const props =
+        field === 'fillColor'
+          ? { fillColor: value, filled: true }
+          : { [field]: value };
+      // A color replacement can change a theme-aware object to a hex literal
+      // intentionally. A fill choice also explicitly enables its visibility.
+      store.captureSync();
+      try {
+        surface.updateElement(memberId, props);
+      } catch {
+        return false;
+      } finally {
+        store.captureSync();
+      }
+      return (
+        current[field] === value &&
+        (field !== 'fillColor' || current.filled === true)
+      );
+    },
+  };
+}
+
 function plainLabel(shape: ShapeElementModel) {
   return (
     !!shape.text &&
@@ -236,6 +347,7 @@ export type ProjectedShape = {
   fontSize: number;
   color: string;
   editable: boolean;
+  styleFields: GroupShapeField[];
 };
 type ProjectedEdge = {
   id: string;
@@ -286,6 +398,9 @@ export function projectGroup(
         !shape.isLocked() &&
         plainLabel(shape) &&
         !hasLabelBinding(store, shape.id),
+      styleFields: groupShapeFields.filter(field =>
+        canEditStyle(store, shape, field)
+      ),
     })),
     connectors: resolved.connectors.map(({ edge, points }) => ({
       id: edge.id,

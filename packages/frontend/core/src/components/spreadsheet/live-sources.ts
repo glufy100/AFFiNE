@@ -3,9 +3,10 @@ import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import type { GuardService } from '@affine/core/modules/permissions';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
+  canvasStyleBindingKey,
+  type CanvasStyleField,
   ConnectorElementModel,
-  connectorStyleBindingKey,
-  parseConnectorStyleValue,
+  parseCanvasStyleValue,
   rawCanvasBindingElementId,
   ShapeElementModel,
 } from '@blocksuite/affine/model';
@@ -32,6 +33,7 @@ import {
   publish,
   registerCellWriter,
   setSourceExclusive,
+  shapeStyleBindings,
 } from './live-values';
 import { address, calculateSheet, coordinates, type SheetMap } from './model';
 import { editSheet } from './sheet-history';
@@ -108,7 +110,7 @@ function createBinding(
     dirty = false;
   type BoundLabelElement = ShapeElementModel | ConnectorElementModel;
   const projectedLabels = new Set<BoundLabelElement>();
-  const projectedStyles = new Set<ConnectorElementModel>();
+  const projectedStyles = new Set<BoundLabelElement>();
   const editableSources = new Set<string>();
   function target(
     cell: string,
@@ -276,20 +278,51 @@ function createBinding(
       return true;
     },
   });
+  function styleFields(model: BoundLabelElement): readonly CanvasStyleField[] {
+    return model instanceof ConnectorElementModel
+      ? ['strokeWidth', 'stroke']
+      : ['strokeWidth', 'strokeColor', 'fillColor'];
+  }
+  function applyStyle(
+    model: BoundLabelElement,
+    field: CanvasStyleField,
+    bound: boolean,
+    value?: number | string,
+    callback?: () => void
+  ) {
+    if (field === 'strokeWidth') {
+      if (model.strokeWidthBound !== bound) model.strokeWidthBound = bound;
+      const width = typeof value === 'number' ? value : undefined;
+      if (model.liveStrokeWidth !== width) model.liveStrokeWidth = width;
+      model.editLiveStrokeWidth = callback;
+    } else if (model instanceof ConnectorElementModel && field === 'stroke') {
+      if (model.strokeBound !== bound) model.strokeBound = bound;
+      const stroke = typeof value === 'string' ? value : undefined;
+      if (model.liveStroke !== stroke) model.liveStroke = stroke;
+      model.editLiveStroke = callback;
+    } else if (model instanceof ShapeElementModel) {
+      const color = typeof value === 'string' ? value : undefined;
+      if (field === 'fillColor') {
+        if (model.fillColorBound !== bound) model.fillColorBound = bound;
+        if (model.liveFillColor !== color) model.liveFillColor = color;
+        model.editLiveFillColor = callback;
+      } else if (field === 'strokeColor') {
+        if (model.strokeColorBound !== bound) model.strokeColorBound = bound;
+        if (model.liveStrokeColor !== color) model.liveStrokeColor = color;
+        model.editLiveStrokeColor = callback;
+      }
+    }
+  }
+  function clearStyle(model: BoundLabelElement) {
+    for (const field of styleFields(model)) applyStyle(model, field, false);
+  }
   function clearCanvasLabels() {
     for (const element of projectedLabels) {
       element.editLiveLabel = undefined;
       if (element.liveLabel !== undefined) element.liveLabel = undefined;
     }
     projectedLabels.clear();
-    for (const model of projectedStyles) {
-      model.liveStroke = undefined;
-      model.liveStrokeWidth = undefined;
-      model.editLiveStroke = undefined;
-      model.editLiveStrokeWidth = undefined;
-      model.strokeBound = false;
-      model.strokeWidthBound = false;
-    }
+    for (const model of projectedStyles) clearStyle(model);
     projectedStyles.clear();
   }
   function refresh() {
@@ -429,91 +462,86 @@ function createBinding(
       }
     projectedLabels.clear();
     for (const element of visited) projectedLabels.add(element);
-    const styleBindings = connectorStyleBindings(map);
-    const styled = new Set<ConnectorElementModel>();
-    // Scan reference keys, not every connector on a large canvas.
+    const styles = new Map<string, { sourceDocId: string; cell: string }>([
+      ...connectorStyleBindings(map),
+      ...shapeStyleBindings(map),
+    ]);
+    const styled = new Set<BoundLabelElement>();
+    // Scan reference keys, not every primitive on a large canvas.
     const styleIds = new Set([...projectedStyles].map(model => model.id));
     for (const key of map.keys()) {
-      if (!key.startsWith('connector-style:')) continue;
+      if (
+        !key.startsWith('connector-style:') &&
+        !key.startsWith('shape-style:')
+      )
+        continue;
       const id = rawCanvasBindingElementId(key);
       if (id) styleIds.add(id);
     }
     for (const id of styleIds) {
       const model = surface?.getElementById(id);
-      if (!(model instanceof ConnectorElementModel)) continue;
-      const widthKey = connectorStyleBindingKey(model.id, 'strokeWidth');
-      const colorKey = connectorStyleBindingKey(model.id, 'stroke');
-      const widthBound = map.has(widthKey);
-      const colorBound = map.has(colorKey);
-      if (!widthBound && !colorBound && !projectedStyles.has(model)) continue;
-      if (model.strokeWidthBound !== widthBound)
-        model.strokeWidthBound = widthBound;
-      if (model.strokeBound !== colorBound) model.strokeBound = colorBound;
-      for (const [field, key] of [
-        ['strokeWidth', widthKey],
-        ['stroke', colorKey],
-      ] as const) {
-        const binding = styleBindings.get(key);
-        const source = binding && sources.get(binding.sourceDocId);
+      if (
+        !(
+          model instanceof ConnectorElementModel ||
+          model instanceof ShapeElementModel
+        )
+      )
+        continue;
+      const kind =
+        model instanceof ConnectorElementModel ? 'connector' : 'shape';
+      for (const field of styleFields(model)) {
+        const key = canvasStyleBindingKey(kind, id, field);
+        const bound = map.has(key);
+        if (!bound && !projectedStyles.has(model)) continue;
+        const ref = styles.get(key);
+        const source = ref && sources.get(ref.sourceDocId);
         const value =
-          binding && source
-            ? parseConnectorStyleValue(field, source(binding.cell))
+          ref && source
+            ? parseCanvasStyleValue(field, source(ref.cell))
             : undefined;
-        if (binding && !source) {
+        if (ref && !source) {
           inaccessibleIssues.add(issues.length);
-          issues.push('Unavailable connector style source ' + model.id);
-        } else if (binding && value === undefined) {
-          issues.push('Invalid connector style ' + model.id + ':' + field);
+          issues.push('Unavailable ' + kind + ' style source ' + model.id);
+        } else if (ref && value === undefined) {
+          issues.push('Invalid ' + kind + ' style ' + model.id + ':' + field);
         }
-        const view = 'connector:' + model.id + ':' + field;
+        const view = kind + ':' + model.id + ':' + field;
         const callback =
-          binding &&
-          !!target(binding.cell, binding.sourceDocId, view, false) &&
+          ref &&
+          !!target(ref.cell, ref.sourceDocId, view, false) &&
           !model.isLocked()
             ? () => {
                 const stillCurrent = () => {
-                  const current = connectorStyleBindings(map).get(key);
+                  const current = (
+                    kind === 'connector'
+                      ? connectorStyleBindings(map)
+                      : shapeStyleBindings(map)
+                  ).get(key);
                   return (
                     surface?.getElementById(model.id) === model &&
                     !model.isLocked() &&
-                    current?.sourceDocId === binding.sourceDocId &&
-                    current.cell === binding.cell
+                    current?.sourceDocId === ref.sourceDocId &&
+                    current.cell === ref.cell
                   );
                 };
                 if (stillCurrent())
                   openLiveCellEditor(
                     map,
-                    binding.sourceDocId,
-                    binding.cell,
+                    ref.sourceDocId,
+                    ref.cell,
                     stillCurrent,
                     view,
                     undefined,
-                    value =>
-                      parseConnectorStyleValue(field, value) !== undefined
+                    value => parseCanvasStyleValue(field, value) !== undefined
                   );
               }
             : undefined;
-        if (field === 'strokeWidth') {
-          const width = typeof value === 'number' ? value : undefined;
-          if (model.liveStrokeWidth !== width) model.liveStrokeWidth = width;
-          model.editLiveStrokeWidth = callback;
-        } else {
-          const stroke = typeof value === 'string' ? value : undefined;
-          if (model.liveStroke !== stroke) model.liveStroke = stroke;
-          model.editLiveStroke = callback;
-        }
+        applyStyle(model, field, bound, value, callback);
+        if (bound) styled.add(model);
       }
-      if (widthBound || colorBound) styled.add(model);
     }
-    for (const model of projectedStyles) {
-      if (styled.has(model)) continue;
-      model.liveStroke = undefined;
-      model.liveStrokeWidth = undefined;
-      model.editLiveStroke = undefined;
-      model.editLiveStrokeWidth = undefined;
-      model.strokeBound = false;
-      model.strokeWidthBound = false;
-    }
+    for (const model of projectedStyles)
+      if (!styled.has(model)) clearStyle(model);
     projectedStyles.clear();
     for (const model of styled) projectedStyles.add(model);
     publish(map, { cells, sources, issues, charts, inaccessibleIssues });
@@ -530,6 +558,8 @@ function createBinding(
     for (const binding of canvasLabelBindings(map).values())
       ids.add(binding.sourceDocId);
     for (const binding of connectorStyleBindings(map).values())
+      ids.add(binding.sourceDocId);
+    for (const binding of shapeStyleBindings(map).values())
       ids.add(binding.sourceDocId);
     for (const { chart, key } of chartsIn(map))
       if (
@@ -677,8 +707,12 @@ function createBinding(
       ids,
       ...chartReferences(map),
       ...canvasLabelBindings(map),
-      ...[...map.keys()].filter(key => key.startsWith('connector-style:')),
+      ...[...map.keys()].filter(
+        key =>
+          key.startsWith('connector-style:') || key.startsWith('shape-style:')
+      ),
       ...connectorStyleBindings(map),
+      ...shapeStyleBindings(map),
     ]);
     if (signature === previous) return binding.ready;
     previous = signature;
@@ -689,7 +723,12 @@ function createBinding(
     for (const id of ids) requested.add(id);
     if (!ids.length) {
       clearCanvasLabels();
-      if ([...map.keys()].some(key => key.startsWith('connector-style:')))
+      if (
+        [...map.keys()].some(
+          key =>
+            key.startsWith('connector-style:') || key.startsWith('shape-style:')
+        )
+      )
         refresh();
       else publish(map, undefined);
       binding.ready = Promise.resolve();
@@ -726,7 +765,8 @@ function createBinding(
         (handles.has(store.id) ||
           links(map).length ||
           canvasLabelBindings(map).size ||
-          connectorStyleBindings(map).size)
+          connectorStyleBindings(map).size ||
+          shapeStyleBindings(map).size)
       )
         refresh();
     });

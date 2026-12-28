@@ -47,13 +47,25 @@ export function spreadsheetForDuplicate(
   const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(data)) {
     if (key.startsWith('authority:')) continue;
-    const style = /^connector-style:(.+):(strokeWidth|stroke)$/.exec(key);
-    if (key.startsWith('connector-style:') && !style) continue;
-    const kind = key.startsWith('shape-label:')
-      ? 'shape'
-      : style || key.startsWith('connector-label:')
-        ? 'connector'
-        : undefined;
+    const style =
+      /^(connector|shape)-style:(.+):(strokeWidth|stroke|fillColor|strokeColor)$/.exec(
+        key
+      );
+    if (
+      (key.startsWith('connector-style:') || key.startsWith('shape-style:')) &&
+      (!style ||
+        (style[1] === 'connector'
+          ? !['strokeWidth', 'stroke'].includes(style[3])
+          : !['strokeWidth', 'fillColor', 'strokeColor'].includes(style[3])))
+    )
+      continue;
+    const kind = style
+      ? (style[1] as 'shape' | 'connector')
+      : key.startsWith('shape-label:')
+        ? 'shape'
+        : key.startsWith('connector-label:')
+          ? 'connector'
+          : undefined;
     if (!kind) {
       if (key.startsWith('link:') || key.startsWith('chart:')) {
         try {
@@ -94,12 +106,12 @@ export function spreadsheetForDuplicate(
       result[key] = value;
       continue;
     }
-    const original = style ? style[1] : key.slice((kind + '-label:').length);
+    const original = style ? style[2] : key.slice((kind + '-label:').length);
     const copied = copyElement(original, kind);
     if (!copied) continue;
     const copiedId = typeof copied === 'string' ? copied : original;
     const newKey = style
-      ? 'connector-style:' + copiedId + ':' + style[2]
+      ? style[1] + '-style:' + copiedId + ':' + style[3]
       : kind + '-label:' + copiedId;
     try {
       const binding: unknown = JSON.parse(value);

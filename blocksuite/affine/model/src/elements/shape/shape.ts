@@ -176,6 +176,36 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
   @local()
   accessor liveLabel: string | undefined = undefined;
 
+  @local()
+  accessor liveFillColor: string | undefined = undefined;
+  @local()
+  accessor liveStrokeColor: string | undefined = undefined;
+  @local()
+  accessor liveStrokeWidth: number | undefined = undefined;
+  @local()
+  accessor fillColorBound = false;
+  @local()
+  accessor strokeColorBound = false;
+  @local()
+  accessor strokeWidthBound = false;
+
+  editLiveFillColor?: () => void;
+  editLiveStrokeColor?: () => void;
+  editLiveStrokeWidth?: () => void;
+
+  get displayFillColor() {
+    return this.liveFillColor ?? this.fillColor;
+  }
+  get displayStrokeColor() {
+    return this.liveStrokeColor ?? this.strokeColor;
+  }
+  get displayStrokeWidth() {
+    return this.liveStrokeWidth ?? this.strokeWidth;
+  }
+  get displayFilled() {
+    return this.liveFillColor !== undefined || this.filled;
+  }
+
   // Installed by the host only while an authorized source is bound.
   // This callback is not a persistent field or part of the shape snapshot.
   editLiveLabel?: () => void;
@@ -202,6 +232,19 @@ export class LocalShapeElementModel extends GfxLocalElementModel {
 
   get type() {
     return 'shape';
+  }
+
+  get displayFillColor() {
+    return this.fillColor;
+  }
+  get displayStrokeColor() {
+    return this.strokeColor;
+  }
+  get displayStrokeWidth() {
+    return this.strokeWidth;
+  }
+  get displayFilled() {
+    return this.filled;
   }
 
   @prop()

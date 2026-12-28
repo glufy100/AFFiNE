@@ -4,7 +4,14 @@ import { CaptionedBlockComponent } from '@blocksuite/affine-components/caption';
 import { playCheckAnimation } from '@blocksuite/affine-components/icons';
 import { TOGGLE_BUTTON_PARENT_CLASS } from '@blocksuite/affine-components/toggle-button';
 import { DefaultInlineManagerExtension } from '@blocksuite/affine-inline-preset';
-import type { ListBlockModel } from '@blocksuite/affine-model';
+import {
+  assignTodoAuthority,
+  type ListBlockModel,
+  nativeTodoWriter,
+  todoCheckedAuthority,
+  todoCheckedWritable,
+  writeTodoChecked,
+} from '@blocksuite/affine-model';
 import type { RichText } from '@blocksuite/affine-rich-text';
 import {
   BLOCK_CHILDREN_CONTAINER_PADDING_LEFT,
@@ -13,7 +20,11 @@ import {
 import { DocModeProvider } from '@blocksuite/affine-shared/services';
 import { getViewportElement } from '@blocksuite/affine-shared/utils';
 import type { BlockComponent } from '@blocksuite/std';
-import { BlockSelection, TextSelection } from '@blocksuite/std';
+import {
+  BlockSelection,
+  ConfigExtensionFactory,
+  TextSelection,
+} from '@blocksuite/std';
 import {
   getInlineRangeProvider,
   type InlineRangeProvider,
@@ -29,6 +40,13 @@ import { styleMap } from 'lit/directives/style-map.js';
 import { correctNumberedListsOrderToPrev } from './commands/utils.js';
 import { listBlockStyles } from './styles.js';
 import { getListIcon } from './utils/get-list-icon.js';
+
+export const todoAuthorityConfig = ConfigExtensionFactory<{
+  label(): string;
+  releaseLabel(): string;
+  lockedLabel(): string;
+  authorize(model: ListBlockModel): Promise<boolean>;
+}>('todo-authority-config');
 
 export class ListBlockComponent extends CaptionedBlockComponent<ListBlockModel> {
   static override styles = listBlockStyles;
@@ -51,11 +69,15 @@ export class ListBlockComponent extends CaptionedBlockComponent<ListBlockModel> 
 
       return;
     } else if (this.model.props.type === 'todo') {
-      if (this.store.readonly) return;
-
-      this.store.captureSync();
-      const checkedPropObj = { checked: !this.model.props.checked };
-      this.store.updateBlock(this.model, checkedPropObj);
+      if (!todoCheckedWritable(this.model)) return;
+      if (
+        !writeTodoChecked(
+          this.model,
+          this.model.props.checked,
+          !this.model.props.checked
+        )
+      )
+        return;
       if (this.model.props.checked) {
         const checkEl = this.querySelector('.affine-list-block__todo-prefix');
         if (checkEl) {
@@ -106,6 +128,21 @@ export class ListBlockComponent extends CaptionedBlockComponent<ListBlockModel> 
   override connectedCallback() {
     super.connectedCallback();
 
+    // The auxiliary authority map is not a block prop; observe its value
+    // across transactions including changes by another linked view.
+    let previous = todoCheckedAuthority(this.model);
+    const refreshAuthority = () => {
+      const next = todoCheckedAuthority(this.model);
+      if (next !== previous) {
+        previous = next;
+        this.requestUpdate();
+      }
+    };
+    this.store.spaceDoc.on('afterTransaction', refreshAuthority);
+    this.disposables.add(() =>
+      this.store.spaceDoc.off('afterTransaction', refreshAuthority)
+    );
+
     this._inlineRangeProvider = getInlineRangeProvider(this);
 
     this.disposables.add(
@@ -149,6 +186,31 @@ export class ListBlockComponent extends CaptionedBlockComponent<ListBlockModel> 
       : model.props.collapsed;
 
     const listIcon = getListIcon(model, !collapsed, _onClickIcon);
+    const config = this.std.getOptional(todoAuthorityConfig.identifier);
+    const authority = todoCheckedAuthority(model);
+    const lockControl =
+      config && model.props.type === 'todo' && !this.store.readonly
+        ? html`<button
+            class="affine-list-authority"
+            type="button"
+            contenteditable="false"
+            aria-pressed=${authority === nativeTodoWriter}
+            title=${authority && authority !== nativeTodoWriter ? config.lockedLabel() : config.label()}
+            @mousedown=${(event: MouseEvent) => event.preventDefault()}
+            @click=${async (event: MouseEvent) => {
+              event.preventDefault();
+              event.stopPropagation();
+              if (await config.authorize(model))
+                assignTodoAuthority(
+                  model,
+                  authority,
+                  authority === undefined ? nativeTodoWriter : null
+                );
+            }}
+          >
+            ${authority === undefined ? config.label() : config.releaseLabel()}
+          </button>`
+        : nothing;
 
     const textAlignStyle = styleMap({
       textAlign: this.model.props.textAlign$?.value,
@@ -212,6 +274,7 @@ export class ListBlockComponent extends CaptionedBlockComponent<ListBlockModel> 
             .verticalScrollContainerGetter=${() =>
               getViewportElement(this.host)}
           ></rich-text>
+          ${lockControl}
         </div>
 
         ${children} ${widgets}

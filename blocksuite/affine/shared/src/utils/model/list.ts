@@ -103,7 +103,8 @@ export function toNumberedList(
   order: number
 ) {
   const { store: doc } = std;
-  if (!model.text) return;
+  if (!model.text || doc.checkMutation({ kind: 'delete', blockId: model.id }))
+    return;
   const parent = doc.getParent(model);
   if (!parent) return;
   const index = parent.children.indexOf(model);

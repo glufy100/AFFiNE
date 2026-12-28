@@ -537,6 +537,10 @@ export const pasteMiddleware = (
         if (!text) {
           return;
         }
+        std.store.assertMutationAllowed({
+          kind: 'delete',
+          blockId: text.from.blockId,
+        });
         tr = new PasteTr(std, text, payload.snapshot);
         if (tr.canMerge()) {
           tr.merge();

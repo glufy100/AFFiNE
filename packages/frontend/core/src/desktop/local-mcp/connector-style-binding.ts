@@ -2,6 +2,8 @@ import {
   cellAuthority,
   connectorStyleBindingKey,
   connectorStyleBindings,
+  shapeStyleBindingKey,
+  shapeStyleBindings,
 } from '@affine/core/components/spreadsheet/live-values';
 import { coordinates } from '@affine/core/components/spreadsheet/model';
 import {
@@ -9,7 +11,12 @@ import {
   spreadsheetMap,
 } from '@affine/core/modules/doc/spreadsheet-storage';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
-import { ConnectorElementModel } from '@blocksuite/affine/model';
+import {
+  ConnectorElementModel,
+  type ConnectorStyleField,
+  ShapeElementModel,
+  type ShapeStyleField,
+} from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 
 import {
@@ -27,13 +34,34 @@ export function bindConnectorProperty(
   access: Access,
   args: Args<'bind_connector_property'>
 ) {
+  return bindStyle(access, 'connector', args);
+}
+export function bindShapeProperty(
+  access: Access,
+  args: Args<'bind_shape_property'>
+) {
+  return bindStyle(access, 'shape', args);
+}
+function bindStyle(
+  access: Access,
+  kind: 'shape' | 'connector',
+  args: Args<'bind_connector_property'> | Args<'bind_shape_property'>
+) {
   const link = args.action === 'link';
   const cell = args.cell?.toUpperCase();
   if (link && (!args.sourceDocId || !cell || !coordinates(cell)))
     throw new McpError('Provide source page and cell.', 'INVALID_SOURCE');
   if (!link && (args.sourceDocId || cell))
     throw new McpError('Unlink uses the existing source.', 'INVALID_ARGUMENT');
-  const key = connectorStyleBindingKey(args.elementId, args.property);
+  const key =
+    kind === 'connector'
+      ? connectorStyleBindingKey(
+          args.elementId,
+          args.property as ConnectorStyleField
+        )
+      : shapeStyleBindingKey(args.elementId, args.property as ShapeStyleField);
+  const bindings =
+    kind === 'connector' ? connectorStyleBindings : shapeStyleBindings;
   const scoped = {
     ...access,
     capture: undefined,
@@ -45,12 +73,21 @@ export function bindConnectorProperty(
       const element = getSurfaceBlock(destination)?.getElementById(
         args.elementId
       );
-      if (!(element instanceof ConnectorElementModel) || element.isLocked())
-        throw new McpError('Choose an unlocked connector.', 'INVALID_TARGET');
+      if (
+        !element ||
+        (kind === 'connector'
+          ? !(element instanceof ConnectorElementModel)
+          : !(element instanceof ShapeElementModel)) ||
+        element.isLocked()
+      )
+        throw new McpError(
+          'Choose an unlocked canvas primitive.',
+          'INVALID_TARGET'
+        );
       const map = destination.spaceDoc.share.has(spreadsheetKey)
         ? spreadsheetMap(destination.spaceDoc)
         : undefined;
-      return { map, old: map && connectorStyleBindings(map).get(key) };
+      return { map, old: map && bindings(map).get(key) };
     };
     const initial = property();
     if (initial.map?.has(key) && !initial.old)
@@ -60,7 +97,7 @@ export function bindConnectorProperty(
       );
     const old = initial.old;
     if (!link && !old)
-      throw new McpError('Connector property is not bound.', 'INVALID_TARGET');
+      throw new McpError('Canvas property is not bound.', 'INVALID_TARGET');
     const sourceId = link ? args.sourceDocId : old?.sourceDocId;
     if (!sourceId) throw new McpError('Source missing.', 'INVALID_SOURCE');
     const changing =
@@ -102,7 +139,7 @@ export function bindConnectorProperty(
       if (changing && old && previous?.spaceDoc.share.has(spreadsheetKey)) {
         const writer = JSON.stringify([
           destination.id,
-          'connector:' + args.elementId + ':' + args.property,
+          kind + ':' + args.elementId + ':' + args.property,
           old.cell,
         ]);
         if (
@@ -118,14 +155,9 @@ export function bindConnectorProperty(
           'No spreadsheet on the source page.',
           'INVALID_SOURCE'
         );
-      if (
-        link &&
-        !old &&
-        current.map &&
-        connectorStyleBindings(current.map).size >= 100
-      )
+      if (link && !old && current.map && bindings(current.map).size >= 100)
         throw new McpError(
-          'Too many connector property bindings.',
+          'Too many canvas property bindings.',
           'CANVAS_LIMIT'
         );
       scoped.readSources.add(source.id);

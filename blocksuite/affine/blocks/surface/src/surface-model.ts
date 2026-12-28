@@ -1,7 +1,6 @@
 import {
-  canvasBindingStorageKey,
   type ConnectorElementModel,
-  connectorStyleBindingKey,
+  hasBoundCanvasStyle,
   type SurfaceElementModelMap,
 } from '@blocksuite/affine-model';
 import { DisposableGroup } from '@blocksuite/global/disposable';
@@ -257,21 +256,17 @@ export class SurfaceBlockModel extends BaseSurfaceModel {
     id: string,
     props: Partial<T>
   ) {
+    const element = this.getElementById(id);
     if (
-      this.store.spaceDoc.share.has(canvasBindingStorageKey) &&
-      this.getElementById(id)?.type === 'connector'
-    ) {
-      const map = this.store.spaceDoc.getMap(canvasBindingStorageKey);
-      if (
-        ['strokeWidth', 'stroke'].some(
-          field =>
-            field in props &&
-            map.has(
-              connectorStyleBindingKey(id, field as 'strokeWidth' | 'stroke')
-            )
-        )
+      element &&
+      hasBoundCanvasStyle(
+        this.store.spaceDoc,
+        element.type,
+        id,
+        Object.keys(props)
       )
-        throw new Error('Edit the linked connector style at its source.');
+    ) {
+      throw new Error('Edit the linked canvas style at its source.');
     }
     super.updateElement(id, props);
   }

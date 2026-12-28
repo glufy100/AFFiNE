@@ -119,7 +119,9 @@ const todoIdentities = new WeakMap<Element, string>();
 export function renderSync(
   block: BlockModel,
   canWrite: CanWrite,
-  authorize: Authorize
+  authorize: Authorize,
+  writer?: string,
+  authorityEnabled = false
 ) {
   if (block.flavour === 'affine:table')
     return renderTable(block as TableBlockModel, canWrite, authorize);
@@ -127,12 +129,13 @@ export function renderSync(
     block.flavour === 'affine:list' ? (block as ListBlockModel) : undefined;
   const edit =
     list?.props.type === 'todo'
-      ? captureTodoChecked(list, canWrite)
+      ? captureTodoChecked(list, canWrite, writer)
       : undefined;
   const todo = edit
     ? html`<input
         type="checkbox"
         aria-label=${label('synced')}
+        title=${edit.authority && !edit.selected ? label('todoAuthorityLocked') : label('synced')}
         ${ref(element => {
           if (
             element instanceof HTMLInputElement &&
@@ -157,12 +160,27 @@ export function renderSync(
           // changed concurrently or the native object was removed.
           const fresh = authorized ? edit.read() : undefined;
           input.checked = fresh ?? false;
-          input.disabled = fresh === undefined;
+          input.disabled = fresh === undefined || !edit.writable();
         }}
       />`
     : nothing;
   return html`<div class="ld-text" data-code=${block.flavour === 'affine:code'}>
     ${todo}
+    ${
+      edit && authorityEnabled
+        ? html`<button
+            type="button"
+            aria-pressed=${edit.selected}
+            ?disabled=${!edit.editable()}
+            title=${edit.authority && !edit.selected ? label('todoAuthorityLocked') : label('ganttAuthority')}
+            @click=${async () => {
+              if (await authorize()) edit.toggleAuthority();
+            }}
+          >
+            ${edit.selected ? label('todoAuthorityRelease') : label('ganttAuthority')}
+          </button>`
+        : nothing
+    }
     ${block.text ? textField(label('text'), captureSyncText(block, canWrite), authorize, true) : nothing}
   </div>`;
 }

@@ -1328,6 +1328,18 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.ganttAuthority"](): string;
     /**
+      * `Release source of truth`
+      */
+    ["com.affine.linked-data.todoAuthorityRelease"](): string;
+    /**
+      * `Task checked state is locked to another representation`
+      */
+    ["com.affine.linked-data.todoAuthorityLocked"](): string;
+    /**
+      * `Release task source-of-truth locks before deleting this page.`
+      */
+    ["com.affine.linked-data.todoAuthorityLifecycle"](): string;
+    /**
       * `Saving title locally…`
       */
     ["com.affine.linked-data.titleSaving"](): string;
@@ -11372,6 +11384,38 @@ export function useAFFiNEI18N(): {
       * `Group`
       */
     ["com.affine.component-instance.group"](): string;
+    /**
+      * `Edit properties`
+      */
+    ["com.affine.component-instance.editProperties"](): string;
+    /**
+      * `Fill color`
+      */
+    ["com.affine.component-instance.fillColor"](): string;
+    /**
+      * `Fill visibility`
+      */
+    ["com.affine.component-instance.filled"](): string;
+    /**
+      * `Visible`
+      */
+    ["com.affine.component-instance.fillVisible"](): string;
+    /**
+      * `Hidden`
+      */
+    ["com.affine.component-instance.fillHidden"](): string;
+    /**
+      * `Border color`
+      */
+    ["com.affine.component-instance.strokeColor"](): string;
+    /**
+      * `Border thickness`
+      */
+    ["com.affine.component-instance.strokeWidth"](): string;
+    /**
+      * `Shape`
+      */
+    ["com.affine.component-instance.shape"](): string;
     /**
       * `An internal error occurred.`
       */

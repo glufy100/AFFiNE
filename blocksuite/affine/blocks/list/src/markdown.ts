@@ -48,6 +48,7 @@ export const ListMarkdownExtension =
 
       const { model, std, store } = blockComponent;
       if (!matchModels(model, [ParagraphBlockModel])) return;
+      if (store.checkMutation({ kind: 'delete', blockId: model.id })) return;
 
       if (type !== 'numbered') {
         const parent = store.getParent(model);

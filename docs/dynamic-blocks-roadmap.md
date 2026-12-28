@@ -60,6 +60,15 @@
 - MCP : propriété de connecteur typée, inspection et placement de groupes référencés, aperçu de mutation et révisions. Les exports portables n'incluent pas les valeurs privées projetées. [Détails des groupes](dynamic-group-instances.md), [textes synchronisés](dynamic-synced-text.md).
 - Build et TypeScript réussis. Deux régressions de saisie/tri résolues dans Chromium et WebKit ; une confirmation visible de sauvegarde locale a été ajoutée, puis la persistance du titre sur iPad simulé a été vérifiée dans Chromium (2 fois) et WebKit. Le comportement natif, réseau distant et compilation de release ne sont pas validés par les tests web.
 
+## Quatrième lot : formes et autorité des tâches
+
+- Formes : remplissage, couleur et épaisseur du contour liés au tableur via la même autorité optionnelle que les connecteurs. Les résultats de formules peuvent être affichés mais pas écrasés. Les dimensions et coordonnées restent indépendantes afin de préserver la géométrie et les connexions.
+- Les instances de composants peuvent désormais modifier les libellés et styles natifs simples de leur groupe, avec vérification des conflits, des droits et des bindings déjà existants. Les valeurs liées à d'autres cellules ne sont pas recopiées, la position de l'instance est locale et l'édition exclusive de groupe avancée reste à faire.
+- Pour une tâche native, l'état coché possède une autorité exclusive optionnelle dans les espaces locaux, transférable entre la tâche et ses références, récupérable depuis la tâche source. Le texte de la tâche reste modifiable ; le verrou ne s'étend pas encore au texte enrichi ni aux tableaux simples.
+- MCP : inspection/modification des représentations scalaires de base native locale (identité de vue réelle, droits, révisions, récupération d'une autorité orpheline) et propriétés graphiques de formes. Gantt vérifie les types/colonnes effectivement utilisés ; les champs calculés sont protégés.
+- Build stable et TypeScript passent. Les tests de groupe et de tâche passent sous Chromium et WebKit; les tests de styles de formes et connecteurs passent sous Chromium et WebKit. Les scénarios historiques de listes, paragraphes, Gantt et autorité de base continuent de passer.
+- Restent les verrous de texte enrichi/table natifs (pas d'exposition prématurée), la synchronisation native des espaces réseau avec modèle de conflit, les autres types de diagrammes et propriétés avancées, puis les builds et contrôles physiques multi-plateformes.
+
 ## Étapes
 
 1. Contrat commun des sources et champs typés, identifiants stables, graphe acyclique et projections autorisées. Réutiliser les mécanismes existants ; éviter un deuxième moteur de formules. Aucune fuite des données dans les pages partagées.

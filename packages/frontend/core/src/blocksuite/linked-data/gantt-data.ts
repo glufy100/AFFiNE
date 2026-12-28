@@ -48,25 +48,39 @@ export const scheduleFields = [
 ] as const;
 export type ScheduleField = (typeof scheduleFields)[number];
 export type ScheduleFields = Partial<Record<ScheduleField, string>>;
+export function databaseScheduleFieldCompatible(
+  type: string,
+  kind?: ScheduleField
+) {
+  if (!kind) return ['number', 'date', 'progress'].includes(type);
+  if (kind === 'start' || kind === 'deadline') return type === 'date';
+  if (kind === 'duration') return type === 'number';
+  if (kind === 'progress') return type === 'number' || type === 'progress';
+  return false;
+}
+
 export type ScheduleSource = {
   fields: { id: string; name: string }[];
   rows: { key: string; values: Map<string, string> }[];
-  canWrite?: (row: string, field: string) => boolean;
+  canWrite?: (row: string, field: string, kind?: ScheduleField) => boolean;
   fieldIdentity?: (row: string, field: string) => string | undefined;
   add?: (fields: ScheduleFields) => void | boolean | Promise<unknown>;
   authority?: (
     row: string,
-    field: string
+    field: string,
+    kind?: ScheduleField
   ) => { selected: boolean; editable: boolean } | undefined;
   toggleAuthority?: (
     row: string,
-    field: string
+    field: string,
+    kind?: ScheduleField
   ) => void | boolean | Promise<unknown>;
   write?: (
     row: string,
     field: string,
     before: string,
-    value: string
+    value: string,
+    kind?: ScheduleField
   ) => void | boolean | Promise<unknown>;
 };
 const aliases: Record<ScheduleField, string[]> = {

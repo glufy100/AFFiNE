@@ -233,6 +233,13 @@ function planFormat(block: BlockModel, args: Args<'format_block'>) {
   };
 }
 
+function requireMutation(
+  store: Store,
+  operation: Parameters<Store['checkMutation']>[0]
+) {
+  const reason = store.checkMutation(operation);
+  if (reason) throw new McpError(reason, 'BLOCK_LOCKED');
+}
 type NoteChange = Args<'batch_blocks'>['operations'][number];
 
 function notePlan(store: Store, op: NoteChange) {
@@ -302,6 +309,15 @@ function notePlan(store: Store, op: NoteChange) {
     ...(checked !== undefined ? { checked } : {}),
     ...(collapsed !== undefined ? { collapsed } : {}),
   };
+  requireMutation(store, {
+    kind: 'update',
+    blockId: block.id,
+    properties: [
+      ...Object.keys(updates),
+      ...(next !== expectedText ? ['text'] : []),
+      ...(style ? ['text'] : []),
+    ],
+  });
   const before = {
     text: expectedText,
     type: props.type,
@@ -455,6 +471,7 @@ export function editNote(
         throw new McpError(
           'Only a matching leaf content block can be removed.'
         );
+      requireMutation(store, { kind: 'delete', blockId: block.id });
       store.deleteBlock(block);
       return { removed: block.id };
     }
@@ -473,11 +490,21 @@ export function editNote(
       throw new McpError('Choose a paragraph or list.');
     if (call.name === 'format_block') {
       const plan = planFormat(block, call.args);
+      requireMutation(store, {
+        kind: 'update',
+        blockId: block.id,
+        properties: [...Object.keys(plan.props ?? {}), 'text'],
+      });
       if (plan.props) store.updateBlock(block, plan.props);
       plan.applyInline();
       return summary(block);
     }
     if (call.name === 'insert_page_mention') {
+      requireMutation(store, {
+        kind: 'update',
+        blockId: block.id,
+        properties: ['text'],
+      });
       const at = offset(expectedText, call.args.at ?? expectedText.length);
       block.text.insert(' ', at, {
         reference: { type: 'LinkedPage', pageId: call.args.targetDocId },
@@ -489,6 +516,15 @@ export function editNote(
       throw new McpError('Select a task to change checked.');
     if (collapsed !== undefined && !p.foldable)
       throw new McpError('Select a collapsible paragraph.');
+    requireMutation(store, {
+      kind: 'update',
+      blockId: block.id,
+      properties: [
+        ...(text !== undefined ? ['text'] : []),
+        ...(checked !== undefined ? ['checked'] : []),
+        ...(collapsed !== undefined ? ['collapsed'] : []),
+      ],
+    });
     if (text !== undefined) patchText(block.text, expectedText, text);
     if (checked !== undefined) store.updateBlock(block, { checked });
     if (collapsed !== undefined) store.updateBlock(block, { collapsed });

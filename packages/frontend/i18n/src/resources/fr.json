@@ -266,6 +266,9 @@
   "com.affine.canvas-placement.w": "Largeur",
   "com.affine.linked-data.calendar": "Calendrier",
   "com.affine.linked-data.ganttAuthority": "Source de vérité",
+  "com.affine.linked-data.todoAuthorityRelease": "Libérer la source de vérité",
+  "com.affine.linked-data.todoAuthorityLocked": "L’état de la tâche est verrouillé sur une autre représentation",
+  "com.affine.linked-data.todoAuthorityLifecycle": "Libérez les sources de vérité des tâches avant de supprimer cette page.",
   "com.affine.linked-data.titleSaving": "Enregistrement local du titre…",
   "com.affine.linked-data.titleSaved": "Titre enregistré localement",
   "com.affine.linked-data.titleSaveFailed": "Enregistrement du titre non confirmé",
@@ -2984,5 +2987,13 @@
   "com.affine.component-instance.save": "Enregistrer",
   "com.affine.component-instance.error": "La source a changé ou la modification n’est plus autorisée. Réessayez.",
   "com.affine.component-instance.fallback": "Les libellés et styles liés utilisent leur valeur statique dans cet aperçu.",
-  "com.affine.component-instance.group": "Groupe"
+  "com.affine.component-instance.group": "Groupe",
+  "com.affine.component-instance.editProperties": "Modifier les propriétés",
+  "com.affine.component-instance.fillColor": "Couleur de remplissage",
+  "com.affine.component-instance.filled": "Visibilité du remplissage",
+  "com.affine.component-instance.fillVisible": "Visible",
+  "com.affine.component-instance.fillHidden": "Masqué",
+  "com.affine.component-instance.strokeColor": "Couleur du contour",
+  "com.affine.component-instance.strokeWidth": "Épaisseur du contour",
+  "com.affine.component-instance.shape": "Forme"
 }

@@ -5,6 +5,7 @@ import {
 import { ListBlockSchemaExtension } from '@blocksuite/affine-model';
 
 import { ListBlockAdapterExtensions } from './adapters/extension';
+import { TodoAuthorityPolicyExtension } from './authority-policy';
 
 export class ListStoreExtension extends StoreExtensionProvider {
   override name = 'affine-list-block';
@@ -12,6 +13,7 @@ export class ListStoreExtension extends StoreExtensionProvider {
   override setup(context: StoreExtensionContext) {
     super.setup(context);
     context.register(ListBlockSchemaExtension);
+    context.register(TodoAuthorityPolicyExtension);
     context.register(ListBlockAdapterExtensions);
   }
 }

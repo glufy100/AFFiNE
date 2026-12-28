@@ -48,7 +48,9 @@ import {
 } from './model';
 import {
   captureGroupLabel,
+  captureGroupShapeProperty,
   type GroupProjection,
+  type GroupShapeField,
   inspectGroup,
   type ProjectedShape,
   projectGroup,
@@ -127,10 +129,11 @@ export function renderGroupProjection(projection: GroupProjection) {
   </svg>`;
 }
 
-type LabelDraft = {
+type Draft = {
   source: ComponentSource;
   sourceStore: Access & { status: 'ready' };
   capture: NonNullable<ReturnType<typeof captureGroupLabel>>;
+  field: 'label' | GroupShapeField;
   memberId: string;
   value: string;
 };
@@ -227,8 +230,8 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
   private candidate?: string;
   private choosing = false;
   private pageLimit = 40;
-  private draft?: LabelDraft;
-  private editing = false;
+  private draft?: Draft;
+  private editing: false | 'label' | 'style' = false;
   private error = false;
   private pending = false;
   private pageKeys = '';
@@ -460,13 +463,47 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
       sourceStore: access,
       capture,
       memberId,
+      field: 'label',
       value: capture.expected,
     };
     this.error = false;
     this.requestUpdate();
   }
 
-  private async saveLabel() {
+  private editStyle(
+    source: ComponentSource,
+    access: Access & { status: 'ready' },
+    memberId: string,
+    field: GroupShapeField
+  ) {
+    if (
+      !this.sourceReady(source, access) ||
+      !this.editable() ||
+      !access.editable ||
+      access.store.readonly
+    )
+      return;
+    const capture = captureGroupShapeProperty(
+      access.store,
+      source.groupId,
+      memberId,
+      field,
+      this.std.getOptional(ThemeProvider)?.theme ?? ColorScheme.Light
+    );
+    if (!capture) return;
+    this.draft = {
+      source,
+      sourceStore: access,
+      capture,
+      memberId,
+      field,
+      value: capture.expected,
+    };
+    this.error = false;
+    this.requestUpdate();
+  }
+
+  private async saveDraft() {
     const draft = this.draft;
     const services = this.services;
     if (!draft || !services || this.pending) return;
@@ -592,15 +629,29 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
           writable && project.shapes.some(shape => shape.editable)
             ? html`<button
                 @click=${() => {
-                  this.editing = !this.editing;
+                  this.editing = this.editing === 'label' ? false : 'label';
                   this.draft = undefined;
                   this.requestUpdate();
                 }}
               >
                 ${label('edit')}
               </button>`
-            : html`<small>${label('readonly')}</small>`
+            : nothing
         }
+        ${
+          writable && project.shapes.some(shape => shape.styleFields.length)
+            ? html`<button
+                @click=${() => {
+                  this.editing = this.editing === 'style' ? false : 'style';
+                  this.draft = undefined;
+                  this.requestUpdate();
+                }}
+              >
+                ${label('editProperties')}
+              </button>`
+            : nothing
+        }
+        ${!writable ? html`<small>${label('readonly')}</small>` : nothing}
       </div>
       ${renderGroupProjection(project)}
       <small class="component-hint">${label('fallback')}</small>
@@ -610,20 +661,67 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
             ? html`<form
                 @submit=${(event: Event) => {
                   event.preventDefault();
-                  void this.saveLabel().catch(console.error);
+                  void this.saveDraft().catch(console.error);
                 }}
               >
-                <input
-                  aria-label=${label('edit')}
-                  maxlength="512"
-                  .value=${draft.value}
-                  @input=${(event: Event) => {
-                    draft.value = (
-                      event.currentTarget as HTMLInputElement
-                    ).value;
-                  }}
-                  ?disabled=${this.pending}
-                />
+                ${
+                  draft.field === 'filled'
+                    ? html`<select
+                        aria-label=${label('filled')}
+                        .value=${draft.value}
+                        ?disabled=${this.pending}
+                        @change=${(event: Event) => {
+                          draft.value = (
+                            event.currentTarget as HTMLSelectElement
+                          ).value;
+                        }}
+                      >
+                        <option value="true">${label('fillVisible')}</option>
+                        <option value="false">${label('fillHidden')}</option>
+                      </select>`
+                    : draft.field === 'strokeWidth'
+                      ? html`<input
+                          type="number"
+                          aria-label=${label('strokeWidth')}
+                          min="1"
+                          max="16"
+                          step="any"
+                          required
+                          .value=${draft.value}
+                          ?disabled=${this.pending}
+                          @input=${(event: Event) => {
+                            draft.value = (
+                              event.currentTarget as HTMLInputElement
+                            ).value;
+                          }}
+                        />`
+                      : draft.field === 'label'
+                        ? html`<input
+                            aria-label=${label('edit')}
+                            maxlength="512"
+                            .value=${draft.value}
+                            ?disabled=${this.pending}
+                            @input=${(event: Event) => {
+                              draft.value = (
+                                event.currentTarget as HTMLInputElement
+                              ).value;
+                            }}
+                          />`
+                        : html`<input
+                            aria-label=${label(draft.field)}
+                            maxlength="7"
+                            pattern="#[0-9a-fA-F]{6}"
+                            required
+                            placeholder="#RRGGBB"
+                            .value=${draft.value}
+                            ?disabled=${this.pending}
+                            @input=${(event: Event) => {
+                              draft.value = (
+                                event.currentTarget as HTMLInputElement
+                              ).value;
+                            }}
+                          />`
+                }
                 <div class="component-toolbar">
                   <button type="submit" ?disabled=${this.pending}>
                     ${label('save')}
@@ -639,15 +737,27 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
                   </button>
                 </div>
               </form>`
-            : html`${project.shapes
-                .filter(shape => shape.editable)
-                .map(
-                  (shape, index) => html`<button
-                    class="component-choice"
-                    @click=${() => this.editLabel(source, access, shape.id)}
-                  >
-                    ${shape.label || label('edit') + ' ' + (index + 1)}
-                  </button>`
+            : this.editing === 'label'
+              ? html`${project.shapes
+                  .filter(shape => shape.editable)
+                  .map(
+                    (shape, index) => html`<button
+                      class="component-choice"
+                      @click=${() => this.editLabel(source, access, shape.id)}
+                    >
+                      ${shape.label || label('edit') + ' ' + (index + 1)}
+                    </button>`
+                  )}`
+              : html`${project.shapes.flatMap((shape, index) =>
+                  shape.styleFields.map(
+                    field => html`<button
+                      class="component-choice"
+                      @click=${() => this.editStyle(source, access, shape.id, field)}
+                    >
+                      ${shape.label || label('shape') + ' ' + (index + 1)} ·
+                      ${label(field)}
+                    </button>`
+                  )
                 )}`
           : nothing
       }`;

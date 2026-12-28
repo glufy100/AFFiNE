@@ -189,6 +189,27 @@ async function dispatch(access: Access, call: LocalMcpCall) {
         access,
         call.args
       );
+    case 'inspect_database_representation':
+      return (
+        await import('./database-representation')
+      ).inspectDatabaseRepresentation(access, call.args);
+    case 'change_database_representation':
+      return (
+        await import('./database-representation')
+      ).changeDatabaseRepresentation(access, call.args);
+    case 'list_database_authorities':
+      return (
+        await import('./database-representation')
+      ).listDatabaseAuthorities(access, call.args);
+    case 'recover_database_authority':
+      return (
+        await import('./database-representation')
+      ).recoverDatabaseAuthority(access, call.args);
+    case 'bind_shape_property':
+      return (await import('./connector-style-binding')).bindShapeProperty(
+        access,
+        call.args
+      );
     case 'bind_connector_property':
       return (await import('./connector-style-binding')).bindConnectorProperty(
         access,

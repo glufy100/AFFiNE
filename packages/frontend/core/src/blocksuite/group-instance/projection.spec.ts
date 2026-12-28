@@ -9,6 +9,7 @@ import {
   ConnectorMode,
   GroupElementModel,
   ShapeElementModel,
+  shapeStyleBindingKey,
   ShapeType,
 } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
@@ -21,7 +22,12 @@ import {
   ComponentInstanceModel,
   insertGroupInstance,
 } from './model';
-import { captureGroupLabel, inspectGroup, projectGroup } from './projection';
+import {
+  captureGroupLabel,
+  captureGroupShapeProperty,
+  inspectGroup,
+  projectGroup,
+} from './projection';
 
 function setup() {
   const workspace = new TestWorkspace({ id: 'group-workspace' });
@@ -148,6 +154,86 @@ describe('native synchronized component group', () => {
     expect(Y.encodeStateAsUpdate(destination.spaceDoc)).toEqual(
       destinationUpdate
     );
+  });
+
+  it('edits authored shape styles through the canonical member without rewriting instance data', () => {
+    const { source, destination } = setup();
+    const { id, a, shape } = diagram(source);
+    const ref = {
+      workspaceId: source.workspace.id,
+      docId: source.id,
+      groupId: id,
+    };
+    const first = insertGroupInstance(destination, ref, {
+      x: 10,
+      y: 20,
+      width: 480,
+      height: 320,
+    });
+    const second = insertGroupInstance(destination, ref, {
+      x: 580,
+      y: 20,
+      width: 500,
+      height: 320,
+    });
+    expect(first).toBeTruthy();
+    expect(second).toBeTruthy();
+    const update = Y.encodeStateAsUpdate(destination.spaceDoc);
+    const stale = captureGroupShapeProperty(source, id, a, 'filled');
+    const fill = captureGroupShapeProperty(source, id, a, 'fillColor');
+    expect(fill?.write('url(https://invalid.example)')).toBe(false);
+    expect(fill?.write('#123456')).toBe(true);
+    expect(shape.fillColor).toBe('#123456');
+    expect(shape.filled).toBe(true);
+    expect(projectGroup(source, id)?.shapes[0]?.fill).toBe('#123456');
+    expect(stale?.write('false')).toBe(false);
+    const toggle = captureGroupShapeProperty(source, id, a, 'filled');
+    expect(toggle?.write('false')).toBe(true);
+    expect(shape.filled).toBe(false);
+    expect(projectGroup(source, id)?.shapes[0]?.fill).toBe('none');
+    expect(
+      captureGroupShapeProperty(source, id, a, 'filled')?.write('true')
+    ).toBe(true);
+    expect(projectGroup(source, id)?.shapes[0]?.fill).toBe('#123456');
+    const stroke = captureGroupShapeProperty(source, id, a, 'strokeColor');
+    expect(stroke?.write('#ABCDEF')).toBe(true);
+    expect(shape.strokeColor).toBe('#abcdef');
+    expect(projectGroup(source, id)?.shapes[0]?.stroke).toBe('#abcdef');
+    const width = captureGroupShapeProperty(source, id, a, 'strokeWidth');
+    expect(width?.write('17')).toBe(false);
+    expect(width?.write('NaN')).toBe(false);
+    expect(width?.write('3.5')).toBe(true);
+    expect(shape.strokeWidth).toBe(3.5);
+    expect(projectGroup(source, id)?.shapes[0]?.width).toBe(3.5);
+    expect(Y.encodeStateAsUpdate(destination.spaceDoc)).toEqual(update);
+  });
+
+  it('blocks delayed native property edits after shape binding, lock or value changes', () => {
+    const { source } = setup();
+    const { id, a, shape } = diagram(source);
+    const fill = captureGroupShapeProperty(source, id, a, 'fillColor');
+    const toggle = captureGroupShapeProperty(source, id, a, 'filled');
+    const map = source.spaceDoc.getMap(canvasBindingStorageKey);
+    const key = shapeStyleBindingKey(a, 'fillColor');
+    map.set(key, 'malformed-but-reserved');
+    expect(fill?.write('#123456')).toBe(false);
+    expect(toggle?.write('true')).toBe(false);
+    expect(
+      captureGroupShapeProperty(source, id, a, 'fillColor')
+    ).toBeUndefined();
+    expect(projectGroup(source, id)?.shapes[0]?.styleFields).toEqual([
+      'strokeColor',
+      'strokeWidth',
+    ]);
+    map.delete(key);
+    const width = captureGroupShapeProperty(source, id, a, 'strokeWidth');
+    shape.strokeWidth = 9;
+    expect(width?.write('4')).toBe(false);
+    expect(shape.strokeWidth).toBe(9);
+    const stroke = captureGroupShapeProperty(source, id, a, 'strokeColor');
+    shape.lock();
+    expect(stroke?.write('#123456')).toBe(false);
+    expect(projectGroup(source, id)?.shapes[0]?.styleFields).toEqual([]);
   });
 
   it('rejects unsupported/missing children and external route endpoints, never touches neighbors', () => {

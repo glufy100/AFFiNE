@@ -45,6 +45,7 @@ import type { BlockModel, Text } from '@blocksuite/store';
  */
 export function mergeWithPrev(editorHost: EditorHost, model: BlockModel) {
   const doc = model.store;
+  if (doc.checkMutation({ kind: 'delete', blockId: model.id })) return true;
   const parent = doc.getParent(model);
   if (!parent) return false;
 

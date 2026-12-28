@@ -9,6 +9,7 @@ import {
   connectorStyleBindings,
   links,
   projections,
+  shapeStyleBindings,
 } from '@affine/core/components/spreadsheet/live-values';
 import {
   calculateSheet,
@@ -73,24 +74,27 @@ export function auditDocument(store: Store) {
   if (map) {
     const bindings = canvasLabelBindings(map);
     const styles = connectorStyleBindings(map);
+    const shapeStyles = shapeStyleBindings(map);
     for (const [key] of map) {
-      if (key.startsWith('connector-style:')) {
-        const binding = styles.get(key);
+      if (
+        key.startsWith('connector-style:') ||
+        key.startsWith('shape-style:')
+      ) {
+        const kind = key.startsWith('shape-style:') ? 'shape' : 'connector';
+        const binding = (kind === 'shape' ? shapeStyles : styles).get(key);
         if (!binding)
           findings.push({
             code: 'INVALID_STYLE_BINDING',
             severity: 'error',
-            message: 'Malformed or excessive connector style binding.',
-            action: 'Review the connector property binding.',
+            message: 'Malformed or excessive canvas style binding.',
+            action: 'Review the canvas property binding.',
           });
-        else if (
-          surface?.getElementById(binding.elementId)?.type !== 'connector'
-        )
+        else if (surface?.getElementById(binding.elementId)?.type !== kind)
           findings.push({
             code: 'ORPHAN_STYLE_BINDING',
             severity: 'warning',
             elementId: binding.elementId,
-            message: 'Bound connector property has no matching connector.',
+            message: 'Bound canvas property has no matching element.',
             action: 'Review source authority before cleaning up.',
           });
         continue;

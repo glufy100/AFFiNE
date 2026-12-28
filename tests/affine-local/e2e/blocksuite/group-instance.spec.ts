@@ -18,7 +18,7 @@ async function newCanvas(page: Page, title: string) {
   return page.url();
 }
 
-test('two linked group instances share canonical label edits and clear the projection when the source is trashed', async ({
+test('two linked group instances share canonical label and style edits and clear the projection when the source is trashed', async ({
   page,
   context,
 }) => {
@@ -120,6 +120,73 @@ test('two linked group instances share canonical label edits and clear the proje
     'Updated router'
   );
 
+  // Style changes go through the same authorized canonical group member,
+  // not the local SVG or the independently placed instance geometry.
+  await first
+    .getByRole('button', { name: 'Edit properties', exact: true })
+    .click();
+  await first
+    .getByRole('button', { name: 'Updated router · Fill color', exact: true })
+    .click();
+  await first
+    .getByRole('textbox', { name: 'Fill color', exact: true })
+    .fill('#123456');
+  await first.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(
+    instances.locator('svg.projection rect[fill="#123456"]')
+  ).toHaveCount(2);
+  await first
+    .getByRole('button', { name: 'Updated router · Border color', exact: true })
+    .click();
+  await first
+    .getByRole('textbox', { name: 'Border color', exact: true })
+    .fill('#abcdef');
+  await first.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(
+    instances.locator('svg.projection rect[stroke="#abcdef"]')
+  ).toHaveCount(2);
+  await first
+    .getByRole('button', {
+      name: 'Updated router · Border thickness',
+      exact: true,
+    })
+    .click();
+  await first
+    .getByRole('spinbutton', { name: 'Border thickness', exact: true })
+    .fill('7');
+  await first.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(
+    instances.locator(
+      'svg.projection g[stroke-width="7"] rect[stroke="#abcdef"]'
+    )
+  ).toHaveCount(2);
+  await first
+    .getByRole('button', {
+      name: 'Updated router · Fill visibility',
+      exact: true,
+    })
+    .click();
+  await first
+    .getByRole('combobox', { name: 'Fill visibility', exact: true })
+    .selectOption('false');
+  await first.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(
+    instances.locator('svg.projection rect[fill="#123456"]')
+  ).toHaveCount(0);
+  await first
+    .getByRole('button', {
+      name: 'Updated router · Fill visibility',
+      exact: true,
+    })
+    .click();
+  await first
+    .getByRole('combobox', { name: 'Fill visibility', exact: true })
+    .selectOption('true');
+  await first.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(
+    instances.locator('svg.projection rect[fill="#123456"]')
+  ).toHaveCount(2);
+
   // Read the canonical fixture in a separate same-workspace tab. The
   // production picker/edit path above never copies the source payload.
   const originalTab = await context.newPage();
@@ -130,9 +197,23 @@ test('two linked group instances share canonical label edits and clear the proje
       const model = document
         .querySelector('affine-edgeless-root')
         ?.surfaceBlockModel?.getElementById(id) as ShapeElementModel | null;
-      return model?.text?.toString();
+      return (
+        model && {
+          label: model.text?.toString(),
+          fill: model.fillColor,
+          filled: model.filled,
+          stroke: model.strokeColor,
+          width: model.strokeWidth,
+        }
+      );
     }, fixture.shape);
-  await expect.poll(readOriginal).toBe('Updated router');
+  await expect.poll(readOriginal).toEqual({
+    label: 'Updated router',
+    fill: '#123456',
+    filled: true,
+    stroke: '#abcdef',
+    width: 7,
+  });
   await page.reload();
   await expect(page.locator('affine-edgeless-root')).toBeVisible();
   await setViewportZoom(page, 0.75);
@@ -144,6 +225,9 @@ test('two linked group instances share canonical label edits and clear the proje
   await expect(instances.last().locator('svg.projection')).toContainText(
     'Updated router'
   );
+  await expect(
+    instances.locator('svg.projection rect[fill="#123456"][stroke="#abcdef"]')
+  ).toHaveCount(2);
   expect(page.url()).toBe(destination);
 
   // Move only the fictitious source page into the trash through the real

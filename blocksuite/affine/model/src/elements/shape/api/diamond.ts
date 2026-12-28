@@ -60,7 +60,7 @@ export const diamond = {
     );
 
     if (!hit) {
-      if (!options.ignoreTransparent || this.filled) {
+      if (!options.ignoreTransparent || this.displayFilled) {
         hit = pointInPolygon([x, y], points);
       } else {
         // If shape is not filled or transparent

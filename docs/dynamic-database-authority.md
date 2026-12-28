@@ -21,9 +21,19 @@ Linked title typing uses a per-mounted-view, row-keyed serialized draft and does
 
 Local UI acceptance tests should cover selecting an alias, writing through, persisted metadata, native source transfer, another explicit transfer, source page deletion rejection and orphaned recovery after removing the alias. Run ordinary local-first trash/restore/delete regressions as well. The model tests cover scalar writer transfer/reclaim, stale permission and metadata snapshots, native view identity/deletion, typed write-through, malformed/structural history protections. Native mobile code paths still require browser/wrapper/physical-device testing.
 
+## Representation-aware MCP scalar adapter
+
+The source is resolved from the actual destination representation, never from a supplied writer ID. Native view and row-detail placements are canonical; a linked view must refer to the database in the same workspace, and a chart must really be in its native-table Data mode. Filtered-out linked rows, dashboards/aggregates, removed or changed bindings, and locked canvas charts are not writable representations.
+
+For Gantt, Calendar and Kanban, scalar authoring is eligible only for a real mapped field: native date for start/deadline, native number for duration, native number/progress for progress. A stale mapping, column identity/type/name change, and mismatched date/numeric mapping are rejected. Duration and progress are validated against schedule semantics. Derived finish, slack, delay and aggregates never become editable copies. Existing shared text-based date/number editing is separate from scalar authority.
+
+The source-side picker preserves an explicit pending choice across unrelated Yjs transactions. If the selected field, view or current authority changes, it requires a fresh user selection rather than silently applying against a different owner.
+
+MCP preview/apply should retain source/destination leases, require both revisions and revalidate actual read/update grants after any await. The pure representation capture also checks the current model, eligible field, value and authority snapshot before mutation. Authority reports are shared/selected/other only; recovery from the canonical source can release an orphan without revealing the former owner's identity. Ordinary MCP direct writes remain a separate writer and cannot impersonate an app placement.
+
 ## Remaining gates
 
-- Dedicated authority controls for MCP and finer-grained safe history; synchronized server semantics and collaboration/offline conflict testing.
+- Finer-grained safe history and synchronized server semantics, including collaboration/offline conflict testing. Mixed clients can merge scalar content and authority independently; the current policy cannot make those remote updates atomic or authorized.
 - Native simple tables and synchronized text/list blocks need protected typed mutation/undo hooks for _exclusive authority_; their shared write-through is separate. Mutable rich text/option fields should not claim exclusive editing before their contracts are safe.
 - Workspace-wide removal and arbitrary old-client/API modifications are outside the local per-document policy.
 

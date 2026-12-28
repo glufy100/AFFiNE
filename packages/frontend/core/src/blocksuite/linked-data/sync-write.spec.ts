@@ -2,7 +2,17 @@
 import 'fake-indexeddb/auto';
 
 import { getStoreManager } from '@affine/core/blocksuite/manager/store';
-import type { ListBlockModel, TableBlockModel } from '@blocksuite/affine/model';
+import {
+  assignTodoAuthority,
+  hasTodoDocumentAuthority,
+  type ListBlockModel,
+  nativeTodoWriter,
+  type TableBlockModel,
+  todoCheckedAuthority,
+  todoCheckedWritable,
+  todoViewWriter,
+  writeTodoChecked,
+} from '@blocksuite/affine/model';
 import { Text } from '@blocksuite/affine/store';
 import { TestWorkspace } from '@blocksuite/affine/store/test';
 import { render } from 'lit';
@@ -98,6 +108,95 @@ describe('canonical synced block edits', () => {
     expect(edit.write(false)).toBe(false);
     store.undo();
     expect(list.props.checked).toBe(false);
+  });
+});
+
+describe('local exclusive task completion', () => {
+  function todoFixture() {
+    const { store, note } = fixture();
+    const id = store.addBlock(
+      'affine:list',
+      { type: 'todo', checked: false, text: new Text('Task') },
+      note
+    );
+    return { store, note, list: store.getModelById(id) as ListBlockModel };
+  }
+  it('restricts checked only to the selected placement and supports source recovery', () => {
+    const { store, note, list } = todoFixture();
+    const writer = todoViewWriter('destination', 'alias');
+    const alias = captureTodoChecked(list, () => true, writer);
+    const another = captureTodoChecked(
+      list,
+      () => true,
+      todoViewWriter('other', 'alias')
+    );
+    expect(alias.toggleAuthority()).toBe(true);
+    expect(todoCheckedAuthority(list)).toBe(writer);
+    expect(todoCheckedWritable(list)).toBe(false);
+    expect(writeTodoChecked(list, false, true)).toBe(false);
+    expect(() => store.updateBlock(list, { checked: true })).toThrow();
+    expect(another.write(true)).toBe(false);
+    expect(another.toggleAuthority()).toBe(false); // stale authority capture
+    expect(alias.write(true)).toBe(true);
+    expect(list.props.checked).toBe(true);
+    list.text!.replace(0, list.text!.length, 'Renamed task');
+    expect(list.text!.toString()).toBe('Renamed task');
+    expect(() => store.updateBlock(list, { type: 'bulleted' })).toThrow();
+    expect(() => store.deleteBlock(note)).toThrow();
+    expect(store.history.undoManager.canUndo()).toBe(false);
+    expect(store.history.undoManager.undo()).toBeNull();
+    expect(store.checkMutation({ kind: 'restore' })).toBeTruthy();
+    expect(hasTodoDocumentAuthority(store.spaceDoc)).toBe(true);
+    expect(assignTodoAuthority(list, writer, null)).toBe(true);
+    expect(todoCheckedWritable(list)).toBe(true);
+    expect(hasTodoDocumentAuthority(store.spaceDoc)).toBe(false);
+    expect(writeTodoChecked(list, true, false)).toBe(true);
+    expect(assignTodoAuthority(list, undefined, nativeTodoWriter)).toBe(true);
+    expect(captureTodoChecked(list, () => true, writer).write(true)).toBe(
+      false
+    );
+  });
+
+  it('renders projected lock ownership, transfers and releases only after fresh auth', async () => {
+    const { list } = todoFixture();
+    const writer = todoViewWriter('destination', 'alias');
+    const root = document.createElement('div');
+    document.body.append(root);
+    try {
+      const authorize = vi.fn(() => Promise.resolve(true));
+      expect(assignTodoAuthority(list, undefined, nativeTodoWriter)).toBe(true);
+      render(
+        renderSync(list, () => true, authorize, writer, true),
+        root
+      );
+      const input = root.querySelector<HTMLInputElement>(
+        'input[type="checkbox"]'
+      )!;
+      const button = root.querySelector('button')!;
+      expect(input.disabled).toBe(true);
+      button.click();
+      await vi.waitFor(() => expect(todoCheckedAuthority(list)).toBe(writer));
+      render(
+        renderSync(list, () => true, authorize, writer, true),
+        root
+      );
+      expect(input.disabled).toBe(false);
+      expect(button.getAttribute('aria-pressed')).toBe('true');
+      button.click();
+      await vi.waitFor(() =>
+        expect(todoCheckedAuthority(list)).toBeUndefined()
+      );
+      expect(authorize).toHaveBeenCalledTimes(2);
+      // No exclusive control in shared/unsupported mode.
+      render(
+        renderSync(list, () => true, authorize, writer, false),
+        root
+      );
+      expect(root.querySelector('button')).toBeNull();
+    } finally {
+      render(null, root);
+      root.remove();
+    }
   });
 });
 

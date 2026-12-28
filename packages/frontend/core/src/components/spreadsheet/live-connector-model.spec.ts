@@ -5,11 +5,15 @@ import { initDocFromProps } from '@affine/core/blocksuite/initialization';
 import { getStoreManager } from '@affine/core/blocksuite/manager/store';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import { PointLocation } from '@blocksuite/affine/global/gfx';
-import type { ConnectorElementModel } from '@blocksuite/affine/model';
+import type {
+  ConnectorElementModel,
+  ShapeElementModel,
+} from '@blocksuite/affine/model';
 import {
   canvasBindingStorageKey,
   ConnectorMode,
   connectorStyleBindingKey,
+  shapeStyleBindingKey,
 } from '@blocksuite/affine/model';
 import { TestWorkspace } from '@blocksuite/affine/store/test';
 import { expect, it } from 'vitest';
@@ -84,7 +88,7 @@ it('protects grouped descendants, incident bound connectors, and history until u
   const before = Y.encodeStateAsUpdate(store.spaceDoc);
   expect(() => surface.deleteElement(wire)).toThrow(/unlink canvas values/);
   expect(() => surface.updateElement(wire, { strokeWidth: 16 })).toThrow(
-    /linked connector style/
+    /linked canvas style/
   );
   expect(surface.canRemoveEmptyGroup(shape)).toBe(false);
   expect(() => surface.deleteElement(group)).toThrow(/unlink canvas values/);
@@ -116,4 +120,58 @@ it('protects grouped descendants, incident bound connectors, and history until u
   expect(() => surface.deleteElement(group)).not.toThrow();
   expect(surface.hasElementById(group)).toBe(false);
   expect(surface.hasElementById(shape)).toBe(false);
+});
+
+it('projects shape styles without geometry or Yjs changes and guards raw bound fields', () => {
+  const workspace = new TestWorkspace({ id: 'shape-style' });
+  workspace.meta.initialize();
+  const extensions = getStoreManager().config.init().value.get('store');
+  const store = workspace.createDoc('shape-style').getStore({ extensions });
+  initDocFromProps(store, undefined, {});
+  const surface = getSurfaceBlock(store)!;
+  const id = surface.addElement({
+    type: 'shape',
+    xywh: '[0,0,100,100]',
+    filled: false,
+    fillColor: '#aabbcc',
+    strokeColor: '#000000',
+    strokeWidth: 3,
+  });
+  const shape = surface.getElementById(id) as ShapeElementModel;
+  const map = store.spaceDoc.getMap(canvasBindingStorageKey);
+  const key = shapeStyleBindingKey(id, 'fillColor');
+  map.set(key, 'malformed-but-protected');
+  const authored = Y.encodeStateAsUpdate(store.spaceDoc);
+  const geometry = shape.xywh;
+  shape.liveFillColor = '#ff0000';
+  shape.liveStrokeColor = '#112233';
+  shape.liveStrokeWidth = 8;
+  expect(shape.displayFilled).toBe(true);
+  expect(shape.filled).toBe(false);
+  expect(shape.displayFillColor).toBe('#ff0000');
+  expect(shape.displayStrokeColor).toBe('#112233');
+  expect(shape.displayStrokeWidth).toBe(8);
+  expect(shape.xywh).toBe(geometry);
+  expect(shape.includesPoint(20, 20, { ignoreTransparent: true })).toBe(true);
+  expect(() => surface.updateElement(id, { fillColor: '#abcdef' })).toThrow(
+    /linked canvas style/
+  );
+  expect(() => surface.updateElement(id, { filled: true })).toThrow(
+    /linked canvas style/
+  );
+  expect(() => surface.deleteElement(id)).toThrow(/unlink canvas values/);
+  expect(store.history.undoManager.undo()).toBeNull();
+  expect(Y.encodeStateAsUpdate(store.spaceDoc)).toEqual(authored);
+  shape.liveFillColor = undefined;
+  shape.liveStrokeColor = undefined;
+  shape.liveStrokeWidth = undefined;
+  expect(shape.displayFilled).toBe(false);
+  expect(shape.displayFillColor).toBe('#aabbcc');
+  expect(shape.displayStrokeColor).toBe('#000000');
+  expect(shape.displayStrokeWidth).toBe(3);
+  expect(shape.includesPoint(20, 20, { ignoreTransparent: true })).toBe(false);
+  expect(Y.encodeStateAsUpdate(store.spaceDoc)).toEqual(authored);
+  map.delete(key);
+  expect(() => surface.updateElement(id, { filled: true })).not.toThrow();
+  expect(() => surface.deleteElement(id)).not.toThrow();
 });

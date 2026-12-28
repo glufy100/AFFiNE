@@ -85,6 +85,16 @@ export class PageClipboard extends ReadOnlyClipboard {
     e.preventDefault();
 
     if (this.std.store.readonly) return;
+    const [_, { selectedModels }] = this.std.command
+      .chain()
+      .pipe(getSelectedModelsCommand)
+      .run();
+    if (
+      selectedModels?.some(model =>
+        this.std.store.checkMutation({ kind: 'delete', blockId: model.id })
+      )
+    )
+      return;
     this.std.store.captureSync();
     let hasPasteTarget = false;
     this.std.command

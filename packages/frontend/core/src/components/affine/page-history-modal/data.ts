@@ -11,7 +11,10 @@ import { DebugLogger } from '@affine/debug';
 import type { ListHistoryQuery } from '@affine/graphql';
 import { listHistoryQuery, recoverDocMutation } from '@affine/graphql';
 import { i18nTime } from '@affine/i18n';
-import { hasDatabaseDocumentAuthority } from '@blocksuite/affine/model';
+import {
+  hasDatabaseDocumentAuthority,
+  hasTodoDocumentAuthority,
+} from '@blocksuite/affine/model';
 import type { Workspace } from '@blocksuite/affine/store';
 import { useService } from '@toeverything/infra';
 import { useEffect, useMemo, useState } from 'react';
@@ -258,9 +261,9 @@ export function revertUpdate(
   snapshotUpdate: Uint8Array,
   getMetadata: (key: string) => 'Text' | 'Map' | 'Array'
 ) {
-  if (hasDatabaseDocumentAuthority(doc))
+  if (hasDatabaseDocumentAuthority(doc) || hasTodoDocumentAuthority(doc))
     throw new Error(
-      'Release the database source-of-truth fields before restoring history.'
+      'Release the source-of-truth fields before restoring history.'
     );
   const snapshotDoc = new YDoc();
   applyUpdate(snapshotDoc, snapshotUpdate);
@@ -312,9 +315,12 @@ export const useRestorePage = (docCollection: Workspace, pageId: string) => {
         return;
       }
       const assertRestoreAllowed = () => {
-        if (hasDatabaseDocumentAuthority(page.spaceDoc))
+        if (
+          hasDatabaseDocumentAuthority(page.spaceDoc) ||
+          hasTodoDocumentAuthority(page.spaceDoc)
+        )
           throw new Error(
-            'Release the database source-of-truth fields before restoring history.'
+            'Release the source-of-truth fields before restoring history.'
           );
       };
       assertRestoreAllowed();

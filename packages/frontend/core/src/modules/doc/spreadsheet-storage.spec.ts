@@ -81,6 +81,9 @@ it('uses remapped primitive and database IDs while preserving external bindings 
     A2: 'router',
     B2: '=A2',
     'shape-label:old-shape': own('original'),
+    'shape-style:old-shape:fillColor': own('original'),
+    'shape-style:old-shape:strokeColor': own('external'),
+    'shape-style:old-shape:stroke': own('original'),
     'connector-label:old-wire': own('external'),
     'connector-style:old-wire:strokeWidth': own('original'),
     'connector-style:old-wire:stroke': own('external'),
@@ -124,6 +127,8 @@ it('uses remapped primitive and database IDs while preserving external bindings 
     A2: 'router',
     B2: '=A2',
     'shape-label:new-shape': own('copy'),
+    'shape-style:new-shape:fillColor': own('copy'),
+    'shape-style:new-shape:strokeColor': own('external'),
     'connector-label:new-wire': own('external'),
     'connector-style:new-wire:strokeWidth': own('copy'),
     'connector-style:new-wire:stroke': own('external'),
@@ -134,6 +139,7 @@ it('uses remapped primitive and database IDs while preserving external bindings 
   expect(result?.['connector-style:old-wire:strokeWidth']).toBeUndefined();
   expect(result?.['connector-style:missing:strokeWidth']).toBeUndefined();
   expect(result?.['shape-label:old-shape']).toBeUndefined();
+  expect(result?.['shape-style:new-shape:stroke']).toBeUndefined();
   expect(JSON.parse(result?.['link:B1:B2'] ?? '{}')).toMatchObject({
     sourceDocId: 'copy',
     databaseId: 'new-db',

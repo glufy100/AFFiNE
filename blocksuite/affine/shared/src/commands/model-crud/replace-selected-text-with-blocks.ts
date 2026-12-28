@@ -127,6 +127,12 @@ const deleteSelectedText = (doc: Store, textSelection: TextSelection) => {
   const startOffset = textSelection.from.index;
 
   if (textSelection.to) {
+    if (
+      selectedBlocks
+        .slice(1)
+        .some(block => doc.checkMutation({ kind: 'delete', blockId: block.id }))
+    )
+      return null;
     // Delete text from startOffset to the end in the first block
     if (firstBlock.text) {
       firstBlock.text.delete(startOffset, firstBlock.text.length - startOffset);

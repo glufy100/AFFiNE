@@ -1,3 +1,4 @@
+import { authorizeSourceEdit } from '@affine/core/blocksuite/linked-data/source';
 import {
   createCustomToolbarExtension,
   createToolbarMoreMenuConfig,
@@ -9,6 +10,7 @@ import { EditorService } from '@affine/core/modules/editor';
 import { EditorSettingService } from '@affine/core/modules/editor-setting';
 import { GuardService } from '@affine/core/modules/permissions';
 import { I18n } from '@affine/i18n';
+import { todoAuthorityConfig } from '@blocksuite/affine/blocks/list';
 import { ToolbarMoreMenuConfigExtension } from '@blocksuite/affine/components/toolbar';
 import { connectorDataBinding } from '@blocksuite/affine/gfx/connector';
 import { shapeDataBinding } from '@blocksuite/affine/gfx/shape';
@@ -32,8 +34,22 @@ export function getEditorConfigExtension(
           shapeDataBinding({
             label: () => I18n['com.affine.spreadsheet.link.action'](),
             valueLabel: () => I18n['com.affine.spreadsheet.link.edit-value'](),
-            open: (std, shape) =>
-              openShapeBindingDialog(std.store, shape, docs, guard),
+            open: (std, shape, field) =>
+              openShapeBindingDialog(std.store, shape, docs, guard, field),
+            styleLabel: (field, edit) =>
+              I18n[
+                edit
+                  ? 'com.affine.spreadsheet.link.edit-value'
+                  : 'com.affine.spreadsheet.link.action'
+              ]() +
+              ' · ' +
+              I18n[
+                field === 'fillColor'
+                  ? 'com.affine.settings.editorSettings.edgeless.shape.fill-color'
+                  : field === 'strokeColor'
+                    ? 'com.affine.settings.editorSettings.edgeless.shape.border-color'
+                    : 'com.affine.settings.editorSettings.edgeless.shape.border-thickness'
+              ](),
           }),
           connectorDataBinding({
             label: () => I18n['com.affine.spreadsheet.link.action'](),
@@ -52,6 +68,25 @@ export function getEditorConfigExtension(
                   ? 'com.affine.settings.editorSettings.edgeless.connecter.border-thickness'
                   : 'com.affine.settings.editorSettings.edgeless.connecter.color'
               ](),
+          }),
+        ]
+      : []),
+    ...(docs && guard && !shared && docs.localDatabaseAuthorityEnabled
+      ? [
+          todoAuthorityConfig({
+            label: () => I18n['com.affine.linked-data.ganttAuthority'](),
+            releaseLabel: () =>
+              I18n['com.affine.linked-data.todoAuthorityRelease'](),
+            lockedLabel: () =>
+              I18n['com.affine.linked-data.todoAuthorityLocked'](),
+            authorize: model =>
+              authorizeSourceEdit(
+                { docs, guard },
+                [model.store.id],
+                () =>
+                  !model.store.readonly &&
+                  model.store.getModelById(model.id) === model
+              ),
           }),
         ]
       : []),

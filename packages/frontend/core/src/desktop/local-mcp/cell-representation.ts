@@ -9,7 +9,11 @@ import {
   type ConnectorStyleField,
   links,
   parseConnectorStyleValue,
+  parseShapeStyleValue,
   setSourceExclusive,
+  shapeStyleBindingKey,
+  shapeStyleBindings,
+  type ShapeStyleField,
 } from '@affine/core/components/spreadsheet/live-values';
 import {
   address,
@@ -55,7 +59,9 @@ type Target = {
   writer: string;
   canonical: boolean;
   locked?: boolean;
-  styleField?: ConnectorStyleField;
+  styleField?:
+    | { kind: 'connector'; field: ConnectorStyleField }
+    | { kind: 'shape'; field: ShapeStyleField };
 };
 
 function fail(message: string, code = 'INVALID_SOURCE'): never {
@@ -115,7 +121,32 @@ export function resolveRepresentation(
         ]),
         canonical: false,
         locked: element.isLocked(),
-        styleField: field,
+        styleField: { kind: 'connector', field },
+      };
+    }
+    if (
+      representation.kind === 'shape' &&
+      representation.property &&
+      representation.property !== 'label'
+    ) {
+      const field = representation.property;
+      const binding = shapeStyleBindings(map).get(
+        shapeStyleBindingKey(representation.elementId, field)
+      );
+      if (!(element instanceof ShapeElementModel) || !binding)
+        fail('Choose an existing bound shape property.', 'INVALID_TARGET');
+      const cell = normalizedCell(binding.cell);
+      return {
+        sourceDocId: binding.sourceDocId,
+        cell,
+        writer: JSON.stringify([
+          store.id,
+          'shape:' + element.id + ':' + field,
+          cell,
+        ]),
+        canonical: false,
+        locked: element.isLocked(),
+        styleField: { kind: 'shape', field },
       };
     }
     const binding = canvasLabelBindings(map).get(representation.elementId);
@@ -387,7 +418,9 @@ export async function changeCellRepresentation(
       if (
         value !== undefined &&
         target.styleField &&
-        parseConnectorStyleValue(target.styleField, value) === undefined
+        (target.styleField.kind === 'connector'
+          ? parseConnectorStyleValue(target.styleField.field, value)
+          : parseShapeStyleValue(target.styleField.field, value)) === undefined
       )
         fail(
           'The literal is not a valid connector property value.',

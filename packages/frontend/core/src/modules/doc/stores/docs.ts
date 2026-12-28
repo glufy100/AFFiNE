@@ -3,6 +3,7 @@ import { I18n } from '@affine/i18n';
 import {
   type DocMode,
   hasDatabaseDocumentAuthority,
+  hasTodoDocumentAuthority,
 } from '@blocksuite/affine/model';
 import type { DocMeta } from '@blocksuite/affine/store';
 import {
@@ -353,9 +354,13 @@ export class DocsStore extends Store {
         workspace.docCollection.getDoc(id) !== source
       )
         throw new Error('Document access unavailable');
-      if (hasDatabaseDocumentAuthority(source.spaceDoc)) {
-        const message =
-          I18n['com.affine.spreadsheet.database-release-before-delete']();
+      if (
+        hasDatabaseDocumentAuthority(source.spaceDoc) ||
+        hasTodoDocumentAuthority(source.spaceDoc)
+      ) {
+        const message = hasTodoDocumentAuthority(source.spaceDoc)
+          ? I18n['com.affine.linked-data.todoAuthorityLifecycle']()
+          : I18n['com.affine.spreadsheet.database-release-before-delete']();
         notify.error({ title: message });
         throw new Error(message);
       }

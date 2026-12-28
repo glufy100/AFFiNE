@@ -52,6 +52,14 @@ export const deleteTextCommand: Command<{
   const toText = toElement.model.text;
   if (!toText) return;
 
+  if (
+    selectedElements.some(
+      el =>
+        el.model.id !== fromElement.model.id &&
+        ctx.std.store.checkMutation({ kind: 'delete', blockId: el.model.id })
+    )
+  )
+    return;
   fromText.delete(from.index, from.length);
   toText.delete(0, to.length);
 

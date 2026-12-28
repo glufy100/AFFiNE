@@ -185,6 +185,11 @@ export function databaseTool(
     const page = pageOf(db.children, call.args.offset, 25);
     return {
       title: db.props.title.toString(),
+      views: db.props.views.map(view => ({
+        id: view.id,
+        name: view.name,
+        mode: view.mode,
+      })),
       columns: columns.map(c => ({
         id: c.id,
         name: c.name,

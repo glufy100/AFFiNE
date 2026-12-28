@@ -102,7 +102,7 @@ export function renderSchedule(
       kind,
       source.fieldIdentity?.(rowKey, field),
     ]);
-    const authority = source.authority?.(rowKey, field);
+    const authority = source.authority?.(rowKey, field, kind);
     return html`<input
         aria-label=${label(labels[kind]) + ' · ' + (keyFor.get(rowKey)?.title ?? rowKey)}
         type=${type}
@@ -116,7 +116,7 @@ export function renderSchedule(
           )
             element.setCustomValidity('');
         })}
-        ?readonly=${!source.canWrite?.(rowKey, field)}
+        ?readonly=${!source.canWrite?.(rowKey, field, kind)}
         @input=${(event: Event) => {
           const input = event.currentTarget as HTMLInputElement;
           input.setCustomValidity('');
@@ -131,8 +131,8 @@ export function renderSchedule(
           void commitScheduleInput(
             input,
             identity,
-            !!source.canWrite?.(rowKey, field),
-            (before, next) => source.write?.(rowKey, field, before, next),
+            !!source.canWrite?.(rowKey, field, kind),
+            (before, next) => source.write?.(rowKey, field, before, next, kind),
             () => {
               if (!input.isConnected) return;
               input.setCustomValidity(label('ganttConflict'));
@@ -168,7 +168,9 @@ export function renderSchedule(
                 ?disabled=${!authority.editable}
                 @change=${(event: Event) => {
                   const input = event.currentTarget as HTMLInputElement;
-                  void Promise.resolve(source.toggleAuthority?.(rowKey, field))
+                  void Promise.resolve(
+                    source.toggleAuthority?.(rowKey, field, kind)
+                  )
                     .then(result => {
                       if (result === false && input.isConnected)
                         input.checked = authority.selected;

@@ -48,6 +48,29 @@ nor its route geometry are rewritten. The normal combined style picker is
 hidden while either field is linked; it cannot overwrite a bound source.
 Removing the link restores the previous authored style.
 
+## Typed shape properties
+
+Shapes use the same typed link editor for **Fill color**, **Border color** and
+**Border thickness**. Their independent keys are
+`shape-style:<elementId>:fillColor`, `shape-style:<elementId>:strokeColor` and
+`shape-style:<elementId>:strokeWidth`. Shape and connector fields have their
+own writer identities and each kind allows up to 100 style links per page.
+
+A valid fill color activates the fill in the local projection, including an
+originally unfilled shape. Invalid or inaccessible color returns to the
+authored fill and filled state; unlink restores every authored property.
+The usual combined static color editor is hidden while any of the shape's
+style fields is linked, and native CRUD cannot overwrite a linked field or
+toggle the filled state while the fill color is linked. The same source
+formula, literal validation, authority and permission rules apply.
+
+The live style appears in canvas and DOM shape rendering and the effective
+fill affects hit testing. Width changes do not resize shapes, move connector
+attachment points or rewrite any source or destination geometry. Formula
+results may update the effective width within its supported 1–16 range but
+the original formula is not replaceable through a shape representation.
+Dimensions and arbitrary property bindings are intentionally unsupported.
+
 ## Deletion and history safeguards
 
 Before deleting canvas objects, the native CRUD preflights all selected

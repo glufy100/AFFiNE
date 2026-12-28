@@ -59,6 +59,8 @@ export function forwardDelete(std: BlockStdScope) {
   }
 
   if (matchModels(nextSibling, [ParagraphBlockModel, ListBlockModel])) {
+    if (store.checkMutation({ kind: 'delete', blockId: nextSibling.id }))
+      return true;
     model.props.text.join(nextSibling.props.text);
     if (nextSibling.children) {
       const parent = store.getParent(nextSibling);
@@ -72,6 +74,8 @@ export function forwardDelete(std: BlockStdScope) {
 
   const nextBlock = getNextContentBlock(host, model);
   if (nextBlock?.text) {
+    if (store.checkMutation({ kind: 'delete', blockId: nextBlock.id }))
+      return true;
     model.props.text.join(nextBlock.text);
     if (nextBlock.children) {
       const parent = store.getParent(nextBlock);

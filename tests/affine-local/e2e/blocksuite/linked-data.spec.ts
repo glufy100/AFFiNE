@@ -316,3 +316,49 @@ test('database scalar authority transfers and recovers from the source without c
   await expect(dialog).not.toBeVisible();
   await expect(root.locator('.dash-grid output')).toHaveText(['2', '32']);
 });
+
+test('todo checked authority transfers between native and linked placement and recovers after alias removal', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await newNote(page, 'Task authority');
+  await page.keyboard.type('[] ', { delay: 40 });
+  await page.keyboard.insertText('Check network');
+  const native = page.locator('affine-list').first();
+  const nativeCheck = native.locator('.affine-list-block__todo-prefix');
+  await expect(native).toContainText('Check network');
+  await page.keyboard.press('Enter');
+  // Empty todo → regular paragraph before inserting the synced block.
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/sync', { delay: 50 });
+  await page.getByTestId('Synced block').click();
+  const panel = page.locator('affine-linked-data').last();
+  await panel.getByRole('button', { name: /This page/ }).click();
+  await panel.getByRole('button', { name: 'Check network' }).click();
+  const aliasCheck = panel.getByRole('checkbox');
+  const nativeLock = native.getByRole('button', {
+    name: 'Source of truth',
+    exact: true,
+  });
+  await nativeLock.click();
+  await expect(aliasCheck).toBeDisabled();
+  await panel
+    .getByRole('button', { name: 'Source of truth', exact: true })
+    .click();
+  await expect(aliasCheck).toBeEnabled();
+  await expect(nativeCheck).toHaveAttribute('aria-disabled', 'true');
+  await aliasCheck.check();
+  await expect(aliasCheck).toBeChecked();
+  await expect(native.locator('.affine-list--checked')).toBeVisible();
+  await page.reload();
+  await waitForEditorLoad(page);
+  await expect(nativeCheck).toHaveAttribute('aria-disabled', 'true');
+  await expect(aliasCheck).toBeChecked();
+  await panel.getByRole('button', { name: 'Remove link' }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(nativeCheck).toHaveAttribute('aria-disabled', 'true');
+  await native.getByRole('button', { name: 'Release source of truth' }).click();
+  await expect(nativeCheck).toHaveAttribute('aria-disabled', 'false');
+  await nativeCheck.click();
+  await expect(native.locator('.affine-list--checked')).toHaveCount(0);
+});

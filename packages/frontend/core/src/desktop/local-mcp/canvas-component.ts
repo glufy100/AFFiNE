@@ -1,6 +1,7 @@
 import {
   canvasLabelBindings,
   connectorStyleBindings,
+  shapeStyleBindings,
 } from '@affine/core/components/spreadsheet/live-values';
 import {
   spreadsheetKey,
@@ -75,6 +76,15 @@ export function exportCanvasComponent(
   )
     warnings.push(
       'Live connector styles were reduced to authored styles; references and projected values were omitted.'
+    );
+  if (
+    store.spaceDoc.share.has(spreadsheetKey) &&
+    [...shapeStyleBindings(spreadsheetMap(store.spaceDoc)).values()].some(
+      binding => shapes.some(shape => shape.id === binding.elementId)
+    )
+  )
+    warnings.push(
+      'Live shape styles were reduced to authored styles; references and projected values were omitted.'
     );
   for (const id of selected) {
     const e = surface.getElementById(id);

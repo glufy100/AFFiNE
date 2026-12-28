@@ -167,6 +167,9 @@ class Connection {
             call.name === 'batch_spreadsheet' ||
             call.name === 'bind_canvas_label' ||
             call.name === 'bind_connector_property' ||
+            call.name === 'bind_shape_property' ||
+            call.name === 'change_database_representation' ||
+            call.name === 'recover_database_authority' ||
             call.name === 'place_canvas_group_instance' ||
             call.name === 'create_report_template' ||
             call.name === 'change_cell_representation') &&

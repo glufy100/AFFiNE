@@ -589,15 +589,16 @@ export function vectorDiagram(
       });
       continue;
     }
-    if (el.type === 'shape') {
+    if (el instanceof ShapeElementModel) {
       const style = {
-        fill:
-          get('filled') === false ? 'none' : color(get('fillColor'), '#f1f5fb'),
+        fill: !el.displayFilled
+          ? 'none'
+          : color(el.displayFillColor, '#f1f5fb'),
         stroke:
           get('strokeStyle') === 'none'
             ? 'none'
-            : color(get('strokeColor'), '#495565'),
-        'stroke-width': Number(get('strokeWidth') ?? 2),
+            : color(el.displayStrokeColor, '#495565'),
+        'stroke-width': el.displayStrokeWidth,
         'stroke-dasharray': get('strokeStyle') === 'dash' ? '8 5' : 'none',
       };
       const shape = get('shapeType');

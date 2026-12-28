@@ -10,6 +10,10 @@ import {
 } from '@blocksuite/affine/model';
 
 import { sheetButton } from '../../components/spreadsheet/controls';
+import {
+  authorityDialogSelection,
+  type AuthorityDraft,
+} from './database-authority-selection';
 import { authorizeSourceEdit, type SourceServices } from './source';
 
 /** Source-side recovery, including when a destination representation was
@@ -62,6 +66,8 @@ export async function openDatabaseAuthorityDialog(
   );
   dialog.append(heading, form);
   let expected: string | undefined;
+  let draft: AuthorityDraft | undefined;
+  let conflicted = false;
   let busy = false;
   let disposed = false;
   function render() {
@@ -71,7 +77,6 @@ export async function openDatabaseAuthorityDialog(
     }
     const previousRow = row.value;
     const previousColumn = column.value;
-    const previousView = view.value;
     row.replaceChildren();
     column.replaceChildren();
     view.replaceChildren();
@@ -115,26 +120,38 @@ export async function openDatabaseAuthorityDialog(
         I18n['com.affine.spreadsheet.database-detail']()
       );
     }
-    expected = databaseCellAuthority(model, row.value, column.value);
-    const selected = expected ?? '';
-    view.value = [...view.options].some(o => o.value === selected)
-      ? selected
-      : '';
-    if (
-      previousRow === row.value &&
-      previousColumn === column.value &&
-      previousView &&
-      [...view.options].some(o => o.value === previousView) &&
-      busy
-    )
-      view.value = previousView;
-    status.textContent =
-      expected && selected !== view.value
+    const owner = databaseCellAuthority(model, row.value, column.value);
+    const selection = authorityDialogSelection(
+      row.value,
+      column.value,
+      owner,
+      [...view.options].map(o => o.value),
+      draft
+    );
+    view.value = selection.writer;
+    conflicted = selection.conflicted;
+    expected = selection.expected;
+    const ownerVisible = selection.ownerVisible;
+    status.textContent = conflicted
+      ? I18n['com.affine.linked-data.ganttConflict']()
+      : owner && !ownerVisible
         ? I18n['com.affine.spreadsheet.linked-cell']()
         : '';
-    save.disabled = busy || !row.value || !column.value;
+    save.disabled = busy || conflicted || !row.value || !column.value;
   }
-  row.onchange = column.onchange = render;
+  row.onchange = column.onchange = () => {
+    draft = undefined;
+    render();
+  };
+  view.onchange = () => {
+    draft = {
+      rowId: row.value,
+      columnId: column.value,
+      writer: view.value,
+      before: databaseCellAuthority(model, row.value, column.value),
+    };
+    render();
+  };
   const permission = services.guard.can$('Doc_Read', store.id);
   const writePermission = services.guard.can$('Doc_Update', store.id);
   const closeIfRevoked = () => {
@@ -164,7 +181,7 @@ export async function openDatabaseAuthorityDialog(
   );
   form.onsubmit = async event => {
     event.preventDefault();
-    if (busy || disposed) return;
+    if (busy || disposed || conflicted) return;
     const rowId = row.value;
     const columnId = column.value;
     const writer = view.value || null;

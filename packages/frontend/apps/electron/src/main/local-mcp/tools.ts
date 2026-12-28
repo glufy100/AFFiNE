@@ -127,6 +127,9 @@ const cellRepresentation = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('shape'),
     elementId: id,
+    property: z
+      .enum(['label', 'fillColor', 'strokeColor', 'strokeWidth'])
+      .optional(),
   }),
   z.strictObject({
     kind: z.literal('connector'),
@@ -134,6 +137,17 @@ const cellRepresentation = z.discriminatedUnion('kind', [
     property: z.enum(['label', 'strokeWidth', 'stroke']).optional(),
   }),
 ]);
+const databaseRepresentation = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('native-view'),
+    databaseId: id,
+    viewId: id,
+  }),
+  z.strictObject({ kind: z.literal('row-detail'), databaseId: id }),
+  z.strictObject({ kind: z.literal('linked-view'), blockId: id }),
+  z.strictObject({ kind: z.literal('chart'), blockId: id }),
+]);
+const scalarDatabaseValue = z.union([z.number(), z.boolean(), z.null()]);
 const range = z
   .string()
   .trim()
@@ -1137,6 +1151,46 @@ const tools = [
     }
   ),
   tool(
+    'inspect_database_representation',
+    'read',
+    'Inspect an actual local native database scalar representation (native view, row detail, linked view, chart). Returns typed value, source/destination revisions and masked authority state.',
+    { ...doc, representation: databaseRepresentation, rowId: id, columnId: id }
+  ),
+  tool(
+    'change_database_representation',
+    'edit',
+    'Preview typed write, select exclusive source of truth, or release authority through an actual database scalar representation. Local workspaces only. Apply with both expected revisions and expectedSourceDocId. Numbers/date milliseconds/progress/checkbox only; nullable number/date.',
+    {
+      ...doc,
+      representation: databaseRepresentation,
+      rowId: id,
+      columnId: id,
+      action: z.enum(['write', 'select_authority', 'release_authority']),
+      value: scalarDatabaseValue.optional(),
+      preview: z.boolean().optional(),
+      expectedSourceRevision: id.optional(),
+      expectedSourceDocId: id.optional(),
+    }
+  ),
+  tool(
+    'list_database_authorities',
+    'read',
+    'List local canonical database locks without revealing owner identities. Use source-side recovery to release stale locks.',
+    { ...doc, databaseId: id, offset }
+  ),
+  tool(
+    'recover_database_authority',
+    'edit',
+    'Release an existing canonical local database cell authority from its original source, even if its owner or old row/column disappeared. Preview by default; apply with expectedRevision. Never transfers or modifies data.',
+    {
+      ...doc,
+      databaseId: id,
+      rowId: id,
+      columnId: id,
+      preview: z.boolean().optional(),
+    }
+  ),
+  tool(
     'write_cells',
     'edit',
     'Populate the document spreadsheet. Use = for formulas, checkbox for tasks and an empty string to clear a cell. Optional expected is the raw prior value.',
@@ -1300,6 +1354,22 @@ const tools = [
       ...doc,
       elementId: id,
       property: z.enum(['strokeWidth', 'stroke']),
+      action: z.enum(['link', 'unlink']),
+      sourceDocId: id.optional(),
+      cell: cell.optional(),
+      preview: z.boolean().optional(),
+      expectedSourceRevision: id.optional(),
+      expectedPreviousSourceRevision: id.optional(),
+    }
+  ),
+  tool(
+    'bind_shape_property',
+    'edit',
+    'Link fillColor or strokeColor (#RRGGBB) or strokeWidth (1–16) to an existing readable spreadsheet cell. Preview by default. Apply requires expected destination/source revisions and previous source revision if replacing. Unlink restores authored style; release authority first.',
+    {
+      ...doc,
+      elementId: id,
+      property: z.enum(['fillColor', 'strokeColor', 'strokeWidth']),
       action: z.enum(['link', 'unlink']),
       sourceDocId: id.optional(),
       cell: cell.optional(),
@@ -1600,6 +1670,21 @@ function domainFor(name: string): Domain {
 }
 const examples: Record<string, object> = {
   workspace_status: {},
+  inspect_database_representation: {
+    docId: 'D',
+    representation: { kind: 'native-view', databaseId: 'DB', viewId: 'V' },
+    rowId: 'R',
+    columnId: 'C',
+  },
+  bind_shape_property: {
+    docId: 'D',
+    elementId: 'S',
+    property: 'fillColor',
+    action: 'link',
+    sourceDocId: 'D',
+    cell: 'A1',
+    preview: true,
+  },
   inspect_canvas_group: { docId: 'S', groupId: 'G' },
   place_canvas_group_instance: {
     docId: 'D',

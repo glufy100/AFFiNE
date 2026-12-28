@@ -15,7 +15,10 @@ import {
   captureDatabaseTitle,
 } from './database-write';
 import {
+  databaseScheduleFieldCompatible,
   formatDay,
+  maxDuration,
+  type ScheduleField,
   type ScheduleFields,
   type ScheduleSource,
   todayDay,
@@ -40,8 +43,18 @@ export function scheduleDatabase(
     const column = columns.find(c => c.id === field);
     return column ? displayValue(column, data.cellValueGet(row, field)) : '';
   };
-  const writable = (row: string, field: string) =>
-    field === 'title'
+  const compatible = (field: string, kind?: ScheduleField) => {
+    if (!kind) return true;
+    if (field === 'title')
+      return !['start', 'deadline', 'duration', 'progress'].includes(kind);
+    const column = columns.find(c => c.id === field);
+    if (!column) return false;
+    if (column.type === 'rich-text') return true;
+    return databaseScheduleFieldCompatible(column.type, kind);
+  };
+  const writable = (row: string, field: string, kind?: ScheduleField) =>
+    compatible(field, kind) &&
+    (field === 'title'
       ? captureDatabaseTitle(db, row, canWrite).writable()
       : columns.some(
           c =>
@@ -55,7 +68,7 @@ export function scheduleDatabase(
           canWrite,
           writer,
           data
-        ).writable();
+        ).writable());
   const authorityCaptures = new Map<
     string,
     NonNullable<ReturnType<typeof captureDatabaseAuthority>>
@@ -71,24 +84,25 @@ export function scheduleDatabase(
       values: new Map(fields.map(f => [f.id, get(row.id, f.id)])),
     })),
     canWrite: writable,
-    authority(row, field) {
+    authority(row, field, kind) {
       if (
         !enableAuthority ||
         !columns.some(
           column =>
             column.id === field &&
-            ['number', 'date', 'progress'].includes(column.type)
+            databaseScheduleFieldCompatible(column.type, kind)
         )
       )
         return;
       const edit = captureDatabaseAuthority(db, row, field, writer, canWrite);
       if (!edit) return;
-      authorityCaptures.set(JSON.stringify([row, field]), edit);
+      authorityCaptures.set(JSON.stringify([row, field, kind]), edit);
       return { selected: edit.selected, editable: edit.writable() };
     },
-    toggleAuthority(row, field) {
+    toggleAuthority(row, field, kind) {
       return (
-        authorityCaptures.get(JSON.stringify([row, field]))?.toggle() ?? false
+        authorityCaptures.get(JSON.stringify([row, field, kind]))?.toggle() ??
+        false
       );
     },
     add: canWrite()
@@ -117,7 +131,7 @@ export function scheduleDatabase(
                 data.cellValueChange(row, column.id, new Text(String(value)));
               else if (
                 typeof value === 'number' &&
-                ['number', 'progress', 'date'].includes(column.type)
+                databaseScheduleFieldCompatible(column.type, kind)
               )
                 data.cellValueChange(row, column.id, value);
             }
@@ -125,8 +139,9 @@ export function scheduleDatabase(
           db.store.captureSync();
         }
       : undefined,
-    write(row, field, before, value) {
-      if (!writable(row, field) || before !== get(row, field)) return false;
+    write(row, field, before, value, kind) {
+      if (!writable(row, field, kind) || before !== get(row, field))
+        return false;
       if (field === 'title')
         return captureDatabaseTitle(db, row, canWrite).write(value);
       const column = columns.find(c => c.id === field);
@@ -144,10 +159,26 @@ export function scheduleDatabase(
         return edit.write(
           value ? new Date(value + 'T00:00:00').getTime() : null
         );
-      if (column.type === 'progress')
-        return edit.write(value ? Number(value) : 0);
-      if (column.type === 'number')
-        return edit.write(value ? Number(value) : null);
+      if (column.type === 'progress' || column.type === 'number') {
+        const next = value
+          ? Number(value)
+          : column.type === 'progress'
+            ? 0
+            : null;
+        if (
+          next !== null &&
+          kind === 'duration' &&
+          (!Number.isInteger(next) || next <= 0 || next > maxDuration)
+        )
+          return false;
+        if (
+          next !== null &&
+          kind === 'progress' &&
+          (!Number.isFinite(next) || next < 0 || next > 100)
+        )
+          return false;
+        return edit.write(next);
+      }
       return false;
     },
   };
