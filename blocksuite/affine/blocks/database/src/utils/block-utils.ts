@@ -6,6 +6,10 @@ import type {
   ViewBasicDataType,
 } from '@blocksuite/affine-model';
 import {
+  databaseCellWritable,
+  hasDatabaseAuthority,
+} from '@blocksuite/affine-model';
+import {
   arrayMove,
   insertPositionToIndex,
   type InsertToPosition,
@@ -59,6 +63,7 @@ export function deleteColumn(
   model: DatabaseBlockModel,
   columnId: ColumnDataType['id']
 ) {
+  if (hasDatabaseAuthority(model, { columnId })) return;
   const index = model.props.columns.findIndex(v => v.id === columnId);
   if (index < 0) return;
 
@@ -68,6 +73,7 @@ export function deleteColumn(
 }
 
 export function deleteRows(model: DatabaseBlockModel, rowIds: string[]) {
+  if (rowIds.some(rowId => hasDatabaseAuthority(model, { rowId }))) return;
   model.store.transact(() => {
     for (const rowId of rowIds) {
       delete model.props.cells[rowId];
@@ -143,36 +149,31 @@ export function moveViewTo(
 export function updateCell(
   model: DatabaseBlockModel,
   rowId: string,
-  cell: CellDataType
-) {
+  cell: CellDataType,
+  writer = 'database'
+): boolean {
+  const columnId = cell.columnId;
+  if (
+    model.store.readonly ||
+    !model.yBlock.get('sys:children').toArray().includes(rowId) ||
+    !model.props.columns.some(column => column.id === columnId) ||
+    !databaseCellWritable(model, rowId, columnId, writer) ||
+    ['__proto__', 'constructor', 'prototype'].includes(rowId) ||
+    ['__proto__', 'constructor', 'prototype'].includes(columnId)
+  )
+    return false;
   model.store.transact(() => {
-    const columnId = cell.columnId;
-    if (
-      rowId === '__proto__' ||
-      rowId === 'constructor' ||
-      rowId === 'prototype'
-    ) {
-      console.error('Invalid rowId');
-      return;
-    }
-    if (
-      columnId === '__proto__' ||
-      columnId === 'constructor' ||
-      columnId === 'prototype'
-    ) {
-      console.error('Invalid columnId');
-      return;
-    }
     if (!model.props.cells[rowId]) {
       model.props.cells[rowId] = Object.create(null);
     }
     if (model.props.cells[rowId]) {
       model.props.cells[rowId][columnId] = {
-        columnId: columnId,
+        columnId,
         value: cell.value,
       };
     }
   });
+  return true;
 }
 
 export function updateCells(
@@ -180,6 +181,13 @@ export function updateCells(
   columnId: string,
   cells: Record<string, unknown>
 ) {
+  if (
+    model.store.readonly ||
+    Object.keys(cells).some(
+      rowId => !databaseCellWritable(model, rowId, columnId)
+    )
+  )
+    return;
   model.store.transact(() => {
     Object.entries(cells).forEach(([rowId, value]) => {
       if (

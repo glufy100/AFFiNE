@@ -65,3 +65,35 @@ export function observeSource(
     })
   );
 }
+
+/** Check the source and destination after any asynchronous permission reload.
+ * The caller must also revalidate the original block/row/property identity. */
+export async function authorizeSourceEdit(
+  { docs, guard }: SourceServices,
+  ids: Iterable<string>,
+  current: () => boolean
+) {
+  const targets = [...new Set(ids)];
+  if (!current()) return false;
+  try {
+    for (const id of targets) {
+      if (!docs.list.nonTrashDocsIds$.value.includes(id)) return false;
+      if (
+        !(await guard.can('Doc_Read', id)) ||
+        !(await guard.can('Doc_Update', id))
+      )
+        return false;
+    }
+    return (
+      current() &&
+      targets.every(
+        id =>
+          docs.list.nonTrashDocsIds$.value.includes(id) &&
+          guard.can$('Doc_Read', id).value === true &&
+          guard.can$('Doc_Update', id).value === true
+      )
+    );
+  } catch {
+    return false;
+  }
+}

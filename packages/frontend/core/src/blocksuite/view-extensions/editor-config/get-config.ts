@@ -2,10 +2,15 @@ import {
   createCustomToolbarExtension,
   createToolbarMoreMenuConfig,
 } from '@affine/core/blocksuite/view-extensions/editor-config/toolbar';
+import { openShapeBindingDialog } from '@affine/core/components/spreadsheet/shape-binding-dialog';
 import { WorkspaceServerService } from '@affine/core/modules/cloud';
+import { DocsService } from '@affine/core/modules/doc';
+import { EditorService } from '@affine/core/modules/editor';
 import { EditorSettingService } from '@affine/core/modules/editor-setting';
+import { GuardService } from '@affine/core/modules/permissions';
 import { I18n } from '@affine/i18n';
 import { ToolbarMoreMenuConfigExtension } from '@blocksuite/affine/components/toolbar';
+import { shapeDataBinding } from '@blocksuite/affine/gfx/shape';
 import { EditorSettingExtension } from '@blocksuite/affine/shared/services';
 import type { ExtensionType } from '@blocksuite/store';
 import type { FrameworkProvider } from '@toeverything/infra';
@@ -17,10 +22,24 @@ export function getEditorConfigExtension(
   const workspaceServerService = framework.get(WorkspaceServerService);
   const baseUrl = workspaceServerService.server?.baseUrl ?? location.origin;
 
+  const docs = framework.getOptional(DocsService);
+  const guard = framework.getOptional(GuardService);
+  const shared = framework.getOptional(EditorService)?.editor.isSharedMode;
   return [
+    ...(docs && guard && !shared
+      ? [
+          shapeDataBinding({
+            label: () => I18n['com.affine.spreadsheet.link.action'](),
+            valueLabel: () => I18n['com.affine.spreadsheet.link.edit-value'](),
+            open: (std, shape) =>
+              openShapeBindingDialog(std.store, shape, docs, guard),
+          }),
+        ]
+      : []),
     EditorSettingExtension({
       placementLabel: key => I18n[`com.affine.canvas-placement.${key}`](),
       diagramLabel: key => I18n[`com.affine.canvas-diagram.${key}`](),
+      presentationLabel: key => I18n[`com.affine.presentation-player.${key}`](),
       setting$: editorSettingService.editorSetting.settingSignal,
       set: (k, v) => editorSettingService.editorSetting.set(k, v),
     }),

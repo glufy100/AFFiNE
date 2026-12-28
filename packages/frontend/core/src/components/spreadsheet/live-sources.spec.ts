@@ -8,8 +8,18 @@ import { BehaviorSubject, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { Doc } from 'yjs';
 
+import { setSheetCell } from './cell-checkbox';
+import { mountSpreadsheet } from './grid';
 import { bindSources } from './live-sources';
-import { projections } from './live-values';
+import {
+  canonicalCellWritable,
+  canWriteLiveCell,
+  liveCellAuthority,
+  projections,
+  setSourceExclusive,
+  toggleLiveCellAuthority,
+  writeLiveCell,
+} from './live-values';
 
 vi.mock('@blocksuite/affine/blocks/surface', () => ({
   getSurfaceBlock: () => undefined,
@@ -41,6 +51,7 @@ function fixture() {
     })
   );
   const read = new BehaviorSubject<boolean | undefined>(false);
+  const write = new BehaviorSubject<boolean | undefined>(true);
   const trash = new BehaviorSubject(false);
   const visible = new BehaviorSubject(['destination', 'source']);
   const release = vi.fn();
@@ -62,8 +73,9 @@ function fixture() {
     },
   } as unknown as DocsService;
   const guard = {
-    can: async () => read.value === true,
-    can$: (action: string) => (action === 'Doc_Read' ? read : of(false)),
+    can: async (action: string) =>
+      (action === 'Doc_Read' ? read.value : write.value) === true,
+    can$: (action: string) => (action === 'Doc_Read' ? read : write),
     revalidateCan: vi.fn(),
   } as unknown as GuardService;
   const binding = bindSources(destination, docs, guard);
@@ -74,6 +86,7 @@ function fixture() {
     destMap,
     sourceMap,
     read,
+    write,
     trash,
     visible,
     open,
@@ -113,6 +126,171 @@ describe('live spreadsheet sources', () => {
       f.dispose();
     }
     expect(f.release).toHaveBeenCalledTimes(2);
+  });
+
+  it('writes linked sheet and chart values through to the canonical source only', async () => {
+    const f = fixture();
+    try {
+      await f.binding.ready;
+      f.read.next(true);
+      await vi.waitFor(() => expect(f.value()).toBe('42'));
+      expect(canWriteLiveCell(f.destMap, 'A1')).toBe(true);
+      expect(await writeLiveCell(f.destMap, 'A1', '43', '42')).toBe(true);
+      expect(f.sourceMap.get('A1')).toBe('43');
+      expect(f.value()).toBe('43');
+      expect(f.destMap.has('A1')).toBe(false);
+      expect(await writeLiveCell(f.destMap, 'A1', '44', '43', 'source')).toBe(
+        true
+      );
+      expect(f.value()).toBe('44');
+      expect(await writeLiveCell(f.destMap, 'A1', '45', '43')).toBe(false);
+      expect(f.value()).toBe('44');
+      setSourceExclusive(f.sourceMap, 'A1', true);
+      expect(canWriteLiveCell(f.destMap, 'A1')).toBe(false);
+      expect(await writeLiveCell(f.destMap, 'A1', '45', '44')).toBe(false);
+      expect(f.sourceMap.get('A1')).toBe('44');
+      setSourceExclusive(f.sourceMap, 'A1', false);
+      f.write.next(false);
+      expect(canWriteLiveCell(f.destMap, 'A1')).toBe(false);
+      expect(await writeLiveCell(f.destMap, 'A1', '45', '44')).toBe(false);
+      expect(f.value()).toBe('44');
+      f.write.next(true);
+      expect(canWriteLiveCell(f.destMap, 'A1')).toBe(true);
+      f.sourceMap.set('A1', '=2+2');
+      expect(canWriteLiveCell(f.destMap, 'A1')).toBe(false);
+      expect(await writeLiveCell(f.destMap, 'A1', '45', '4')).toBe(false);
+      expect(f.sourceMap.get('A1')).toBe('=2+2');
+    } finally {
+      f.dispose();
+    }
+  });
+
+  it('can assign, transfer and release authority to an explicit linked view', async () => {
+    const f = fixture();
+    try {
+      await f.binding.ready;
+      f.read.next(true);
+      await vi.waitFor(() => expect(f.value()).toBe('42'));
+      expect(liveCellAuthority(f.destMap, 'A1', 'sheet')).toEqual({
+        selected: false,
+        editable: true,
+      });
+      expect(await toggleLiveCellAuthority(f.destMap, 'A1', 'sheet')).toBe(
+        true
+      );
+      expect(liveCellAuthority(f.destMap, 'A1', 'sheet').selected).toBe(true);
+      expect(canonicalCellWritable(f.sourceMap, 'A1')).toBe(false);
+      setSheetCell(f.sourceMap, 'A1', '999');
+      expect(f.sourceMap.get('A1')).toBe('42');
+      expect(canWriteLiveCell(f.destMap, 'A1', undefined, 'sheet')).toBe(true);
+      expect(canWriteLiveCell(f.destMap, 'A1', undefined, 'canvas-grid')).toBe(
+        false
+      );
+      expect(
+        await writeLiveCell(
+          f.destMap,
+          'A1',
+          '43',
+          '42',
+          undefined,
+          undefined,
+          'sheet'
+        )
+      ).toBe(true);
+      expect(f.value()).toBe('43');
+      expect(
+        await toggleLiveCellAuthority(f.destMap, 'A1', 'shape:one', 'source')
+      ).toBe(true);
+      expect(canWriteLiveCell(f.destMap, 'A1', undefined, 'sheet')).toBe(false);
+      expect(canWriteLiveCell(f.destMap, 'A1', 'source', 'shape:one')).toBe(
+        true
+      );
+      expect(
+        await writeLiveCell(
+          f.destMap,
+          'A1',
+          '44',
+          '43',
+          'source',
+          undefined,
+          'shape:one'
+        )
+      ).toBe(true);
+      expect(f.value()).toBe('44');
+      expect(
+        await toggleLiveCellAuthority(f.destMap, 'A1', 'shape:one', 'source')
+      ).toBe(true);
+      expect(canonicalCellWritable(f.sourceMap, 'A1')).toBe(true);
+      expect(f.destMap.has('A1')).toBe(false);
+    } finally {
+      f.dispose();
+    }
+  });
+
+  it('edits the original through the linked grid formula bar and transfers its authority', async () => {
+    const f = fixture();
+    const host = document.createElement('div');
+    const originalHost = document.createElement('div');
+    document.body.append(host, originalHost);
+    const disposers: (() => void)[] = [];
+    try {
+      await f.binding.ready;
+      f.read.next(true);
+      await vi.waitFor(() => expect(f.value()).toBe('42'));
+      disposers.push(
+        mountSpreadsheet(host, f.destMap, false),
+        mountSpreadsheet(originalHost, f.sourceMap, false)
+      );
+      const input = (root: HTMLElement) =>
+        root.querySelector<HTMLInputElement>(
+          'input[aria-label="Value or formula"]'
+        )!;
+      const authority = Array.from(host.querySelectorAll('button')).find(
+        b => b.textContent === 'Source of truth'
+      )!;
+      expect(input(host).readOnly).toBe(false);
+      input(host).value = '123';
+      input(host).dispatchEvent(new Event('input'));
+      input(host).form!.dispatchEvent(
+        new Event('submit', { cancelable: true })
+      );
+      await vi.waitFor(() => expect(f.sourceMap.get('A1')).toBe('123'));
+      expect(f.destMap.has('A1')).toBe(false);
+      host.querySelector<HTMLElement>('[data-address="A1"]')!.click();
+      authority.click();
+      await vi.waitFor(() =>
+        expect(authority.getAttribute('aria-pressed')).toBe('true')
+      );
+      expect(input(originalHost).readOnly).toBe(true);
+      expect(input(host).readOnly).toBe(false);
+      authority.click();
+      await vi.waitFor(() => expect(input(originalHost).readOnly).toBe(false));
+    } finally {
+      disposers.forEach(dispose => dispose());
+      f.dispose();
+      host.remove();
+      originalHost.remove();
+    }
+  });
+
+  it('rejects stale permission and changed source after a write begins', async () => {
+    const f = fixture();
+    try {
+      await f.binding.ready;
+      f.read.next(true);
+      await vi.waitFor(() => expect(f.value()).toBe('42'));
+      const permission = writeLiveCell(f.destMap, 'A1', '43', '42');
+      f.write.next(false);
+      expect(await permission).toBe(false);
+      expect(f.sourceMap.get('A1')).toBe('42');
+      f.write.next(true);
+      const stale = writeLiveCell(f.destMap, 'A1', '43', '42');
+      f.sourceMap.set('A1', '44');
+      expect(await stale).toBe(false);
+      expect(f.sourceMap.get('A1')).toBe('44');
+    } finally {
+      f.dispose();
+    }
   });
 
   it('never publishes a delayed load after revocation, then recovers on a later grant', async () => {

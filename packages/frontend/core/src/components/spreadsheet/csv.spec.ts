@@ -7,6 +7,7 @@ import {
   isSparseExport,
   quoteCsvField,
 } from './csv';
+import { setSourceExclusive } from './live-values';
 import { calculateSheet, sheetMap } from './model';
 
 describe('spreadsheet CSV import', () => {
@@ -29,6 +30,29 @@ describe('spreadsheet CSV import', () => {
         importSpreadsheetCsv(map, 'Cell;Value\nB2;42\nXFE1;5', true)
       ).toThrow();
       expect(map.get('B2')).toBe('original');
+    } finally {
+      doc.destroy();
+    }
+  });
+
+  it('reports exclusive authority accurately and refuses the whole import', () => {
+    const doc = new Doc();
+    try {
+      const map = sheetMap({ doc: { yDoc: doc } });
+      map.set('B2', '12');
+      map.set('B3', '31');
+      setSourceExclusive(map, 'B3', true, 'shape:one');
+      expect(() =>
+        importSpreadsheetCsv(map, 'Cell;Value\nB2;66\nB3;88', true)
+      ).toThrow(/source of truth.*B3/i);
+      expect(map.get('B2')).toBe('12');
+      expect(map.get('B3')).toBe('31');
+      setSourceExclusive(map, 'B3', false, 'shape:one');
+      expect(importSpreadsheetCsv(map, 'Cell;Value\nB2;66\nB3;88', true)).toBe(
+        2
+      );
+      expect(map.get('B2')).toBe('66');
+      expect(map.get('B3')).toBe('88');
     } finally {
       doc.destroy();
     }

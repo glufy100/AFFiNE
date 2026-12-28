@@ -25,7 +25,7 @@ export { defaultViewKey };
 
 export type SheetMap = YMap<string>;
 
-type SpreadsheetEditor = { doc: { yDoc: YDoc } };
+type SpreadsheetEditor = { doc: { yDoc: YDoc; id?: string } };
 
 // The default view belongs to the document. Selection and scroll position
 // belong to each editor, so two open tabs can show different parts of a sheet.

@@ -488,7 +488,12 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
         linkedChart ? undefined : sheetChart,
         chart,
         this.store.readonly,
-        () => this.canEdit() && chartMode(this.model.props) === 'sheet'
+        () =>
+          this.canEdit() &&
+          chartMode(this.model.props) === 'sheet' &&
+          this.model.props.linkedChart === linkedChart &&
+          this.model.props.sheetChart === sheetChart,
+        'chart-block:' + this.model.id
       );
     };
 

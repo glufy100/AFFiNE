@@ -1,3 +1,4 @@
+import { canonicalCellWritable } from './live-values';
 import type { SheetMap } from './model';
 
 const prefix = 'checkbox:';
@@ -27,7 +28,13 @@ export function sheetCheckboxState(map: SheetMap, cell: string) {
   return asCheckboxState(map.get(cell) ?? '');
 }
 
-export function setSheetCell(map: SheetMap, cell: string, value: string) {
+export function setSheetCell(
+  map: SheetMap,
+  cell: string,
+  value: string,
+  writer = 'sheet'
+) {
+  if (!canonicalCellWritable(map, cell, writer)) return;
   const marker = prefix + cell;
   const checkbox = map.has(marker);
   // A concurrent plain-text edit can outlive a stale checkbox marker.
@@ -54,22 +61,25 @@ export function beforeCheckbox(map: SheetMap, cell: string) {
   const marker = map.get(prefix + cell);
   return marker?.startsWith('original:') ? marker.slice(9) : '';
 }
-export function clearSheetCell(map: SheetMap, cell: string) {
+export function clearSheetCell(map: SheetMap, cell: string, writer = 'sheet') {
+  if (!canonicalCellWritable(map, cell, writer)) return;
   map.delete(prefix + cell);
   map.delete(cell);
 }
 export function toggleSheetCheckbox(
   map: SheetMap,
   cell: string,
-  restoreLiteral = true
+  restoreLiteral = true,
+  writer = 'sheet'
 ) {
+  if (!canonicalCellWritable(map, cell, writer)) return false;
   const marker = prefix + cell;
   if (map.has(marker)) {
     const original = beforeCheckbox(map, cell);
     const remove = () => {
       const active = sheetCheckboxState(map, cell) !== undefined;
       map.delete(marker);
-      if (active) setSheetCell(map, cell, original);
+      if (active) setSheetCell(map, cell, original, writer);
     };
     if (map.doc) map.doc.transact(remove);
     else remove();
@@ -80,7 +90,7 @@ export function toggleSheetCheckbox(
   const convert = () => {
     const original = map.get(cell);
     map.set(marker, restoreLiteral && original ? 'original:' + original : '1');
-    setSheetCell(map, cell, state ? 'VRAI' : 'FAUX');
+    setSheetCell(map, cell, state ? 'VRAI' : 'FAUX', writer);
   };
   if (map.doc) map.doc.transact(convert);
   else convert();

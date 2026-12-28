@@ -405,7 +405,16 @@ export function mountCanvasCharts(
       card.content.chart = {
         snapshot,
         referenceName: I18n['com.affine.spreadsheet.cell'](),
-        readData: () => sheetChartData(map, key, chart, readonly),
+        readData: () =>
+          sheetChartData(
+            map,
+            key,
+            chart,
+            readonly,
+            () => !readonly && map.has(key) && !!readPlacement(map, key, view),
+            'chart:' + view + ':' + key
+          ),
+
         settings:
           edit && !chartReference(map, key) && chart.kind === 'range'
             ? section => edit.show(key, chart.options, undefined, section)

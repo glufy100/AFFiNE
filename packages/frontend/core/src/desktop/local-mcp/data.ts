@@ -13,18 +13,25 @@ import {
   type Column,
   displayValue,
   options,
-  patchText,
 } from '@affine/core/blocksuite/linked-data/data';
+import {
+  captureDatabaseProperty,
+  captureDatabaseTitle,
+} from '@affine/core/blocksuite/linked-data/database-write';
 import {
   buttonFlavour,
   type ButtonModel,
+  isScheduleLayout,
   linkedDataFlavour,
   type LinkedDataModel,
   type LinkedProps,
 } from '@affine/core/blocksuite/linked-data/model';
 import { hasSpreadsheetCells } from '@affine/core/components/spreadsheet/model';
 import { DatabaseBlockDataSource } from '@blocksuite/affine/blocks/database';
-import type { DatabaseBlockModel } from '@blocksuite/affine/model';
+import {
+  type DatabaseBlockModel,
+  hasDatabaseAuthority,
+} from '@blocksuite/affine/model';
 import { type Store, Text } from '@blocksuite/affine/store';
 import { nanoid } from 'nanoid';
 
@@ -205,8 +212,13 @@ export function databaseTool(
     const { columnId, expectedName } = call.args;
     const c = columns.find(c => c.id === columnId && c.name === expectedName);
     if (!c) throw new McpError('Property is missing or renamed.');
-    if (call.name === 'delete_database_column') source.propertyDelete(columnId);
-    else if (call.name === 'rename_database_column')
+    if (call.name === 'delete_database_column') {
+      if (hasDatabaseAuthority(db, { columnId }))
+        throw new McpError(
+          'Release source-of-truth fields before deleting this column.'
+        );
+      source.propertyDelete(columnId);
+    } else if (call.name === 'rename_database_column')
       source.propertyNameSet(columnId, call.args.name);
     else {
       const name = call.args.name;
@@ -215,6 +227,10 @@ export function databaseTool(
         options(c).some(o => o.value === name)
       )
         throw new McpError('Choose a new option for a select property.');
+      if (hasDatabaseAuthority(db, { columnId }))
+        throw new McpError(
+          'Release source-of-truth fields before changing these options.'
+        );
       source.propertyDataSet(columnId, {
         ...c.data,
         options: [...options(c), ...makeOptions([name])],
@@ -237,17 +253,45 @@ export function databaseTool(
   if (call.name === 'delete_database_row') {
     if (row.children.length || row.text?.toString() !== call.args.expectedTitle)
       throw new McpError('Row changed or contains nested content.');
+    if (hasDatabaseAuthority(db, { rowId }))
+      throw new McpError(
+        'Release source-of-truth fields before deleting this row.'
+      );
     // The native operation also clears the row’s stored cells.
     source.rowDelete([rowId]);
     return { removed: rowId };
   }
   const { columnId, value } = call.args;
   if (columnId === 'title' && row.text) {
-    patchText(row.text, row.text.toString(), String(value));
+    if (
+      !captureDatabaseTitle(db, rowId, () => !source.readonly$.value).write(
+        String(value)
+      )
+    )
+      throw new McpError('Database row changed or is read-only.');
   } else {
     const c = columns.find(c => c.id === columnId);
     if (!c) throw new McpError('Unknown column.');
-    source.cellValueChange(rowId, c.id, convert(c, value));
+    let converted: unknown = convert(c, value);
+    if (converted === null) {
+      if (c.type === 'checkbox') converted = false;
+      else if (c.type === 'progress') converted = 0;
+      else if (c.type === 'multi-select') converted = [];
+      else if (c.type === 'rich-text' || c.type === 'link') converted = '';
+    }
+    if (
+      !captureDatabaseProperty(
+        db,
+        rowId,
+        c.id,
+        () => !source.readonly$.value,
+        'database',
+        source
+      ).write(converted)
+    )
+      throw new McpError(
+        'Database cell changed, is read-only, or contains an invalid value.'
+      );
   }
   return { rowId, columnId };
 }
@@ -295,8 +339,11 @@ export async function linkedView(
     filter = '',
     order = 'original',
     tiles,
+    ganttFields,
   } = call.args;
   const kind = layout === 'sync' ? 'sync' : 'database';
+  if (ganttFields && !isScheduleLayout(layout))
+    throw new McpError('Schedule fields require Gantt, calendar or Kanban.');
   if (tiles && layout !== 'dashboard')
     throw new McpError('Only a dashboard accepts widgets.');
   // Check both pages independently. Persist the reference, never a copy of the source.
@@ -310,10 +357,16 @@ export async function linkedView(
           const model = requireBlock(source, sourceBlockId);
           if (
             !accepts(model, kind) &&
-            !(layout === 'dashboard' && model.flavour === 'affine:table')
+            !(
+              (layout === 'dashboard' || isScheduleLayout(layout)) &&
+              model.flavour === 'affine:table'
+            )
           )
             throw new McpError('Unsupported source block.');
-        } else if (layout !== 'dashboard' || !hasSpreadsheetCells(source))
+        } else if (
+          (layout !== 'dashboard' && !isScheduleLayout(layout)) ||
+          !hasSpreadsheetCells(source)
+        )
           throw new McpError('Choose a source block or a populated sheet.');
         const props: LinkedProps = {
           kind,
@@ -326,6 +379,7 @@ export async function linkedView(
             blockId: sourceBlockId ?? '',
             ...(!sourceBlockId ? { sheet: true } : {}),
           },
+          ganttFields: ganttFields ?? null,
           tiles:
             tiles?.map(tile => ({
               ...tile,

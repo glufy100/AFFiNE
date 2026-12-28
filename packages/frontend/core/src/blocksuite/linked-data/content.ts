@@ -17,10 +17,15 @@ import {
   options,
   patchText,
 } from './data';
+import {
+  captureDatabaseProperty,
+  captureDatabaseTitle,
+} from './database-write';
 import { label } from './labels';
 import type { LinkedProps } from './model';
 
 type CanWrite = () => boolean;
+type Authorize = () => Promise<boolean>;
 
 function textField(
   name: string,
@@ -131,32 +136,30 @@ function databaseCell(
   data: DatabaseBlockDataSource,
   row: string,
   column: Column,
-  canWrite: CanWrite
+  canWrite: CanWrite,
+  authorize: Authorize,
+  writer: string
 ) {
   const { id, type, name } = column;
   const value = data.cellValueGet(row, id);
-  const writable = () =>
-    canWrite() &&
-    !data.readonly$.value &&
-    db.store.getModelById(row)?.parent?.id === db.id &&
-    db.props.columns.some(
-      current => current.id === id && current.type === type
-    );
-  const set = (next: unknown) => {
-    if (writable() && data.cellValueGet(row, id) === value)
-      data.cellValueChange(row, id, next);
-  };
-  const change = (e: Event) => {
-    const input = e.currentTarget as HTMLInputElement;
-    if (type === 'checkbox') return set(input.checked);
-    if (type === 'number') return set(input.value ? input.valueAsNumber : null);
-    if (type === 'date')
-      return set(
-        input.value ? new Date(input.value + 'T00:00:00').getTime() : null
-      );
-    if (type === 'rich-text') return set(new Text(input.value));
-    if (type === 'select') return set(input.value || null);
-    set(input.value);
+  const edit = captureDatabaseProperty(db, row, id, canWrite, writer, data);
+  const writable = edit.writable;
+  const set = async (next: unknown) =>
+    writable() && (await authorize()) && edit.write(next);
+  const change = async (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    let next: unknown = input.value;
+    if (type === 'checkbox') next = input.checked;
+    else if (type === 'number') next = input.value ? input.valueAsNumber : null;
+    else if (type === 'progress') next = input.value ? input.valueAsNumber : 0;
+    else if (type === 'date')
+      next = input.value ? new Date(input.value + 'T00:00:00').getTime() : null;
+    else if (type === 'select') next = input.value || null;
+    if (!(await set(next)) && input.isConnected) {
+      // Never restore a value captured before read access might have been revoked.
+      if (input.type === 'checkbox') input.checked = false;
+      else input.value = '';
+    }
   };
   if (type === 'checkbox')
     return html`<input
@@ -179,16 +182,24 @@ function databaseCell(
     const choices = options(column);
     const selected = displayValue(column, value) || '—';
     if (!writable() || !choices.length) return html`<span>${selected}</span>`;
-    const toggle = (choice: string, event: Event) => {
-      if (!writable()) return;
-      // Apply only this tag to the current cell, including changes made
-      // in other views since the picker opened.
-      const current = data.cellValueGet(row, id);
-      if (!Array.isArray(current)) return;
-      const ids = new Set(current);
-      if ((event.currentTarget as HTMLInputElement).checked) ids.add(choice);
+    const toggle = async (choice: string, event: Event) => {
+      const checked = (event.currentTarget as HTMLInputElement).checked;
+      if (!writable() || !(await authorize())) return;
+      // Capture again after authorization: this operation applies just one
+      // tag, rather than replacing tags edited elsewhere since opening.
+      const latest = captureDatabaseProperty(
+        db,
+        row,
+        id,
+        canWrite,
+        writer,
+        data
+      );
+      if (!Array.isArray(latest.value)) return;
+      const ids = new Set(latest.value);
+      if (checked) ids.add(choice);
       else ids.delete(choice);
-      data.cellValueChange(row, id, [...ids]);
+      latest.write([...ids]);
     };
     return html`<details class="ld-tags">
       <summary aria-label=${name}>${selected}</summary>
@@ -204,19 +215,15 @@ function databaseCell(
       )}
     </details>`;
   }
-  if (type === 'rich-text' && value instanceof Text)
-    return textField(
-      name,
-      value,
-      () => writable() && data.cellValueGet(row, id) === value
-    );
-  if (['rich-text', 'number', 'date', 'text', 'link'].includes(type)) {
+  if (
+    ['rich-text', 'number', 'progress', 'date', 'text', 'link'].includes(type)
+  ) {
     const current = type === 'date' ? localDate(value) : String(value ?? '');
     return html`<input
       aria-label=${name}
-      type=${type === 'rich-text' || type === 'link' ? 'text' : type}
+      type=${type === 'rich-text' || type === 'link' ? 'text' : type === 'progress' ? 'number' : type}
       step="any"
-      .value=${current}
+      .value=${live(current)}
       ?readonly=${!writable()}
       @change=${change}
     />`;
@@ -227,7 +234,9 @@ function databaseCell(
 export function renderDatabase(
   db: DatabaseBlockModel,
   settings: LinkedProps,
-  canWrite: CanWrite
+  canWrite: CanWrite,
+  authorize: Authorize,
+  writer: string
 ) {
   const data = new DatabaseBlockDataSource(db);
   const columns = db.props.columns.filter(
@@ -241,19 +250,24 @@ export function renderDatabase(
     ),
   }));
   const rows = filterRows(records, settings.filter, settings.order);
-  const writable = () => canWrite() && !data.readonly$.value;
+  const writable = () => canWrite() && !db.store.readonly;
   const title = (rowId: string) => {
-    const row = db.store.getModelById(rowId);
-    return row?.text
-      ? textField(
-          label('title'),
-          row.text,
-          () => writable() && row.parent?.id === db.id
-        )
-      : nothing;
+    const edit = captureDatabaseTitle(db, rowId, writable);
+    const change = async (event: Event) => {
+      const input = event.currentTarget as HTMLInputElement;
+      const value = input.value;
+      if ((!(await authorize()) || !edit.write(value)) && input.isConnected)
+        input.value = '';
+    };
+    return html`<input
+      aria-label=${label('title')}
+      .value=${live(edit.value)}
+      ?readonly=${!edit.writable()}
+      @change=${change}
+    />`;
   };
-  const add = () => {
-    if (!writable()) return;
+  const add = async () => {
+    if (!writable() || !(await authorize()) || !writable()) return;
     data.rowAdd('end');
   };
   const content =
@@ -273,7 +287,7 @@ export function renderDatabase(
                 r =>
                   html`<tr>
                     <td>${title(r.id)}</td>
-                    ${columns.map(c => html`<td>${databaseCell(db, data, r.id, c, canWrite)}</td>`)}
+                    ${columns.map(c => html`<td>${databaseCell(db, data, r.id, c, canWrite, authorize, writer)}</td>`)}
                   </tr>`
               )}
             </tbody>
@@ -287,7 +301,7 @@ export function renderDatabase(
             r => r.id,
             r => html`<article>
               <div class="ld-name">${title(r.id)}</div>
-              ${columns.map(c => html`<label><span>${c.name}</span>${databaseCell(db, data, r.id, c, canWrite)}</label>`)}
+              ${columns.map(c => html`<label><span>${c.name}</span>${databaseCell(db, data, r.id, c, canWrite, authorize, writer)}</label>`)}
             </article>`
           )}
         </div>`;

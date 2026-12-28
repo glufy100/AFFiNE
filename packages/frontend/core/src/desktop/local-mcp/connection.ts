@@ -165,7 +165,9 @@ class Connection {
           (call.name === 'batch_canvas' ||
             call.name === 'batch_blocks' ||
             call.name === 'batch_spreadsheet' ||
-            call.name === 'bind_canvas_label') &&
+            call.name === 'bind_canvas_label' ||
+            call.name === 'create_report_template' ||
+            call.name === 'change_cell_representation') &&
           call.args.preview !== false
         )
       )

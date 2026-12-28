@@ -310,6 +310,37 @@ The current workspace must permit reading both pages. If the source is missing, 
 
 For large reports, check `warnings`. Record views show up to 100 rows and 1,000 cells. Dashboards aggregate the filtered rows and display up to 12 widgets and 50 groups per chart, combining any remaining ring segments. `LINKED_VIEW_TRUNCATED` marks shortened views. Sources above 100 properties or 100,000 row-property pairs show a size summary with `LINKED_SOURCE_LIMIT`. Use a smaller area for canvases with more than 16 external source pages.
 
+## Know what changed since your previous visit
+
+Use `list_document_changes` to compare the current **content revisions** of pages, including edits made in the regular AFFiNE editor, the local MCP, and synced updates that have arrived locally. This is distinct from `list_history`, which retains recent MCP actions and undo information during a session.
+
+1. Call `list_document_changes` without a checkpoint. Collect the returned `checkpoint.entries`, following every `nextOffset` (up to 30 candidate pages per call). The initial scan is a baseline, not an assertion that all documents were edited.
+2. Keep the checkpoint in your own client: `{"workspaceId":"W","entries":[{"docId":"D","revision":"..."}]}`. It contains only IDs and revision fingerprints, not document content. A checkpoint can cover up to 2,000 entries. No background history or cross-session storage is created by AFFiNE.
+3. On the next visit, pass that saved checkpoint in `checkpoint` and follow offsets. Read only entries in `results`: `changed` means the content revision differs; `newlyObserved` means the previous baseline did not contain a readable revision. The latter does not necessarily mean a new document was created.
+4. Build a fresh checkpoint from the returned pages once the scan is complete. Use the same workspace and scope, and restart a scan if the workspace's document list changes while paging.
+
+The tool loads authorized page revisions locally but does not return their bodies. It never reports old IDs that are now inaccessible or trashed. Missing/unloaded pages are not evidence of deletion. It is a bounded comparison of present content, not a complete event log, attribution of authors, or a guarantee that a remote change has finished synchronizing. A folder, tag, or single page can be used to narrow the scan.
+
+## Generate a network practical report/template
+
+`create_report_template` prepares a reusable report on a **new page** with editable native notes, a topology of shapes and connectors in Endless, and an addressing sheet in Tableur. Creation and editing grants are required. For example:
+
+```json
+{
+  "title": "TP — VLAN et routage",
+  "locale": "fr",
+  "asTemplate": true,
+  "equipment": [
+    { "key": "sw", "name": "SW1", "address": "192.0.2.1/24", "role": "Switch" },
+    { "key": "pc", "name": "PC1", "address": "192.0.2.2/24" }
+  ],
+  "links": [{ "from": "sw", "to": "pc", "label": "Ethernet" }],
+  "preview": true
+}
+```
+
+Review the headings, cells and diagram operations in the preview. To create, submit the same plan with `preview:false` and the returned `expectedPlan`. Set `asTemplate:false` for an ordinary report rather than a reusable native template. The default section prompts deliberately do not invent measurements, network configurations, commands or test results. Omit equipment to receive two labeled placeholders (without invented IP addresses); provide a list of equipment and connections for a specific topology. The diagram names are linked to the equipment-name cells of the addressing sheet, and a template duplicate retargets the links to its own sheet. Other diagram properties and addressing columns are independently editable. Reuse an existing saved report template with the native `use_template` tool.
+
 ## Connect data across pages
 
 1. Ask Codex to find the **Sales data** page and the **Dashboard** page in the same workspace. You need read permission on the source. Keep creation and editing enabled for the following steps.
@@ -317,7 +348,29 @@ For large reports, check `warnings`. Record views show up to 100 rows and 1,000 
 3. Ask it to use `reference_chart` with that same chart ID in the Dashboard note and on its canvas. Change B2 on Sales data and check the three views. A standalone chart retains its own data.
 4. Ask Codex to link a matching empty rectangle to the source sheet via `batch_spreadsheet`. To link a native database, select the database ID and column IDs returned by `list_chart_sources` instead of a source range. Reserve enough destination rows for the records and the header. Each link has a fixed destination size. Edit the original data to update all views. Formulas such as `=SUM(B2:B12)` can use the projected cells.
 
-Linked cells are read-only. Use `unlink` with the exact destination range to remove a link. The destination stores the reference. The client resolves values while it has access to the source page. A missing source displays `#REF!`. Link directly to the original range to avoid chains. One sheet can hold up to 32 linked ranges totalling 50,000 cells.
+Linked cells are read-only through the direct local MCP cell-write APIs. In the interactive editor, a linked literal spreadsheet cell can write through to its authorized original unless another representation owns exclusive authority. Formula results and database projections stay read-only. See [Dynamic spreadsheet representations](dynamic-sheet-authority.md). Use `unlink` with the exact destination range to remove a link. The destination stores the reference. The client resolves values while it has access to the source page. A missing source displays `#REF!`. Link directly to the original range to avoid chains. One sheet can hold up to 32 linked ranges totalling 50,000 cells.
+
+### Write through one linked representation or select its source of truth
+
+Ordinary `write_cells` and `batch_spreadsheet` target the original sheet: they do not write through linked ranges, and they reject a cell if another representation owns exclusive authority. To edit a direct linked **literal** or a bound native shape label through its actual representation, use these explicit tools.
+
+```json
+{
+  "docId": "destination-page",
+  "representation": { "kind": "spreadsheet", "cell": "C3" },
+  "action": "select_authority",
+  "preview": true
+}
+```
+
+Call `change_cell_representation` with the example above. Use `{"kind":"shape","elementId":"shape-id"}` to select an actual previously bound shape; use `{"kind":"spreadsheet","cell":"C3","view":"canvas-grid"}` for a placed embedded sheet (otherwise view defaults to the normal spreadsheet).
+
+- `inspect_cell_representation` with the same document and representation returns the canonical cell and value, with `authority` equal to `shared`, `selected`, or `other`. Its writeability indicator is advisory: previews verify current edit access.
+- `select_authority` transfers exclusive editing to this verified representation. `release_authority` restores shared editing from the selected representation or original sheet. `write` with a literal `value` changes the canonical cell only; other views remain synchronized, and ordinary source writes cannot override another representation's authority.
+- To apply the preview, keep its operation unchanged and set `preview:false`, `expectedRevision` to the returned `revision`, `expectedSourceRevision` to the returned `sourceRevision`, and `expectedSourceDocId` to the returned `sourceDocId`. Both pages must remain readable, editable, and unchanged. Preview never mutates either page.
+- If returned, save `changeId` and `undoDocId`: undo uses the canonical source ID, validates the two original revisions and both pages' permissions, and refuses after an intervening edit. All three write grants are required by `undo_change`.
+
+This adapter is limited to the normal/embedded sheet, direct single-cell sheet range links and actual bound shapes. Formula results, native database projections, overlapping or multi-hop links, missing sources or locked/covered cells, invalid validation values, and arbitrary writer IDs cannot be edited with it. Chart definitions/settings and linked batch writes are not supported by this adapter. There is no claim of server-side exclusive locking against older clients or concurrent offline edits.
 
 ### Share the chart itself across pages
 
@@ -332,9 +385,13 @@ To keep the same series, colors, type, axes and data in several places, keep one
 }
 ```
 
-Repeat with `canvas` or `spreadsheet` as the placement. Cross-page placement requires creation and editing enabled and permission to update both pages. AFFiNE marks the original as referenced. Edit the original to update the read-only views. The original can contain its own values or get its data from another page. To give each chart independent styling while sharing only the cells, use the sheet source in `create_chart` instead.
+Repeat with `canvas` or `spreadsheet` as the placement. Cross-page placement requires creation and editing enabled and permission to update both pages. AFFiNE marks the original as referenced. Edit the original to update all placements. A referenced chart definition remains read-only in other placements; a range-based chart Data tab can edit the authorized literal source cells when authority permits. The original can contain its own values or get its data from another page. To give each chart independent styling while sharing only the cells, use the sheet source in `create_chart` instead.
 
 Use `list_charts` to inspect the original definition and placements. The MCP refuses to remove an original still in use. Remove dependent placements and the destination's shared reference before removing the original. If the source is inaccessible, check permission on the original and its data page.
+
+### Schedule views
+
+Create a linked view with layout `gantt`, `calendar` or `kanban`. Choose a native database, page table or populated spreadsheet as source using the same existing source conventions. Use `ganttFields` when header/property names do not match the default task fields. The views use live source values, not a static diagram. See [the scheduling guide](dynamic-schedules.md) for fields, calculations, editing and limitations.
 
 ## Preview and check spreadsheet edits
 
@@ -424,7 +481,7 @@ The bridge uses standard input and output and a private local socket or named pi
 
 ## Desktop and server connections
 
-The desktop bridge exposes up to 95 tools in a local workspace or 100 in a synced workspace, depending on permissions. It works without installing a server update.
+The desktop bridge exposes up to 99 tools in a local workspace or 104 in a synced workspace, depending on permissions. It works without installing a server update.
 
 The separate server MCP endpoint has its own authentication, access rules and deployment. The extended server offers 13 read tools covering document lists, search, note text, blocks, canvas, charts, chart sources, attachment metadata, database rows, sheet ranges, sheet search, CSV and Markdown. It reads stored workspace data. It does not provide the desktop editing and automation suite. Installing the Mac app does not upgrade a remote server.
 
@@ -438,6 +495,6 @@ The separate server MCP endpoint has its own authentication, access rules and de
 - `list_canvas_presets` takes an optional query. Use a returned `id` as `preset` in shape creation, styling or batch shape operations. The native shape palette also has a categorized Diagram library. Presets are editable native shapes, not a third-party stencil pack.
 - `export_canvas_component` takes explicit element IDs or groups and an optional destination `origin:[x,y]`. Returns `affine-component-v1` with new temporary keys, editable operations and warnings. Only native shapes/internal links are reconstructed. Other members, foreign references, live-source values and external links are not included. Preview the operations using `batch_canvas`, then apply with the expected revision. Optional `drawio:true` provides uncompressed Draw.io XML; `parse_drawio_canvas` converts basic uncompressed XML to the same operations, with warnings. No full Draw.io model fidelity or compressed imports are claimed.
 - `draw_path` accepts `pen:pen|pencil|fountain|marker` and an optional pressure array (one normalized value per point). Native pen menu offers these styles. Hold Shift before beginning an eraser drag to cut ungrouped, unrotated brush strokes; locked/unsupported strokes are untouched. Partial erasure is sampled and bounded. Existing highlighter remains separate.
-- `bind_canvas_label` links an unlocked shape to a cell of a readable page in the active workspace. Example: `{docId:"diagram",elementId:"shape",action:"link",sourceDocId:"inventory",cell:"A2",prefix:"IP "}`. Preview by default, apply with `preview:false` and the current expected revision. `action:"unlink"` restores the static label. Values are local authorized projections, never stored in the destination or written back to the source; inaccessible source displays a placeholder. This covers a single sheet cell, not arbitrary fields or direct database rows.
+- `bind_canvas_label` links an unlocked shape to a cell of a readable page in the active workspace. Example: `{docId:"diagram",elementId:"shape",action:"link",sourceDocId:"inventory",cell:"A2",prefix:"IP "}`. Preview by default, apply with `preview:false` and the current expected revision. `action:"unlink"` restores the static label. Values are authorized projections and are not stored in the destination. Literal write-through is available via the explicit cell-representation adapter. Before unlinking or rebinding the cell, release/transfer exclusive authority; if the previous source is unreadable, AFFiNE refuses to change its binding because it cannot verify that authority. The original source sheet can reclaim authority when the owner is unavailable. New cross-page bindings are not included in generic single-page undo (which could orphan a later exclusive owner); use another preview to rebind. This covers a single sheet cell, not arbitrary fields or direct database rows.
 - Connectors also accept `jumpRadius` (0–32); optional bridges are bounded and apply to proper polyline crossings, not Bézier curves. The toolbar exposes the bridge toggle.
 - `export_canvas` in SVG format may opt in to `embedImages:true` for compatible local PNG/JPEG/WebP bitmaps. Total embedded data is bounded; placeholders remain for oversized/unavailable images. Other elements remain vector, and `embeddedRaster` reports whether a bitmap is actually included.

@@ -4,6 +4,7 @@ import { Doc } from 'yjs';
 import {
   readSpreadsheet,
   restoreSpreadsheet,
+  spreadsheetForDuplicate,
   spreadsheetKey,
   spreadsheetMap,
 } from './spreadsheet-storage';
@@ -47,4 +48,28 @@ describe('spreadsheet snapshots', () => {
     expect(readSpreadsheet(copy)).toEqual({ ...legacy, B1: '9' });
     expect(readSpreadsheet(source)).toEqual(legacy);
   });
+});
+
+it('retargets a copied topology to its own sheet without stale authority or nonexistent shapes', () => {
+  const label = (sourceDocId: string) =>
+    JSON.stringify({ sourceDocId, cell: 'A2' });
+  const before = {
+    A2: 'Switch',
+    'shape-label:a': label('original'),
+    'shape-label:b': label('external'),
+    'shape-label:missing': label('original'),
+    'authority:A2': JSON.stringify(['original', 'shape:a', 'A2']),
+  };
+  const duplicate = spreadsheetForDuplicate(
+    before,
+    'original',
+    'copy',
+    id => id !== 'missing'
+  );
+  expect(duplicate).toEqual({
+    A2: 'Switch',
+    'shape-label:a': label('copy'),
+    'shape-label:b': label('external'),
+  });
+  expect(before['shape-label:a']).toBe(label('original'));
 });

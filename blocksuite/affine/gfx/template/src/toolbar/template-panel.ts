@@ -14,7 +14,11 @@ import {
 import { EdgelessDraggableElementController } from '@blocksuite/affine-widget-edgeless-toolbar';
 import type { Bound } from '@blocksuite/global/gfx';
 import { WithDisposable } from '@blocksuite/global/lit';
-import type { BlockComponent } from '@blocksuite/std';
+import {
+  type BlockComponent,
+  type BlockStdScope,
+  ConfigExtensionFactory,
+} from '@blocksuite/std';
 import { GfxControllerIdentifier } from '@blocksuite/std/gfx';
 import { baseTheme } from '@toeverything/theme';
 import { css, html, LitElement, nothing, unsafeCSS } from 'lit';
@@ -27,6 +31,12 @@ import { builtInTemplates } from './builtin-templates.js';
 import { defaultPreview, Triangle } from './cards.js';
 import type { Template } from './template-type.js';
 import { cloneDeep } from './utils.js';
+
+// Host applications can substitute a native editable representation for a
+// named bundled template. No app-specific blocks or dependencies belong here.
+export const nativeTemplateInsert = ConfigExtensionFactory<{
+  insert(std: BlockStdScope, template: Template, bound: Bound): boolean;
+}>('native-template-insert');
 
 function toSvgPreviewDataUrl(svg: string) {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -294,6 +304,12 @@ export class EdgelessTemplatePanel extends WithDisposable(LitElement) {
     );
 
     try {
+      if (
+        this.edgeless.std
+          .getOptional(nativeTemplateInsert.identifier)
+          ?.insert(this.edgeless.std, template, bound)
+      )
+        return;
       const { assets } = template;
 
       if (assets) {

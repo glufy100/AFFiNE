@@ -10,6 +10,8 @@ import {
 } from '@affine/core/components/spreadsheet/csv';
 import { setCellStyle } from '@affine/core/components/spreadsheet/format';
 import {
+  canonicalCellWritable,
+  cellAuthority,
   linkedCell,
   links,
   projections,
@@ -61,6 +63,12 @@ function checkWrites(map: ReturnType<typeof spreadsheetMap>) {
         field: 'cell',
         cell,
       });
+    if (!canonicalCellWritable(map, cell))
+      throw new McpError(
+        'Another representation is the source of truth.',
+        'CELL_LOCKED',
+        { cell, field: 'cell' }
+      );
     const cover = merged.find(r => contains(r, pos) && cellAt(r.a) !== cell);
     if (cover || map.get('locked:' + cell) === '1')
       throw new McpError(
@@ -191,6 +199,16 @@ export function sheetTool(
           raw: raw.slice(0, 1000),
           value: value.slice(0, 1000),
           checked: sheetCheckboxState(map, cell),
+          authority: (() => {
+            const owner = cellAuthority(map, cell);
+            // A linked view's raw writer identity includes another page ID
+            // that a source-only reader may not be authorized to know.
+            return owner === undefined
+              ? 'shared'
+              : owner === 'sheet' || owner === 'canvas-grid'
+                ? owner
+                : 'other';
+          })(),
           truncated: raw.length > 1000 || value.length > 1000,
         });
     }

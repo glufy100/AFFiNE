@@ -9,7 +9,18 @@ import {
   validChartRanges,
 } from './chart-model';
 import type { ChartDataView } from './chart-view';
-import { linkedCell, projections } from './live-values';
+import {
+  canonicalCellWritable,
+  canWriteLiveCell,
+  cellAuthority,
+  linkedCell,
+  links,
+  liveCellAuthority,
+  projections,
+  setSourceExclusive,
+  toggleLiveCellAuthority,
+  writeLiveCell,
+} from './live-values';
 import {
   address,
   coordinates,
@@ -18,7 +29,7 @@ import {
   sheetRows,
 } from './model';
 import { editSheet } from './sheet-history';
-import { writePolicy } from './sheet-layout';
+import { contains, region, writePolicy } from './sheet-layout';
 
 function extend(source: string) {
   const range = chartRange(source);
@@ -62,7 +73,8 @@ export function sheetChartData(
   key: string | undefined,
   chart: SheetChart,
   readonly: boolean,
-  canWrite = () => true
+  canWrite = () => true,
+  view?: string
 ): ChartDataView {
   if (chart.kind === 'snapshot')
     return {
@@ -87,6 +99,8 @@ export function sheetChartData(
     ? projections(map)?.sources.get(sourceDocId)
     : undefined;
   const readOnly = readonly || !!sourceDocId;
+  const previous = key && map.get(key);
+  const stillCurrent = () => canWrite() && (!key || map.get(key) === previous);
   const fields: [string, string[]][] = [
     [
       type === 'scatter' ? 'X' : I18n['com.affine.spreadsheet.chart.label'](),
@@ -127,28 +141,101 @@ export function sheetChartData(
     cells: active.map(([, range]) => {
       const address = range[index];
       if (!address) return { value: '' };
-      if (sourceDocId) return { value: source?.(address) ?? '#REF!' };
-      const projected = linkedCell(map, address);
-      if (projected !== undefined) return { value: projected };
+      const position = coordinates(address);
+      const reserved =
+        !!position &&
+        links(map).some(link => {
+          const area = region(link.range);
+          return area && contains(area, position);
+        });
+      const projected = sourceDocId
+        ? (source?.(address) ?? '#REF!')
+        : linkedCell(map, address);
+      if (projected !== undefined || reserved) {
+        const authority =
+          !readonly && view
+            ? liveCellAuthority(map, address, view, sourceDocId)
+            : undefined;
+        return {
+          value: projected ?? '#REF!',
+          write:
+            !readonly && canWriteLiveCell(map, address, sourceDocId, view)
+              ? (value: string) =>
+                  stillCurrent()
+                    ? writeLiveCell(
+                        map,
+                        address,
+                        value,
+                        projected ?? '#REF!',
+                        sourceDocId,
+                        stillCurrent,
+                        view
+                      )
+                    : false
+              : undefined,
+          authority:
+            authority?.editable && view
+              ? {
+                  selected: authority.selected,
+                  toggle: () =>
+                    stillCurrent()
+                      ? toggleLiveCellAuthority(
+                          map,
+                          address,
+                          view,
+                          sourceDocId,
+                          stillCurrent
+                        )
+                      : false,
+                }
+              : undefined,
+        };
+      }
       const checked = sheetCheckboxState(map, address);
+      const writer = view ?? 'anonymous-view';
+      const formula = (map.get(address) ?? '').trimStart().startsWith('=');
+      const selected = cellAuthority(map, address) === writer;
+      const expectedAuthority = cellAuthority(map, address);
       return {
         type: checked === undefined ? undefined : ('checkbox' as const),
         value:
           checked !== undefined && !readonly
             ? String(checked)
             : (map.get(address) ?? ''),
-        write: readonly
-          ? undefined
-          : (value: string) => {
-              if (!canWrite() || (key && !map.has(key))) return false;
-              if (!writePolicy(map)(address, value)) return false;
-              editSheet(map, () => setSheetCell(map, address, value));
-              return true;
-            },
+        write:
+          readonly || !canonicalCellWritable(map, address, writer) || formula
+            ? undefined
+            : (value: string) => {
+                if (
+                  !stillCurrent() ||
+                  value.trimStart().startsWith('=') ||
+                  (map.get(address) ?? '').trimStart().startsWith('=')
+                )
+                  return false;
+                if (!writePolicy(map, writer)(address, value)) return false;
+                editSheet(map, () => setSheetCell(map, address, value, writer));
+                return true;
+              },
+        authority:
+          !readonly && view && !formula
+            ? {
+                selected,
+                toggle: () => {
+                  if (
+                    !stillCurrent() ||
+                    cellAuthority(map, address) !== expectedAuthority
+                  )
+                    return false;
+                  editSheet(map, () =>
+                    setSourceExclusive(map, address, !selected, writer)
+                  );
+                  return true;
+                },
+              }
+            : undefined,
       };
     }),
   }));
-  const previous = key && map.get(key);
   const next = !readOnly && previous && appendChartRow(chart.options);
   return {
     columns: active.map(([name]) => name),

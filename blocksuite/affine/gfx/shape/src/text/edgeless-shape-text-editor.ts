@@ -61,6 +61,15 @@ export function mountShapeTextEditor(
     return;
   }
 
+  // A projected label is a view, not the hidden local text. Route editing
+  // through the host's authorized source editor, or leave it read-only.
+  if (updatedElement.liveLabel !== undefined) {
+    if (!edgeless.std.store.readonly && !updatedElement.isLocked()) {
+      updatedElement.editLiveLabel?.();
+    }
+    return;
+  }
+
   gfx.tool.setTool(DefaultTool);
   gfx.selection.set({
     elements: [updatedElement.id],

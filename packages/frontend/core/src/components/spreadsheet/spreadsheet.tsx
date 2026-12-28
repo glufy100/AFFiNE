@@ -153,7 +153,10 @@ export function SpreadsheetIntegrations({
     }
     function attach(block: BlockComponent) {
       const { id, flavour } = block.model;
-      if (mode === 'page' && flavour === 'affine:table') {
+      if (
+        (mode === 'page' || mode === 'edgeless') &&
+        flavour === 'affine:table'
+      ) {
         detach(id);
         mounted.set(id, mountTableReferences(block, editor, readonly));
       }

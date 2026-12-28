@@ -50,6 +50,80 @@ describe('local MCP', () => {
     ).toBeUndefined();
   });
 
+  it('exposes document change checkpoints with read access and requires both write grants for report templates', () => {
+    expect(parseCall('list_document_changes', {}, read)?.permission).toBe(
+      'read'
+    );
+    expect(
+      parseCall(
+        'list_document_changes',
+        {
+          checkpoint: {
+            workspaceId: 'w',
+            entries: [{ docId: 'd', revision: 'r' }],
+          },
+        },
+        read
+      )?.call.name
+    ).toBe('list_document_changes');
+    const args = { title: 'TP Réseau', preview: true };
+    expect(parseCall('create_report_template', args, read)).toBeUndefined();
+    expect(parseCall('create_report_template', args, create)).toBeUndefined();
+    expect(
+      parseCall('create_report_template', args, { ...create, edit: true })
+        ?.requiredGrants
+    ).toEqual(['create', 'edit']);
+    expect(
+      parseCall(
+        'create_report_template',
+        { ...args, expectedPlan: 'invalid' },
+        { ...create, edit: true }
+      )
+    ).toBeUndefined();
+    const view = {
+      docId: 'd',
+      sourceDocId: 's',
+      layout: 'gantt',
+      ganttFields: { start: 'B', duration: 'C', progress: '' },
+    };
+    expect(parseCall('create_view', view, create)?.call.args).toEqual(view);
+  });
+
+  it('authorizes read inspection independently and rejects spoofed writer IDs in representation edits', () => {
+    const args = {
+      docId: 'D',
+      representation: { kind: 'spreadsheet', cell: 'A1', view: 'sheet' },
+    };
+    expect(
+      parseCall('inspect_cell_representation', args, read)?.permission
+    ).toBe('read');
+    const write = { ...args, action: 'select_authority' };
+    expect(
+      parseCall('change_cell_representation', write, read)
+    ).toBeUndefined();
+    const edit = { ...read, edit: true };
+    expect(
+      parseCall('change_cell_representation', write, edit)?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_cell_representation',
+        { ...write, writer: 'sheet' },
+        edit
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_cell_representation',
+        {
+          ...write,
+          representation: { ...write.representation, writer: 'sheet' },
+        },
+        edit
+      )
+    ).toBeUndefined();
+  });
+
   it('keeps creation, editing and deletion independent in discovery and execution', () => {
     const grants = { create: true, edit: true, delete: true };
     const catalog = describeTools(grants);

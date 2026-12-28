@@ -49,6 +49,123 @@ export function chartReferences(map: SheetMap) {
 export function protectedChart(map: SheetMap, key: string) {
   return map.has('chart-protected:' + key);
 }
+// A writer capability exists only while its authorized source handles are
+// mounted. It is never serialized into a destination document.
+export type CellWriter = {
+  canWrite(cell: string, sourceDocId?: string, view?: string): boolean;
+  authority(
+    cell: string,
+    view: string,
+    sourceDocId?: string
+  ): { selected: boolean; editable: boolean };
+  setAuthority(
+    cell: string,
+    view: string,
+    sourceDocId?: string,
+    stillCurrent?: () => boolean
+  ): Promise<boolean>;
+  write(
+    cell: string,
+    value: string,
+    expected: string,
+    sourceDocId?: string,
+    stillCurrent?: () => boolean,
+    view?: string
+  ): Promise<boolean>;
+};
+const writers = new WeakMap<SheetMap, CellWriter>();
+
+export function registerCellWriter(map: SheetMap, writer: CellWriter) {
+  writers.set(map, writer);
+  return () => {
+    if (writers.get(map) === writer) writers.delete(map);
+  };
+}
+
+export function canWriteLiveCell(
+  map: SheetMap,
+  cell: string,
+  sourceDocId?: string,
+  view?: string
+) {
+  return writers.get(map)?.canWrite(cell, sourceDocId, view) === true;
+}
+
+export function writeLiveCell(
+  map: SheetMap,
+  cell: string,
+  value: string,
+  expected: string,
+  sourceDocId?: string,
+  stillCurrent?: () => boolean,
+  view?: string
+) {
+  return (
+    writers
+      .get(map)
+      ?.write(cell, value, expected, sourceDocId, stillCurrent, view) ??
+    Promise.resolve(false)
+  );
+}
+
+// The authority is stored beside the canonical cell, not in a linked
+// view. The canonical sheet is identified by the key's Y.Doc and cell.
+// Remote representations use deterministic document/view/cell identities.
+export function cellAuthority(map: SheetMap, cell: string) {
+  return map.get('authority:' + cell);
+}
+
+export function sourceExclusive(map: SheetMap, cell: string) {
+  return cellAuthority(map, cell) !== undefined;
+}
+
+export function canonicalCellWritable(
+  map: SheetMap,
+  cell: string,
+  writer = 'sheet'
+) {
+  const authority = cellAuthority(map, cell);
+  return authority === undefined || authority === writer;
+}
+
+export function setSourceExclusive(
+  map: SheetMap,
+  cell: string,
+  exclusive: boolean,
+  writer = 'sheet'
+) {
+  const key = 'authority:' + cell;
+  if (exclusive) map.set(key, writer);
+  else map.delete(key);
+}
+
+export function liveCellAuthority(
+  map: SheetMap,
+  cell: string,
+  view: string,
+  sourceDocId?: string
+) {
+  return (
+    writers.get(map)?.authority(cell, view, sourceDocId) ?? {
+      selected: false,
+      editable: false,
+    }
+  );
+}
+
+export function toggleLiveCellAuthority(
+  map: SheetMap,
+  cell: string,
+  view: string,
+  sourceDocId?: string,
+  stillCurrent?: () => boolean
+) {
+  return (
+    writers.get(map)?.setAuthority(cell, view, sourceDocId, stillCurrent) ??
+    Promise.resolve(false)
+  );
+}
+
 type Values = {
   charts?: Map<string, SheetChart>;
   cells: Map<string, string>;

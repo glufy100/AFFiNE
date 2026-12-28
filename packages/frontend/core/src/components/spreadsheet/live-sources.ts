@@ -11,17 +11,24 @@ import {
   tableChartSnapshot,
 } from '../../blocksuite/chart/table-source';
 import { observeSource } from '../../blocksuite/linked-data/source';
+import { setSheetCell } from './cell-checkbox';
 import { chartsIn, readSheetChart, type SheetChart } from './chart-model';
 import { ownChartSnapshot } from './chart-own-data';
+import { openLiveShapeLabelEditor } from './live-shape-editor';
 import {
+  canonicalCellWritable,
+  cellAuthority,
   chartReference,
   chartReferences,
   links,
   publish,
+  registerCellWriter,
+  setSourceExclusive,
   shapeLabelBindings,
 } from './live-values';
-import { address, calculateSheet, type SheetMap } from './model';
-import { region } from './sheet-layout';
+import { address, calculateSheet, coordinates, type SheetMap } from './model';
+import { editSheet } from './sheet-history';
+import { cellAt, contains, merges, region, writePolicy } from './sheet-layout';
 
 // The destination only stores IDs. Resolve an original block or sheet
 // definition from its authorized store; never follow another alias.
@@ -93,9 +100,178 @@ function createBinding(
     previous = '',
     dirty = false;
   const projectedShapes = new Set<ShapeElementModel>();
+  const editableSources = new Set<string>();
+  function target(
+    cell: string,
+    sourceDocId?: string,
+    view?: string,
+    checkAuthority = true
+  ) {
+    const pos = coordinates(cell);
+    if (!pos) return;
+    let id = sourceDocId;
+    let key = cell;
+    if (!id) {
+      const matching = links(map).filter(link => {
+        const range = region(link.range);
+        return range && contains(range, pos);
+      });
+      // Database projections and ambiguous overlaps are read-only until
+      // stable row identities and typed editing are supported.
+      if (matching.length !== 1) return;
+      const link = matching[0];
+      const range = region(link.range);
+      const original = link.sourceRange && region(link.sourceRange);
+      if (!range || !original || link.databaseId) return;
+      const row = original.a.row + pos.row - range.a.row;
+      const column = original.a.column + pos.column - range.a.column;
+      if (row > original.b.row || column > original.b.column) return;
+      key = address(row, column);
+      id = link.sourceDocId;
+    }
+    const source = id === store.id ? store : handles.get(id);
+    if (!source || source.readonly || store.readonly) return;
+    if (id !== store.id && !editableSources.has(id)) return;
+    const canonical = spreadsheetMap(source.spaceDoc);
+    // Do not follow a second link, replace a formula, or bypass locks.
+    const raw = canonical.get(key) ?? '';
+    // Only explicit view identities can own an alias lock. Anonymous
+    // readers (e.g. charts/shape labels) can edit only if no lock exists.
+    const writer = view ? JSON.stringify([store.id, view, cell]) : undefined;
+    const p = coordinates(key);
+    if (
+      !p ||
+      links(canonical).some(link => {
+        const range = region(link.range);
+        return range && contains(range, p);
+      }) ||
+      canonical.get('locked:' + key) === '1' ||
+      merges(canonical).some(
+        merge => contains(merge, p) && cellAt(merge.a) !== key
+      ) ||
+      (checkAuthority &&
+        !canonicalCellWritable(canonical, key, writer ?? 'anonymous-view')) ||
+      raw.trimStart().startsWith('=')
+    )
+      return;
+    return { id, source, canonical, key, raw, writer };
+  }
+  async function validAccess(sourceId: string, token: number) {
+    const ids = new Set([store.id, sourceId]);
+    try {
+      for (const id of ids) {
+        if (!docs.list.nonTrashDocsIds$.value.includes(id)) return false;
+        if (
+          !(await guard.can('Doc_Read', id)) ||
+          !(await guard.can('Doc_Update', id))
+        )
+          return false;
+      }
+    } catch {
+      return false;
+    }
+    if (closed || token !== generation) return false;
+    for (const id of ids) {
+      if (
+        !docs.list.nonTrashDocsIds$.value.includes(id) ||
+        guard.can$('Doc_Read', id).value !== true ||
+        guard.can$('Doc_Update', id).value !== true
+      )
+        return false;
+    }
+    return true;
+  }
+  function canEdit(cell: string, sourceDocId?: string, view?: string) {
+    return !closed && !!target(cell, sourceDocId, view);
+  }
+  const unregisterWriter = registerCellWriter(map, {
+    canWrite: canEdit,
+    authority(cell, view, sourceDocId) {
+      const resolved = target(cell, sourceDocId, view, false);
+      return {
+        selected:
+          !!resolved?.writer &&
+          cellAuthority(resolved.canonical, resolved.key) === resolved.writer,
+        editable: !closed && !!resolved?.writer,
+      };
+    },
+    async setAuthority(cell, view, sourceDocId, stillCurrent) {
+      const initial = target(cell, sourceDocId, view, false);
+      if (closed || !initial?.writer || (stillCurrent && !stillCurrent()))
+        return false;
+      const expected = cellAuthority(initial.canonical, initial.key);
+      if (
+        !(await validAccess(initial.id, generation)) ||
+        (stillCurrent && !stillCurrent())
+      )
+        return false;
+      const current = target(cell, sourceDocId, view, false);
+      if (
+        !current?.writer ||
+        initial.source !== current.source ||
+        initial.key !== current.key ||
+        expected !== cellAuthority(current.canonical, current.key)
+      )
+        return false;
+      editSheet(current.canonical, () =>
+        setSourceExclusive(
+          current.canonical,
+          current.key,
+          expected !== current.writer,
+          current.writer
+        )
+      );
+      refresh();
+      return true;
+    },
+    async write(cell, value, expected, sourceDocId, stillCurrent, view) {
+      const initial = target(cell, sourceDocId, view);
+      if (
+        !initial ||
+        closed ||
+        value.trimStart().startsWith('=') ||
+        (stillCurrent && !stillCurrent())
+      )
+        return false;
+      if (
+        calculateSheet(initial.canonical, 'raw', false)(initial.key) !==
+        expected
+      )
+        return false;
+      if (
+        !(await validAccess(initial.id, generation)) ||
+        (stillCurrent && !stillCurrent())
+      )
+        return false;
+      const current = target(cell, sourceDocId, view);
+      if (
+        !current ||
+        current.source !== initial.source ||
+        current.key !== initial.key ||
+        current.raw !== initial.raw ||
+        !writePolicy(current.canonical, current.writer ?? 'anonymous-view')(
+          current.key,
+          value
+        )
+      )
+        return false;
+      editSheet(current.canonical, () =>
+        setSheetCell(
+          current.canonical,
+          current.key,
+          value,
+          current.writer ?? 'anonymous-view'
+        )
+      );
+      refresh();
+      return true;
+    },
+  });
   function clearShapeLabels() {
-    for (const shape of projectedShapes)
+    for (const shape of projectedShapes) {
+      shape.editLiveLabel = undefined;
       if (shape.liveLabel !== undefined) shape.liveLabel = undefined;
+    }
     projectedShapes.clear();
   }
   function refresh() {
@@ -199,11 +375,38 @@ function createBinding(
           (binding.suffix ?? '')
         : 'Source unavailable';
       if (shape.liveLabel !== text) shape.liveLabel = text;
+      const { sourceDocId, cell } = binding;
+      const view = 'shape:' + id;
+      shape.editLiveLabel =
+        !shape.isLocked() && !!target(cell, sourceDocId, view, false)
+          ? () => {
+              // The target and lock are checked again at submission.
+              const stillCurrent = () => {
+                const current = shapeLabelBindings(map).get(id);
+                return (
+                  surface?.getElementById(id) === shape &&
+                  !shape.isLocked() &&
+                  current?.sourceDocId === sourceDocId &&
+                  current.cell === cell
+                );
+              };
+              if (stillCurrent())
+                openLiveShapeLabelEditor(
+                  map,
+                  sourceDocId,
+                  cell,
+                  stillCurrent,
+                  view
+                );
+            }
+          : undefined;
       visited.add(shape);
     }
     for (const shape of projectedShapes)
-      if (!visited.has(shape) && shape.liveLabel !== undefined)
-        shape.liveLabel = undefined;
+      if (!visited.has(shape)) {
+        shape.editLiveLabel = undefined;
+        if (shape.liveLabel !== undefined) shape.liveLabel = undefined;
+      }
     projectedShapes.clear();
     for (const shape of visited) projectedShapes.add(shape);
     publish(map, { cells, sources, issues, charts, inaccessibleIssues });
@@ -211,6 +414,7 @@ function createBinding(
   function reset() {
     for (const fn of closeHandles) fn();
     handles.clear();
+    editableSources.clear();
     closeHandles.clear();
   }
   function sourceIds() {
@@ -284,6 +488,7 @@ function createBinding(
       source = undefined;
       checking = undefined;
       handles.delete(id);
+      editableSources.delete(id);
       sequence++;
     }
     function unavailable() {
@@ -301,9 +506,15 @@ function createBinding(
           return;
         }
         const candidate = state.store;
-        if (source === candidate || checking === candidate) return;
+        if (source === candidate || checking === candidate) {
+          if (state.editable) editableSources.add(id);
+          else editableSources.delete(id);
+          refresh();
+          return;
+        }
         detach();
         checking = candidate;
+        if (state.editable) editableSources.add(id);
         const attempt = sequence;
         // A ready event means the document synced, not that its cached read
         // right is fresh. Recheck before publishing any projected data.
@@ -413,6 +624,7 @@ function createBinding(
     sync,
     close: () => {
       closed = true;
+      unregisterWriter();
       generation++;
       reset();
       clearShapeLabels();

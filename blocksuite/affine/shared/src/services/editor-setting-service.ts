@@ -97,7 +97,33 @@ export function diagramPresetLabel(
   return preset.label;
 }
 
+const presentationLabels = {
+  previous: 'Previous slide',
+  next: 'Next slide',
+  recenter: 'Recenter current slide',
+  jump: 'Jump to slide',
+  stop: 'Stop presentation',
+  fullscreen: 'Enter full screen',
+  exitFullscreen: 'Exit full screen',
+  settings: 'Presentation settings',
+  transition: 'Slide transition',
+  instant: 'Instant',
+  fade: 'Fade',
+};
+export type PresentationLabelKey = keyof typeof presentationLabels;
+
+export function presentationLabel(
+  std: BlockStdScope,
+  key: PresentationLabelKey
+) {
+  return (
+    std.getOptional(EditorSettingProvider)?.presentationLabel?.(key) ??
+    presentationLabels[key]
+  );
+}
+
 export interface EditorSettingService {
+  presentationLabel?: (key: PresentationLabelKey) => string;
   diagramLabel?: (key: DiagramLabelKey) => string;
   placementLabel?: (key: PlacementKey) => string;
   setting$: Signal<DeepPartial<EditorSetting>>;

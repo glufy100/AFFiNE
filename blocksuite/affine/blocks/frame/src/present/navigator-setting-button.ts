@@ -1,5 +1,8 @@
 import { EdgelessLegacySlotIdentifier } from '@blocksuite/affine-block-surface';
-import { EditPropsStore } from '@blocksuite/affine-shared/services';
+import {
+  EditPropsStore,
+  presentationLabel,
+} from '@blocksuite/affine-shared/services';
 import { createButtonPopper } from '@blocksuite/affine-shared/utils';
 import { WithDisposable } from '@blocksuite/global/lit';
 import { SettingsIcon } from '@blocksuite/icons/lit';
@@ -53,6 +56,21 @@ export class EdgelessNavigatorSettingButton extends WithDisposable(LitElement) {
       color: var(--affine-text-secondary-color);
     }
 
+    select {
+      color: var(--affine-text-primary-color);
+      background: var(--affine-background-overlay-panel-color);
+      font: inherit;
+      padding: 4px;
+      border: 1px solid var(--affine-border-color);
+      border-radius: 4px;
+    }
+
+    select:focus-visible,
+    edgeless-tool-icon-button:focus-visible {
+      outline: 2px solid var(--affine-primary-color);
+      outline-offset: 2px;
+    }
+
     .divider {
       width: 100%;
       height: 16px;
@@ -90,6 +108,7 @@ export class EdgelessNavigatorSettingButton extends WithDisposable(LitElement) {
   }
 
   override disconnectedCallback(): void {
+    super.disconnectedCallback();
     this._navigatorSettingPopper?.dispose();
     this._navigatorSettingPopper = null;
   }
@@ -110,6 +129,16 @@ export class EdgelessNavigatorSettingButton extends WithDisposable(LitElement) {
         class="navigator-setting-button"
         .tooltip=${this.popperShow ? '' : 'Settings'}
         .iconSize=${'24px'}
+        tabindex="0"
+        aria-label=${presentationLabel(this.edgeless.std, 'settings')}
+        aria-expanded=${this.popperShow}
+        @keydown=${(event: KeyboardEvent) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            event.stopPropagation();
+            this._navigatorSettingPopper?.toggle();
+          }
+        }}
         @click=${() => {
           this._navigatorSettingPopper?.toggle();
         }}
@@ -150,6 +179,27 @@ export class EdgelessNavigatorSettingButton extends WithDisposable(LitElement) {
           </toggle-switch>
         </div>
 
+        <label class="item-container">
+          <span class="text">
+            ${presentationLabel(this.edgeless.std, 'transition')}
+          </span>
+          <select
+            aria-label=${presentationLabel(this.edgeless.std, 'transition')}
+            .value=${this.fadeTransition ? 'fade' : 'instant'}
+            @change=${(event: Event) =>
+              this.onFadeTransitionChange?.(
+                (event.currentTarget as HTMLSelectElement).value === 'fade'
+              )}
+          >
+            <option value="instant" ?selected=${!this.fadeTransition}>
+              ${presentationLabel(this.edgeless.std, 'instant')}
+            </option>
+            <option value="fade" ?selected=${this.fadeTransition}>
+              ${presentationLabel(this.edgeless.std, 'fade')}
+            </option>
+          </select>
+        </label>
+
         ${
           this.includeFrameOrder
             ? html` <div class="divider"></div>
@@ -181,6 +231,13 @@ export class EdgelessNavigatorSettingButton extends WithDisposable(LitElement) {
 
   @property({ attribute: false })
   accessor hideToolbar = false;
+
+  @property({ attribute: false })
+  accessor fadeTransition = false;
+
+  @property({ attribute: false })
+  accessor onFadeTransitionChange: ((enabled: boolean) => void) | undefined =
+    undefined;
 
   @property({ attribute: false })
   accessor includeFrameOrder = false;

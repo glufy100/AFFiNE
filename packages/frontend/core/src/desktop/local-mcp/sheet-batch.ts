@@ -125,7 +125,7 @@ function addLink(map: SheetMap, op: Link) {
   if (used.some(r => overlaps(box, r)))
     throw new McpError('Unlink the existing range first.');
   for (const key of map.keys()) {
-    const pos = coordinates(key);
+    const pos = coordinates(key.startsWith('authority:') ? key.slice(10) : key);
     if (pos && contains(box, pos))
       throw new McpError('Choose an empty destination.');
   }

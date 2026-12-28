@@ -22,7 +22,8 @@ export type ChartDataCell = {
   value: string;
   type?: 'text' | 'date' | 'checkbox';
   choices?: { value: string; label: string }[];
-  write?: (value: string) => boolean;
+  write?: (value: string) => boolean | Promise<boolean>;
+  authority?: { selected: boolean; toggle: () => boolean | Promise<boolean> };
 };
 
 export type ChartDataView = {
@@ -131,6 +132,23 @@ export class NotesChartView extends LitElement {
     .settings {
       background: var(--affine-background-secondary-color, #edf2fb);
       font-weight: 600;
+    }
+    .authority-cell {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .authority-cell > input:not([type='checkbox']) {
+      flex: 1;
+      min-width: 0;
+    }
+    .authority-cell > button {
+      padding: 2px 4px;
+      color: var(--affine-text-secondary-color, #666);
+    }
+    .authority-cell > button[aria-pressed='true'] {
+      color: var(--affine-primary-color, #2168d4);
+      background: var(--affine-background-secondary-color, #edf2fb);
     }
     .chart,
     .data {
@@ -281,18 +299,58 @@ export class NotesChartView extends LitElement {
     this.renderRoot.querySelector<HTMLElement>('#tab-' + tab)?.focus();
   }
 
-  private updateValue(event: Event, cell: ChartDataCell) {
+  private async updateValue(event: Event, cell: ChartDataCell) {
     const field = event.currentTarget as HTMLInputElement | HTMLSelectElement;
     const checkbox =
       field instanceof HTMLInputElement && field.type === 'checkbox';
     const value = checkbox ? String(field.checked) : field.value;
-    if (!cell.write?.(value)) {
+    const result = cell.write?.(value);
+    if (result instanceof Promise) {
+      try {
+        if (await result) return;
+      } catch {
+        // The binding was revoked or the source was closed.
+      }
+      // Do not restore a captured source value after async access changes.
+      if (checkbox) field.checked = false;
+      else field.value = '';
+      this.requestUpdate();
+      return;
+    }
+    if (!result) {
       if (checkbox) field.checked = cell.value === 'true';
       else field.value = cell.value;
     }
   }
 
   private renderCell(cell: ChartDataCell, label: string) {
+    const value = this.renderValue(cell, label);
+    const authority = cell.authority;
+    if (!authority) return value;
+    const title =
+      I18n['com.affine.spreadsheet.source-exclusive']() + ' · ' + label;
+    return html`<div class="authority-cell">
+      ${value}
+      <button
+        type="button"
+        title=${title}
+        aria-label=${title}
+        aria-pressed=${String(authority.selected)}
+        @click=${async () => {
+          try {
+            await authority.toggle();
+          } catch {
+            /* The source was closed or editing is no longer permitted. */
+          }
+          this.requestUpdate();
+        }}
+      >
+        ${authority.selected ? '●' : '○'}
+      </button>
+    </div>`;
+  }
+
+  private renderValue(cell: ChartDataCell, label: string) {
     if (!cell.write) return cell.value;
     const change = (event: Event) => this.updateValue(event, cell);
     if (cell.choices)

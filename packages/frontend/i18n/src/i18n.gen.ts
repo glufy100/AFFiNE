@@ -1320,6 +1320,182 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.canvas-placement.w"](): string;
     /**
+      * `Calendar`
+      */
+    ["com.affine.linked-data.calendar"](): string;
+    /**
+      * `Source of truth`
+      */
+    ["com.affine.linked-data.ganttAuthority"](): string;
+    /**
+      * `The source changed or is no longer editable. Try again.`
+      */
+    ["com.affine.linked-data.ganttConflict"](): string;
+    /**
+      * `Scheduled date outside the supported range (0001–9999).`
+      */
+    ["com.affine.linked-data.ganttDateRange"](): string;
+    /**
+      * `Gantt`
+      */
+    ["com.affine.linked-data.gantt"](): string;
+    /**
+      * `Blocked by invalid predecessor`
+      */
+    ["com.affine.linked-data.ganttBlocked"](): string;
+    /**
+      * `Scheduled start`
+      */
+    ["com.affine.linked-data.ganttComputedStart"](): string;
+    /**
+      * `Task database could not be created. Try again.`
+      */
+    ["com.affine.linked-data.ganttCreateFailed"](): string;
+    /**
+      * `Create task database`
+      */
+    ["com.affine.linked-data.ganttCreate"](): string;
+    /**
+      * `Critical`
+      */
+    ["com.affine.linked-data.ganttCritical"](): string;
+    /**
+      * `Circular dependency`
+      */
+    ["com.affine.linked-data.ganttCycle"](): string;
+    /**
+      * `days`
+      */
+    ["com.affine.linked-data.ganttDays"](): string;
+    /**
+      * `Deadline`
+      */
+    ["com.affine.linked-data.ganttDeadline"](): string;
+    /**
+      * `Delay`
+      */
+    ["com.affine.linked-data.ganttDelay"](): string;
+    /**
+      * `Dependencies`
+      */
+    ["com.affine.linked-data.ganttDependencies"](): string;
+    /**
+      * `Duplicate task ID`
+      */
+    ["com.affine.linked-data.ganttDuplicate"](): string;
+    /**
+      * `Duration`
+      */
+    ["com.affine.linked-data.ganttDuration"](): string;
+    /**
+      * `Schedule fields`
+      */
+    ["com.affine.linked-data.ganttFields"](): string;
+    /**
+      * `Finish`
+      */
+    ["com.affine.linked-data.ganttFinish"](): string;
+    /**
+      * `ID`
+      */
+    ["com.affine.linked-data.ganttId"](): string;
+    /**
+      * `Plan tasks from live data.`
+      */
+    ["com.affine.linked-data.ganttInfo"](): string;
+    /**
+      * `Invalid dates, duration or progress`
+      */
+    ["com.affine.linked-data.ganttInvalid"](): string;
+    /**
+      * `Planning issues`
+      */
+    ["com.affine.linked-data.ganttIssues"](): string;
+    /**
+      * `Only the first 500 tasks are calculated.`
+      */
+    ["com.affine.linked-data.ganttLimit"](): string;
+    /**
+      * `Unknown predecessor`
+      */
+    ["com.affine.linked-data.ganttMissingDependency"](): string;
+    /**
+      * `Progress`
+      */
+    ["com.affine.linked-data.ganttProgress"](): string;
+    /**
+      * `Slack`
+      */
+    ["com.affine.linked-data.ganttSlack"](): string;
+    /**
+      * `Start`
+      */
+    ["com.affine.linked-data.ganttStart"](): string;
+    /**
+      * `Status`
+      */
+    ["com.affine.linked-data.ganttStatus"](): string;
+    /**
+      * `Tasks`
+      */
+    ["com.affine.linked-data.ganttTasks"](): string;
+    /**
+      * `Kanban`
+      */
+    ["com.affine.linked-data.kanban"](): string;
+    /**
+      * `Exit full screen`
+      */
+    ["com.affine.presentation-player.exitFullscreen"](): string;
+    /**
+      * `Fade`
+      */
+    ["com.affine.presentation-player.fade"](): string;
+    /**
+      * `Enter full screen`
+      */
+    ["com.affine.presentation-player.fullscreen"](): string;
+    /**
+      * `Instant`
+      */
+    ["com.affine.presentation-player.instant"](): string;
+    /**
+      * `Jump to slide`
+      */
+    ["com.affine.presentation-player.jump"](): string;
+    /**
+      * `Next slide`
+      */
+    ["com.affine.presentation-player.next"](): string;
+    /**
+      * `Previous slide`
+      */
+    ["com.affine.presentation-player.previous"](): string;
+    /**
+      * `Recenter current slide`
+      */
+    ["com.affine.presentation-player.recenter"](): string;
+    /**
+      * `Presentation settings`
+      */
+    ["com.affine.presentation-player.settings"](): string;
+    /**
+      * `Stop presentation`
+      */
+    ["com.affine.presentation-player.stop"](): string;
+    /**
+      * `Slide transition`
+      */
+    ["com.affine.presentation-player.transition"](): string;
+    /**
+      * `This cell is locked to its source of truth.`
+      */
+    ["com.affine.spreadsheet.authority-locked"](): string;
+    /**
+      * `Source of truth`
+      */
+    ["com.affine.spreadsheet.source-exclusive"](): string;
+    /**
       * `Action`
       */
     ["com.affine.linked-data.action"](): string;
@@ -6008,6 +6184,10 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.spreadsheet.link.confirm"](): string;
     /**
+      * `Edit linked value`
+      */
+    ["com.affine.spreadsheet.link.edit-value"](): string;
+    /**
       * `Link or edit a spreadsheet reference`
       */
     ["com.affine.spreadsheet.link.edit"](): string;
@@ -6017,6 +6197,18 @@ export function useAFFiNEI18N(): {
     ["com.affine.spreadsheet.link.open"](options: {
         readonly address: string;
     }): string;
+    /**
+      * `Label prefix`
+      */
+    ["com.affine.spreadsheet.link.prefix"](): string;
+    /**
+      * `Label suffix`
+      */
+    ["com.affine.spreadsheet.link.suffix"](): string;
+    /**
+      * `Release this representation as the source of truth before changing or removing its link.`
+      */
+    ["com.affine.spreadsheet.link.release-authority"](): string;
     /**
       * `Remove link`
       */

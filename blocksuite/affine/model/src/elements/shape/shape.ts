@@ -176,6 +176,10 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
   @local()
   accessor liveLabel: string | undefined = undefined;
 
+  // Installed by the host only while an authorized source is bound.
+  // This callback is not a persistent field or part of the shape snapshot.
+  editLiveLabel?: () => void;
+
   @field(TextAlign.Center as TextAlign)
   accessor textHorizontalAlign!: TextAlign;
 

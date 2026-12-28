@@ -72,7 +72,11 @@ export class SessionLog {
     if (oldest) this.forget(oldest);
   }
 
-  rememberGroup(call: Call<'batch_documents'>, docId: string, group: Group) {
+  rememberGroup(
+    call: Call<'batch_documents' | 'change_cell_representation'>,
+    docId: string,
+    group: Group
+  ) {
     if (this.closed) throw new McpError('Session ended.', 'SESSION_CLOSED');
     const entry = this.record(call);
     entry.docId = docId;
@@ -86,7 +90,11 @@ export class SessionLog {
     const entry = this.entries.find(
       e => e.changeId === changeId && e.docId === docId
     );
-    if (entry?.tool !== 'batch_documents') return;
+    if (
+      entry?.tool !== 'batch_documents' &&
+      entry?.tool !== 'change_cell_representation'
+    )
+      return;
     const pending = this.managers.get(changeId);
     if (!pending || !('dispose' in pending))
       throw new McpError(

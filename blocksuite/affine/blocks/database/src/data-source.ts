@@ -4,6 +4,10 @@ import type {
   DatabaseBlockModel,
   ParagraphBlockModel,
 } from '@blocksuite/affine-model';
+import {
+  databaseCellWritable,
+  hasDatabaseAuthority,
+} from '@blocksuite/affine-model';
 import { getSelectedModelsCommand } from '@blocksuite/affine-shared/commands';
 import { FeatureFlagService } from '@blocksuite/affine-shared/services';
 import {
@@ -235,13 +239,26 @@ export class DatabaseBlockDataSource extends DataSourceBase {
     }
   }
 
-  cellValueChange(rowId: string, propertyId: string, value: unknown): void {
+  // Native view readonly$ also contains an experimental mobile UI flag.
+  // Programmatic initialization and independently responsive linked views
+  // use the actual store permission, not that view feature gate.
+  cellValueChange(
+    rowId: string,
+    propertyId: string,
+    value: unknown,
+    writer = 'database'
+  ): boolean {
+    if (
+      this._model.store.readonly ||
+      !databaseCellWritable(this._model, rowId, propertyId, writer) ||
+      !this._model.yBlock.get('sys:children').toArray().includes(rowId)
+    )
+      return false;
     this._runCapture();
 
     const type = this.propertyTypeGet(propertyId);
-    if (type == null) {
-      return;
-    }
+    if (type == null) return false;
+    let changed = false;
     const update = this.propertyMetaGet(type)?.config.rawValue.setValue;
     const old = this.cellValueGet(rowId, propertyId);
     const updateFn =
@@ -256,13 +273,16 @@ export class DatabaseBlockDataSource extends DataSourceBase {
       newValue: value,
       setValue: newValue => {
         if (this._model.props.columns$.value.some(v => v.id === propertyId)) {
-          updateCell(this._model, rowId, {
-            columnId: propertyId,
-            value: newValue,
-          });
+          changed = updateCell(
+            this._model,
+            rowId,
+            { columnId: propertyId, value: newValue },
+            writer
+          );
         }
       },
     });
+    return changed;
   }
 
   cellValueGet(rowId: string, propertyId: string): unknown {
@@ -392,6 +412,7 @@ export class DatabaseBlockDataSource extends DataSourceBase {
   }
 
   propertyDataSet(propertyId: string, data: Record<string, unknown>): void {
+    if (hasDatabaseAuthority(this._model, { columnId: propertyId })) return;
     this._runCapture();
     this.updateProperty(propertyId, () => ({ data }));
   }
@@ -413,9 +434,11 @@ export class DatabaseBlockDataSource extends DataSourceBase {
   }
 
   propertyDelete(id: string): void {
-    if (this.isFixedProperty(id)) {
+    if (
+      this.isFixedProperty(id) ||
+      hasDatabaseAuthority(this._model, { columnId: id })
+    )
       return;
-    }
     this.doc.captureSync();
     const index = this._model.props.columns.findIndex(v => v.id === id);
     if (index < 0) return;
@@ -492,7 +515,10 @@ export class DatabaseBlockDataSource extends DataSourceBase {
   }
 
   propertyTypeSet(propertyId: string, toType: string): void {
-    if (this.isFixedProperty(propertyId)) {
+    if (
+      this.isFixedProperty(propertyId) ||
+      hasDatabaseAuthority(this._model, { columnId: propertyId })
+    ) {
       return;
     }
     const meta = this.propertyMetaGet(toType);
@@ -543,6 +569,7 @@ export class DatabaseBlockDataSource extends DataSourceBase {
   }
 
   rowDelete(ids: string[]): void {
+    if (ids.some(rowId => hasDatabaseAuthority(this._model, { rowId }))) return;
     this.doc.captureSync();
     for (const id of ids) {
       const block = this.doc.getBlock(id);

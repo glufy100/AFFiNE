@@ -2,6 +2,7 @@ import { downloadBlob } from '@affine/core/utils/resource';
 import { I18n } from '@affine/i18n';
 
 import { setSheetCell } from './cell-checkbox';
+import { canonicalCellWritable, links } from './live-values';
 import {
   address,
   calculateSheet,
@@ -12,7 +13,7 @@ import {
   sheetRows,
 } from './model';
 import { editSheet } from './sheet-history';
-import { writePolicy } from './sheet-layout';
+import { contains, region, writePolicy } from './sheet-layout';
 
 export const csvImportByteLimit = 10 * 1024 * 1024;
 
@@ -195,11 +196,20 @@ export function importSpreadsheetCsv(
   const cells = parseCsv(source, sparse);
   if (!cells.size) return 0;
   const valid = writePolicy(map);
-  for (const [id, value] of cells)
-    if (!valid(id, value))
-      throw new Error(
-        I18n['com.affine.spreadsheet.invalid-value']() + ' ' + id
-      );
+  for (const [id, value] of cells) {
+    if (valid(id, value)) continue;
+    const pos = coordinates(id);
+    const message = !canonicalCellWritable(map, id)
+      ? I18n['com.affine.spreadsheet.authority-locked']()
+      : pos &&
+          links(map).some(link => {
+            const range = region(link.range);
+            return range && contains(range, pos);
+          })
+        ? I18n['com.affine.spreadsheet.linked-cell']()
+        : I18n['com.affine.spreadsheet.invalid-value']();
+    throw new Error(message + ' ' + id);
+  }
   const apply = () => {
     for (const [id, value] of cells) setSheetCell(map, id, value);
   };

@@ -1,6 +1,9 @@
 import type { DocsService } from '@affine/core/modules/doc';
 import { DatabaseBlockDataSource } from '@blocksuite/affine/blocks/database';
-import type { DatabaseBlockModel } from '@blocksuite/affine/model';
+import {
+  type DatabaseBlockModel,
+  databaseCellWritable,
+} from '@blocksuite/affine/model';
 import { type Store, Text } from '@blocksuite/affine/store';
 
 import { type Action, hasNewRow, templateLines } from './actions';
@@ -41,7 +44,7 @@ export function describe(actions: Action[], sources: DatabaseBlockModel[]) {
     const db = sources.find(item => item.id === action.database);
     if (!db) throw new Error('Missing database');
     const data = new DatabaseBlockDataSource(db);
-    if (data.readonly$.value) throw new Error('Read-only database');
+    if (db.store.readonly) throw new Error('Read-only database');
     const name = db.props.title.toString() || label('empty');
     if (action.kind === 'rowAction') return name + ' → ' + action.title;
     const column = statuses(db).find(c => c.id === action.column);
@@ -55,6 +58,8 @@ export function describe(actions: Action[], sources: DatabaseBlockModel[]) {
     } else {
       const i = db.children.findIndex(c => c.id === action.row);
       if (i < 0) throw new Error('Missing row');
+      if (!databaseCellWritable(db, action.row, column.id, 'database'))
+        throw new Error('Status belongs to another source of truth');
       row = rowTitle(db, i);
       before =
         displayValue(column, data.cellValueGet(action.row, column.id)) || '—';
@@ -121,6 +126,7 @@ export function runActions(
   sources: DatabaseBlockModel[]
 ) {
   const { store, parent } = model;
+  describe(actions, sources);
   if (!parent || store.readonly) throw new Error('Missing button');
   let index = parent.children.indexOf(model) + 1;
   if (!index) throw new Error('Missing button');

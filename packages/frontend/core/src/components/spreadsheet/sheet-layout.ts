@@ -1,4 +1,4 @@
-import { links } from './live-values';
+import { canonicalCellWritable, links } from './live-values';
 import { address, coordinates, type SheetMap } from './model';
 
 export type Position = { row: number; column: number };
@@ -154,7 +154,7 @@ export function hiddenRows(rules: ActiveRule[], read: (key: string) => string) {
   return hidden;
 }
 
-export function writePolicy(map: SheetMap) {
+export function writePolicy(map: SheetMap, writer = 'sheet') {
   const ranges = links(map)
     .map(l => region(l.range))
     .filter((r): r is Region => !!r);
@@ -162,7 +162,10 @@ export function writePolicy(map: SheetMap) {
   return (cell: string, value: string) => {
     const p = coordinates(cell);
     return (
-      !!p && !ranges.some(r => contains(r, p)) && canWrite(rules, cell, value)
+      !!p &&
+      canonicalCellWritable(map, cell, writer) &&
+      !ranges.some(r => contains(r, p)) &&
+      canWrite(rules, cell, value)
     );
   };
 }

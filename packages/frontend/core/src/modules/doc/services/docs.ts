@@ -1,5 +1,6 @@
 import { DebugLogger } from '@affine/debug';
 import { Unreachable } from '@affine/env/constant';
+import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import { replaceIdMiddleware } from '@blocksuite/affine/shared/adapters';
 import type { AffineTextAttributes } from '@blocksuite/affine/shared/types';
 import type { DeltaInsert } from '@blocksuite/affine/store';
@@ -18,6 +19,7 @@ import {
   defaultViewKey,
   readSpreadsheet,
   restoreSpreadsheet,
+  spreadsheetForDuplicate,
   spreadsheetMap,
 } from '../spreadsheet-storage';
 import type { DocPropertiesStore } from '../stores/doc-properties';
@@ -275,7 +277,17 @@ export class DocsService extends Service {
     }
     to.transact(() => {
       previous.forEach(block => to.deleteBlock(block));
-      restoreSpreadsheet(to.spaceDoc, sheet, true);
+      const surface = getSurfaceBlock(to);
+      restoreSpreadsheet(
+        to.spaceDoc,
+        spreadsheetForDuplicate(
+          sheet,
+          from.id,
+          to.id,
+          id => surface?.getElementById(id)?.type === 'shape'
+        ),
+        true
+      );
     });
   }
 

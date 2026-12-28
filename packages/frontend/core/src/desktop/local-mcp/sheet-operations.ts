@@ -106,6 +106,13 @@ export function shiftSheet(
   const drop: string[] = [],
     put = new Map<string, string>();
   for (const [key, value] of map) {
+    if (key.startsWith('authority:')) {
+      const p = coordinates(key.slice(10));
+      if (p && p[axis] >= anchor)
+        throw new McpError(
+          'Release source-of-truth cells before shifting this axis.'
+        );
+    }
     if (key.startsWith('size:' + axis + ':')) {
       const i = Number(key.split(':')[2]);
       if (i >= anchor) {
@@ -215,6 +222,19 @@ export function rowsTool(
     };
   }
   const area = { a: start, b: end };
+  if (
+    [...map.keys()].some(key => {
+      const p = key.startsWith('authority:') && coordinates(key.slice(10));
+      return (
+        p &&
+        p.row >= start.row &&
+        p.row <= end.row &&
+        p.column >= start.column &&
+        p.column <= end.column
+      );
+    })
+  )
+    throw new McpError('Release source-of-truth cells before sorting.');
   if (
     merges(map).some(r => overlaps(r, area)) ||
     sheetLinks(map).some(link => {

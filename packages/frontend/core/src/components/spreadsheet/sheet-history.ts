@@ -20,7 +20,11 @@ export function editSheet<T>(map: SheetMap, edit: () => T): T {
   return map.doc.transact(edit, userEdit);
 }
 
-export function bindSheetHistory(map: SheetMap, roots: HTMLElement[]) {
+export function bindSheetHistory(
+  map: SheetMap,
+  roots: HTMLElement[],
+  canUndo = () => true
+) {
   function inSheet(event: Event) {
     const path = event.composedPath();
     if (!roots.some(root => path.includes(root))) return false;
@@ -35,6 +39,7 @@ export function bindSheetHistory(map: SheetMap, roots: HTMLElement[]) {
   function apply(event: Event, redo: boolean) {
     event.preventDefault();
     event.stopPropagation();
+    if (!canUndo()) return;
     const history = histories.get(map);
     if (redo) history?.redo();
     else history?.undo();

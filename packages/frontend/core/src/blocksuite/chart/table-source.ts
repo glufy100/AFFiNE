@@ -26,6 +26,10 @@ import type {
   ChartDataCell,
   ChartDataView,
 } from '../../components/spreadsheet/chart-view';
+import {
+  captureDatabaseProperty,
+  captureDatabaseTitle,
+} from '../linked-data/database-write';
 
 export type TableChartOptions = {
   sourceId: string;
@@ -278,7 +282,7 @@ export function tableChartData(
   }
   const database = model as DatabaseBlockModel;
   const data = new DatabaseBlockDataSource(database);
-  const readonly = data.readonly$.value;
+  const readonly = store.readonly;
   const byId = new Map(
     database.props.columns.map(column => [column.id, column])
   );
@@ -289,29 +293,26 @@ export function tableChartData(
     const child = children.get(row);
     const isCurrent = () =>
       current() &&
-      !data.readonly$.value &&
+      !store.readonly &&
       Boolean(child && store.getParent(child)?.id === modelId);
-    if (columnId === primary)
+    if (columnId === primary) {
+      const edit = captureDatabaseTitle(database, row, isCurrent);
       return {
         value,
-        write: next => {
-          if (!isCurrent() || !child?.text) return false;
-          child.text.replace(0, child.text.length, next);
-          return true;
-        },
+        write: edit.writable() ? next => edit.write(next) : undefined,
       };
+    }
     const kind = byId.get(columnId)?.type;
-    const update = (next: unknown) => {
-      if (
-        !isCurrent() ||
-        !database.props.columns.some(
-          column => column.id === columnId && column.type === kind
-        )
-      )
-        return false;
-      data.cellValueChange(row, columnId, next);
-      return true;
-    };
+    const edit = captureDatabaseProperty(
+      database,
+      row,
+      columnId,
+      isCurrent,
+      'chart-database',
+      data
+    );
+    if (!edit.writable()) return { value };
+    const update = (next: unknown) => edit.write(next);
     switch (kind) {
       case 'number':
         return {
@@ -354,13 +355,7 @@ export function tableChartData(
       case 'rich-text':
         return {
           value,
-          write: next => {
-            if (!isCurrent()) return false;
-            const raw = database.props.cells[row]?.[columnId]?.value;
-            if (raw instanceof Text) raw.replace(0, raw.length, next);
-            else return update(new Text(next));
-            return true;
-          },
+          write: next => update(next),
         };
       default:
         return { value };
@@ -376,7 +371,7 @@ export function tableChartData(
     add: readonly
       ? undefined
       : () => {
-          if (current() && !data.readonly$.value) data.rowAdd('end');
+          if (current() && !store.readonly) data.rowAdd('end');
         },
   };
 }

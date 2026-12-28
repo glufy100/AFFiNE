@@ -35,8 +35,17 @@ import {
   renderMenu,
 } from '@blocksuite/affine-widget-edgeless-toolbar';
 import { Bound } from '@blocksuite/global/gfx';
-import { AddTextIcon, ShapeIcon } from '@blocksuite/icons/lit';
-import { BlockFlavourIdentifier } from '@blocksuite/std';
+import {
+  AddTextIcon,
+  EditIcon,
+  LinkIcon,
+  ShapeIcon,
+} from '@blocksuite/icons/lit';
+import {
+  BlockFlavourIdentifier,
+  type BlockStdScope,
+  ConfigExtensionFactory,
+} from '@blocksuite/std';
 import { html } from 'lit';
 import isEqual from 'lodash-es/isEqual';
 
@@ -44,6 +53,21 @@ import { normalizeShapeBound } from '../element-renderer';
 import type { ShapeToolOption } from '../shape-tool';
 import { mountShapeTextEditor } from '../text/edgeless-shape-text-editor';
 import { ShapeComponentConfig } from './shape-menu-config';
+
+// Host applications can provide an authorized data-binding editor without
+// coupling BlockSuite shapes to a particular spreadsheet or workspace.
+export const shapeDataBinding = ConfigExtensionFactory<{
+  label(): string;
+  valueLabel(): string;
+  open(std: BlockStdScope, shape: ShapeElementModel): void;
+}>('shape-data-binding');
+
+function activateDataAction(event: KeyboardEvent, action: () => void) {
+  if (event.isComposing || (event.key !== 'Enter' && event.key !== ' ')) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (!event.repeat) action();
+}
 
 export const shapeToolbarConfig = {
   actions: [
@@ -274,6 +298,61 @@ export const shapeToolbarConfig = {
         if (!rootBlock) return;
 
         mountShapeTextEditor(model, rootBlock);
+      },
+    },
+    {
+      id: 'f.link-data',
+      when(ctx) {
+        const models = ctx.getSurfaceModelsByType(ShapeElementModel);
+        return (
+          !ctx.std.store.readonly &&
+          !!ctx.std.getOptional(shapeDataBinding.identifier) &&
+          models.length === 1 &&
+          !models[0].isLocked()
+        );
+      },
+      content(ctx) {
+        const binding = ctx.std.getOptional(shapeDataBinding.identifier);
+        const model = ctx.getCurrentModelByType(ShapeElementModel);
+        if (!binding || !model) return null;
+        return html`<edgeless-tool-icon-button
+          .tooltip=${binding.label()}
+          aria-label=${binding.label()}
+          tabindex="0"
+          @click=${() => binding.open(ctx.std, model)}
+          @keydown=${(event: KeyboardEvent) =>
+            activateDataAction(event, () => binding.open(ctx.std, model))}
+        >
+          ${LinkIcon()}
+        </edgeless-tool-icon-button>`;
+      },
+    },
+    {
+      id: 'f.edit-linked-value',
+      when(ctx) {
+        const models = ctx.getSurfaceModelsByType(ShapeElementModel);
+        return (
+          !ctx.std.store.readonly &&
+          !!ctx.std.getOptional(shapeDataBinding.identifier) &&
+          models.length === 1 &&
+          !models[0].isLocked() &&
+          !!models[0].editLiveLabel
+        );
+      },
+      content(ctx) {
+        const binding = ctx.std.getOptional(shapeDataBinding.identifier);
+        const model = ctx.getCurrentModelByType(ShapeElementModel);
+        if (!binding || !model) return null;
+        return html`<edgeless-tool-icon-button
+          .tooltip=${binding.valueLabel()}
+          aria-label=${binding.valueLabel()}
+          tabindex="0"
+          @click=${() => model.editLiveLabel?.()}
+          @keydown=${(event: KeyboardEvent) =>
+            activateDataAction(event, () => model.editLiveLabel?.())}
+        >
+          ${EditIcon()}
+        </edgeless-tool-icon-button>`;
       },
     },
     // id: `g.text`

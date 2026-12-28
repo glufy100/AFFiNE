@@ -11,6 +11,7 @@ import {
   mountTableReferences,
   spreadsheetDragAttributes,
 } from './integration';
+import { registerCellWriter } from './live-values';
 import { sheetIsOpen, sheetLocation, sheetMap } from './model';
 
 vi.unstubAllGlobals();
@@ -80,6 +81,63 @@ describe('spreadsheet integrations', () => {
     dispose();
     expect(preview()).toBeNull();
     expect(raw).toBe('=TABLEUR(C4)');
+  });
+
+  it('edits a literal sheet reference from a native note table and uses its stable identity', async () => {
+    const { view, editor, map } = editorFixture(
+      '<affine-table data-block-id="table"><affine-table-cell></affine-table-cell></affine-table>'
+    );
+    const nativeEditor = { doc: { ...editor.doc, id: 'page' } };
+    const table = view.querySelector<HTMLElement>('affine-table')!;
+    const tableCell = table.querySelector('affine-table-cell')!;
+    const td = document.createElement('td');
+    td.dataset.rowId = 'row';
+    td.dataset.columnId = 'column';
+    tableCell.append(td);
+    Object.assign(tableCell, { text: { toString: () => '=TABLEUR(A1)' } });
+    map.set('A1', '10');
+    const writer = vi.fn(async (cell: string, value: string) => {
+      map.set(cell, value);
+      return true;
+    });
+    const unregister = registerCellWriter(map, {
+      canWrite: () => true,
+      authority: () => ({ selected: false, editable: true }),
+      setAuthority: async () => true,
+      write: writer,
+    });
+    const dispose = mountTableReferences(table, nativeEditor, false);
+    try {
+      table
+        .querySelector<HTMLButtonElement>('.spreadsheet-reference-value')!
+        .click();
+      const dialog =
+        document.querySelector<HTMLDialogElement>('dialog[aria-label]')!;
+      expect(dialog.open).toBe(true);
+      dialog.querySelector('input')!.value = '24';
+      dialog
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { cancelable: true }));
+      await vi.waitFor(() =>
+        expect(writer).toHaveBeenCalledWith(
+          'A1',
+          '24',
+          '10',
+          'page',
+          expect.any(Function),
+          'table-reference:' + JSON.stringify(['table', 'row', 'column'])
+        )
+      );
+      await vi.waitFor(() =>
+        expect(
+          table.querySelector('.spreadsheet-reference-value')?.textContent
+        ).toBe('24')
+      );
+      expect(sheetIsOpen(nativeEditor)).toBe(false);
+    } finally {
+      dispose();
+      unregister();
+    }
   });
 
   it('drops the mode icon at the canvas pointer and retains placement and values', () => {

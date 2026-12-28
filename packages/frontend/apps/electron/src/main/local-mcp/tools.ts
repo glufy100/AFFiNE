@@ -118,6 +118,17 @@ const blockFormat = {
 };
 const lines = z.array(z.strictObject(inline)).min(1).max(100);
 const cell = z.string().regex(/^[A-Za-z]{1,3}[1-9]\d{0,6}$/);
+const cellRepresentation = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('spreadsheet'),
+    cell,
+    view: z.enum(['sheet', 'canvas-grid']).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('shape'),
+    elementId: id,
+  }),
+]);
 const range = z
   .string()
   .trim()
@@ -298,7 +309,28 @@ const button = {
 const view = {
   sourceDocId: id,
   sourceBlockId: id.optional(),
-  layout: z.enum(['sync', 'table', 'list', 'gallery', 'dashboard']),
+  layout: z.enum([
+    'sync',
+    'table',
+    'list',
+    'gallery',
+    'dashboard',
+    'gantt',
+    'calendar',
+    'kanban',
+  ]),
+  ganttFields: z
+    .strictObject({
+      id: z.union([id, z.literal('')]).optional(),
+      title: z.union([id, z.literal('')]).optional(),
+      start: z.union([id, z.literal('')]).optional(),
+      duration: z.union([id, z.literal('')]).optional(),
+      dependencies: z.union([id, z.literal('')]).optional(),
+      progress: z.union([id, z.literal('')]).optional(),
+      deadline: z.union([id, z.literal('')]).optional(),
+      status: z.union([id, z.literal('')]).optional(),
+    })
+    .optional(),
   filter: z.string().max(256).optional(),
   order: z.enum(['original', 'asc', 'desc']).optional(),
   tiles: z
@@ -781,6 +813,67 @@ const tools = [
     {}
   ),
   tool(
+    'list_document_changes',
+    'read',
+    'Compare authorized page revisions with a client-held checkpoint, including ordinary editor and synced changes. First scan without a checkpoint, retain the returned entries across pages; later pass the same workspace checkpoint. Does not disclose removed or unreadable pages or track anyone in the background.',
+    {
+      ...searchScope,
+      docId: id.optional(),
+      offset,
+      checkpoint: z
+        .strictObject({
+          workspaceId: id,
+          entries: z
+            .array(
+              z.strictObject({
+                docId: id,
+                revision: id,
+              })
+            )
+            .max(2000),
+        })
+        .optional(),
+    }
+  ),
+  tool(
+    'create_report_template',
+    'create',
+    'Preview or create an editable network practical report with structured notes, a native topology and spreadsheet addressing plan. Can save it as a reusable AFFiNE template. Requires creation and editing grants. Preview first, then pass preview:false and expectedPlan from preview.',
+    {
+      title,
+      locale: z.enum(['fr', 'en']).optional(),
+      asTemplate: z.boolean().optional(),
+      objective: z.string().max(1500).optional(),
+      equipment: z
+        .array(
+          z.strictObject({
+            key: id,
+            name: title,
+            address: z.string().max(256).optional(),
+            network: z.string().max(256).optional(),
+            role: z.string().max(256).optional(),
+          })
+        )
+        .max(24)
+        .optional(),
+      links: z
+        .array(
+          z.strictObject({
+            from: id,
+            to: id,
+            label: z.string().max(100).optional(),
+          })
+        )
+        .max(60)
+        .optional(),
+      preview: z.boolean().optional(),
+      expectedPlan: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+    }
+  ),
+  tool(
     'undo_change',
     'edit',
     'Undo a recorded change on unchanged pages. For batch_documents use its undoDocId as docId. Requires all three write permissions.',
@@ -1004,7 +1097,7 @@ const tools = [
   tool(
     'batch_spreadsheet',
     'edit',
-    'Preview by default. Validate operations together. Apply with preview:false and the returned revision as expectedRevision for one undoable edit. Resize in pixels (0 resets), merge or unmerge, write cells, add validation, conditional format or filter rules. Link a read-only rectangle to another sheet range or native database columns by ID. Header included by default.',
+    'Preview by default. Validate operations together. Apply with preview:false and the returned revision as expectedRevision for one undoable edit. Resize in pixels (0 resets), merge or unmerge, write cells, add validation, conditional format or filter rules. Link a projected rectangle to another sheet range or native database columns by ID. Use change_cell_representation for a single linked literal; linked batch writes remain read-only. Header included by default.',
     {
       ...doc,
       expectedRevision,
@@ -1017,6 +1110,26 @@ const tools = [
     'read',
     'Read raw cells, calculated values and checkboxes, up to 5000 cells. Includes revision, rules, merged ranges, dimensions and source links.',
     { ...doc, range }
+  ),
+  tool(
+    'inspect_cell_representation',
+    'read',
+    'Resolve an existing spreadsheet (including a linked range or embedded grid) cell or bound shape label to its permitted canonical value and source of truth state. Returns document and source revisions. Does not change anything.',
+    { ...doc, representation: cellRepresentation }
+  ),
+  tool(
+    'change_cell_representation',
+    'edit',
+    'Preview a literal write through a cell/shape representation, select it as the source of truth, or release authority. Apply only with preview:false and the exact document/source revisions and sourceDocId from preview. Requires edit permissions on both pages.',
+    {
+      ...doc,
+      representation: cellRepresentation,
+      action: z.enum(['write', 'select_authority', 'release_authority']),
+      value: value.optional(),
+      preview: z.boolean().optional(),
+      expectedSourceRevision: id.optional(),
+      expectedSourceDocId: id.optional(),
+    }
   ),
   tool(
     'write_cells',
@@ -1135,7 +1248,7 @@ const tools = [
   tool(
     'create_view',
     'create',
-    'Insert a synced block, linked database view or dashboard. Omit sourceBlockId only for a spreadsheet dashboard. Use column IDs for widgets, e.g. A and B on a sheet.',
+    'Insert a synced block, linked database view, dashboard, or Gantt/calendar/Kanban schedule. Omit sourceBlockId for a spreadsheet dashboard or schedule. Use column IDs, e.g. A and B on a sheet, for widgets and ganttFields.',
     { ...target, ...view }
   ),
   tool(
@@ -1346,7 +1459,11 @@ const remoteOnly = new Set([
 ]);
 function enabled(tool: Tool, grants: Grants, synced: boolean) {
   if (!synced && remoteOnly.has(tool.name)) return false;
-  if (tool.name === 'run_button' || tool.name === 'schedule_button')
+  if (
+    tool.name === 'run_button' ||
+    tool.name === 'schedule_button' ||
+    tool.name === 'create_report_template'
+  )
     return grants.create && grants.edit;
   if (tool.name === 'batch_canvas' || tool.name === 'batch_documents')
     return grants.create || grants.edit || grants.delete;
@@ -1383,6 +1500,13 @@ export function parseCall(
   const parsed = tool.input.safeParse(args === undefined ? {} : args);
   if (!parsed.success) return;
   const call = { name: tool.name, args: parsed.data } as LocalMcpCall;
+  if (call.name === 'create_report_template') {
+    return {
+      permission: 'create' as const,
+      requiredGrants: ['create', 'edit'] as (keyof Grants)[],
+      call,
+    };
+  }
   if (call.name === 'batch_canvas' || call.name === 'batch_documents') {
     // Previews require the same union of permissions as the planned edits.
     const batches =
@@ -1421,13 +1545,26 @@ function domainFor(name: string): Domain {
   if (/attachment|attach_file|import_document|export_document/.test(name))
     return 'files';
   if (
-    /workspace_status|batch_documents|discover|history|undo|schedule/.test(name)
+    /workspace_status|batch_documents|discover|history|document_changes|undo|schedule/.test(
+      name
+    )
   )
     return 'workspace';
   return 'notes';
 }
 const examples: Record<string, object> = {
   workspace_status: {},
+  list_document_changes: {},
+  create_report_template: {
+    title: 'TP Réseaux',
+    preview: true,
+    asTemplate: true,
+    equipment: [
+      { key: 'r1', name: 'R1' },
+      { key: 'sw1', name: 'SW1' },
+    ],
+    links: [{ from: 'r1', to: 'sw1' }],
+  },
   doc_search: {
     query: '192.0.2.1',
     match: 'exact',
@@ -1464,6 +1601,16 @@ const examples: Record<string, object> = {
   delete_collection: { collectionId: 'C', expectedName: 'Demo' },
   list_folder: {},
   read_spreadsheet: { docId: 'D', range: 'A1:C8' },
+  inspect_cell_representation: {
+    docId: 'D',
+    representation: { kind: 'shape', elementId: 'S' },
+  },
+  change_cell_representation: {
+    docId: 'D',
+    representation: { kind: 'spreadsheet', cell: 'A2' },
+    action: 'select_authority',
+    preview: true,
+  },
   write_cells: { docId: 'D', cells: [{ cell: 'B2', value: 42 }] },
   batch_spreadsheet: {
     docId: 'D',
