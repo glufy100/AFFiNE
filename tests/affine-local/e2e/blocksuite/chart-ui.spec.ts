@@ -244,7 +244,9 @@ test('French sheet, chart settings and formulas survive a switch to English', as
   const sheetButton = page.getByTestId('switch-spreadsheet-mode-button');
   await sheetButton.click();
   const sheet = page.getByRole('region', { name: 'Tableur du document' });
-  await sheet.getByRole('button', { name: 'Coller des données' }).click();
+  const firstCell = sheet.locator('[data-address="A1"]');
+  await firstCell.click();
+  await firstCell.press('ControlOrMeta+Shift+v');
   const dialog = page.getByRole('dialog', { name: 'Coller des données' });
   await dialog.getByRole('button', { name: 'Charger l’exemple' }).click();
   await dialog.getByRole('button', { name: 'Importer en A1' }).click();
@@ -256,7 +258,10 @@ test('French sheet, chart settings and formulas survive a switch to English', as
   );
   await field.fill('=SOMME(12;9)');
   await field.press('Enter');
-  await sheet.getByRole('button', { name: 'Insérer un graphique' }).click();
+  await page
+    .getByTestId('sheet-header-actions')
+    .getByRole('button', { name: 'Insérer un graphique' })
+    .click();
   await sheet.getByRole('button', { name: 'Insérer dans la note' }).click();
   const chart = page.locator('affine-page-root affine-chart-block').first();
   await expect(chart.getByRole('group', { name: 'Ventes' })).toContainText(

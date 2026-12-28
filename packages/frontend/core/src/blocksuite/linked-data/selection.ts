@@ -1,4 +1,4 @@
-import { BlockComponent, BlockSelection } from '@blocksuite/affine/std';
+import { type BlockComponent, BlockSelection } from '@blocksuite/affine/std';
 
 // Non-text widgets need an explicit block selection, since their controls
 // are excluded from native text range synchronization. Keep controls usable.

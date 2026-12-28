@@ -67,7 +67,7 @@ test('Expand Sidebar', async ({ page }) => {
 });
 
 test('tab title will change when navigating', async ({ page }) => {
-  await expectTabTitle(page, 0, 'Getting Started');
+  await expectTabTitle(page, 0, 'Welcome to AFFiNE');
 
   // create new page
   await clickNewPageButton(page);

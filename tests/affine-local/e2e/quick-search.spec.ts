@@ -523,7 +523,7 @@ test('can paste a doc link to create link reference', async ({ page }) => {
   await writeTextToClipboard(page, url);
 
   await expect(
-    page.locator('affine-reference:has-text("Getting Started")')
+    page.locator('affine-reference:has-text("Welcome to AFFiNE")')
   ).toBeVisible();
 
   // can ctrl-z to revert to normal link

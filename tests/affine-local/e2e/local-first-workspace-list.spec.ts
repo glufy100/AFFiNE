@@ -35,11 +35,12 @@ test('create one workspace in the workspace list', async ({
   await page.keyboard.press('Escape');
   await clickSideBarAllPageButton(page);
 
-  // The chart example is added after the two onboarding docs are imported.
+  // Both bundled starter docs and the two interactive guides are preserved.
   const expectedTitles = [
     'Getting Started',
     'How to use folder and Tags',
     'Explore charts',
+    'Welcome to AFFiNE',
   ];
   const docs = page.getByTestId('doc-list-item');
   async function expectStarterDocs() {

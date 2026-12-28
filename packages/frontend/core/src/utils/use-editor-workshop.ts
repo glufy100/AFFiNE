@@ -10,9 +10,9 @@ import { useGuard } from '../components/guard';
 import { setSheetOpen } from '../components/spreadsheet/model';
 import { DocsService } from '../modules/doc';
 import { EditorService } from '../modules/editor';
+import type { FolderNode } from '../modules/organize';
 import { GuardService } from '../modules/permissions';
 import { WorkbenchService } from '../modules/workbench';
-import type { FolderNode } from '../modules/organize';
 import { WorkspaceLocalState, WorkspaceService } from '../modules/workspace';
 import {
   installWorkshop,

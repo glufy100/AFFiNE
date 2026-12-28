@@ -26,8 +26,8 @@ import {
   type Order,
   type Source,
 } from './model';
-import { type Access, observeSource, type SourceServices } from './source';
 import { installWidgetSelection } from './selection';
+import { type Access, observeSource, type SourceServices } from './source';
 import { styles } from './styles';
 
 export const linkedConfig =
