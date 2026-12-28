@@ -33,7 +33,7 @@ import {
 } from '@blocksuite/icons/rc';
 import { useLiveData, useService } from '@toeverything/infra';
 import { truncate } from 'lodash-es';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect } from 'react';
 
 import { MobileBackCoordinator } from '../../../modules/back-coordinator';
 import { JournalConflictsMenuItem } from './menu/journal-conflicts';
@@ -41,7 +41,13 @@ import { JournalTodayActivityMenuItem } from './menu/journal-today-activity';
 import { EditorModeSwitch } from './menu/mode-switch';
 import * as styles from './page-header-more-button.css';
 
-export const PageHeaderMenuButton = () => {
+export const PageHeaderMenuButton = ({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) => {
   const t = useI18n();
 
   const doc = useService(DocService).doc;
@@ -51,7 +57,6 @@ export const PageHeaderMenuButton = () => {
   const editorService = useService(EditorService);
   const editorContainer = useLiveData(editorService.editor.editorContainer$);
 
-  const [open, setOpen] = useState(false);
   const location = useLiveData(useService(ViewService).view.location$);
 
   const isInTrash = useLiveData(
@@ -64,16 +69,19 @@ export const PageHeaderMenuButton = () => {
   const { openConfirmModal } = useConfirmModal();
   const backCoordinator = useService(MobileBackCoordinator);
 
-  const handleMenuOpenChange = useCallback((open: boolean) => {
-    if (open) {
-      track.$.header.docOptions.open();
-    }
-    setOpen(open);
-  }, []);
+  const handleMenuOpenChange = useCallback(
+    (open: boolean) => {
+      if (open) {
+        track.$.header.docOptions.open();
+      }
+      onOpenChange(open);
+    },
+    [onOpenChange]
+  );
   useEffect(() => {
-    // when the location is changed, close the menu
+    // Close the menu if the location changes or the document is trashed.
     handleMenuOpenChange(false);
-  }, [handleMenuOpenChange, location.pathname]);
+  }, [handleMenuOpenChange, isInTrash, location.pathname]);
 
   const handleToggleFavorite = useCallback(() => {
     track.$.header.docOptions.toggleFavorite();
