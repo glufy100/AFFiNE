@@ -280,6 +280,13 @@ export function workspaceDataTools(
       try {
         signal.throwIfAborted();
         const ids = await reader.listWorkspaceDocIds(workspaceId);
+        const verifyResult = async (id: string) => {
+          signal.throwIfAborted();
+          const visible = await reader.listWorkspaceDocIds(workspaceId);
+          const permitted = visible.includes(id) && (await canRead(id));
+          signal.throwIfAborted();
+          return permitted;
+        };
         if (!('docId' in args)) {
           const docs = batch(ids, start, 20),
             results = [];
@@ -290,7 +297,19 @@ export function workspaceDataTools(
             if (doc)
               results.push({ docId: id, title: doc.title.slice(0, 500) });
           }
-          return result({ ...docs, results });
+          // A later document load may outlive access to an earlier title.
+          const [current, permissions] = await Promise.all([
+            reader.listWorkspaceDocIds(workspaceId),
+            Promise.all(results.map(doc => canRead(doc.docId))),
+          ]);
+          const visible = new Set(current);
+          signal.throwIfAborted();
+          return result({
+            ...docs,
+            results: results.filter(
+              (doc, i) => visible.has(doc.docId) && permissions[i]
+            ),
+          });
         }
         const { docId } = args;
         if (!ids.includes(docId) || !(await canRead(docId)))
@@ -298,11 +317,15 @@ export function workspaceDataTools(
         signal.throwIfAborted();
         if (name === 'list_canvas') {
           const canvas = await reader.getDocCanvas(workspaceId, docId);
+          if (!(await verifyResult(docId)))
+            return result('Document unavailable.', true);
           if (!canvas) return result('No canvas.', true);
           return result(batch([...canvas.blocks, ...canvas.elements], start));
         }
         if (name === 'export_document') {
           const doc = await reader.getDocMarkdown(workspaceId, docId, false);
+          if (!(await verifyResult(docId)))
+            return result('Document unavailable.', true);
           return doc
             ? result({ mime: 'text/markdown', text: doc.markdown })
             : result('Document unavailable.', true);
@@ -314,7 +337,10 @@ export function workspaceDataTools(
         const doc = new Doc({ guid: docId });
         try {
           applyUpdate(doc, storage.bin);
-          return readData(name, doc, start, args);
+          const value = readData(name, doc, start, args);
+          if (!(await verifyResult(docId)))
+            return result('Document unavailable.', true);
+          return value;
         } finally {
           doc.destroy();
         }
