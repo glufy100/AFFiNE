@@ -228,10 +228,21 @@ export type ShapeLabelBinding = {
   suffix?: string;
 };
 
-export function shapeLabelBindings(map: SheetMap) {
+export type CanvasLabelKind = 'shape' | 'connector';
+export type CanvasLabelBinding = ShapeLabelBinding & { kind: CanvasLabelKind };
+
+export function canvasLabelBindingKey(
+  kind: CanvasLabelKind,
+  elementId: string
+) {
+  return `${kind}-label:${elementId}`;
+}
+
+function labelBindings(map: SheetMap, kind: CanvasLabelKind) {
   const values = new Map<string, ShapeLabelBinding>();
+  const prefix = canvasLabelBindingKey(kind, '');
   for (const [key, raw] of map) {
-    if (!key.startsWith('shape-label:')) continue;
+    if (!key.startsWith(prefix)) continue;
     try {
       const v = JSON.parse(raw);
       if (
@@ -242,7 +253,7 @@ export function shapeLabelBindings(map: SheetMap) {
         (v.prefix === undefined || typeof v.prefix === 'string') &&
         (v.suffix === undefined || typeof v.suffix === 'string')
       )
-        values.set(key.slice('shape-label:'.length), {
+        values.set(key.slice(prefix.length), {
           sourceDocId: v.sourceDocId,
           cell: v.cell,
           prefix: v.prefix?.slice(0, 200),
@@ -254,4 +265,24 @@ export function shapeLabelBindings(map: SheetMap) {
     if (values.size >= 100) break;
   }
   return values;
+}
+
+// Preserve the existing shape-only API and identity for historical documents.
+export function shapeLabelBindings(map: SheetMap) {
+  return labelBindings(map, 'shape');
+}
+
+export function connectorLabelBindings(map: SheetMap) {
+  return labelBindings(map, 'connector');
+}
+
+export function canvasLabelBindings(map: SheetMap) {
+  const bindings = new Map<string, CanvasLabelBinding>();
+  for (const [id, binding] of shapeLabelBindings(map))
+    bindings.set(id, { ...binding, kind: 'shape' });
+  for (const [id, binding] of connectorLabelBindings(map)) {
+    if (bindings.size >= 100) break;
+    if (!bindings.has(id)) bindings.set(id, { ...binding, kind: 'connector' });
+  }
+  return bindings;
 }

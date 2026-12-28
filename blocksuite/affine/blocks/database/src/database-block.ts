@@ -124,6 +124,14 @@ export class DatabaseBlockComponent extends CaptionedBlockComponent<DatabaseBloc
               },
               name: 'Delete Database',
               select: () => {
+                const blocked = this.store.checkMutation({
+                  kind: 'delete',
+                  blockId: this.model.id,
+                });
+                if (blocked) {
+                  toast(this.host, blocked);
+                  return;
+                }
                 this.model.children.slice().forEach(block => {
                   this.store.deleteBlock(block);
                 });

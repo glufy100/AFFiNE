@@ -228,7 +228,10 @@ export async function searchDocuments(access: Access, args: Query) {
       });
       continue;
     }
-    const read = wants('cell') || wants('shape') ? readWithLinks : withPage;
+    const read =
+      wants('cell') || wants('shape') || wants('connector')
+        ? readWithLinks
+        : withPage;
     let cursor: number | undefined;
     try {
       cursor = await read(access, docId, (store, title) => {

@@ -1,4 +1,4 @@
-import type { Map as YMap } from 'yjs';
+import type { Doc, Map as YMap } from 'yjs';
 
 import type { DatabaseBlockModel } from './database-model.js';
 
@@ -7,8 +7,7 @@ import type { DatabaseBlockModel } from './database-model.js';
  * a linked representation never persists the cell's value or policy.
  *
  * Keep authority metadata separate from the native cell value so replacing
- * a scalar doesn't silently erase the policy. Authority is not exposed to
- * users until all document-history and structural mutation paths enforce it.
+ * a scalar doesn't silently erase the policy.
  */
 export const databaseAuthorityMapKey = 'databaseCellAuthority:v1';
 
@@ -24,10 +23,92 @@ export function databaseViewWriter(docId: string, blockId: string) {
   return JSON.stringify([docId, blockId]);
 }
 
-function authorityMap(model: DatabaseBlockModel) {
-  const doc = model.store.spaceDoc;
+function documentMap(doc: Doc) {
   if (!doc?.share.has(databaseAuthorityMapKey)) return;
   return doc.getMap<string>(databaseAuthorityMapKey);
+}
+
+function authorityMap(model: DatabaseBlockModel) {
+  return documentMap(model.store.spaceDoc);
+}
+
+export function databaseAuthorityCount(doc: Doc) {
+  return documentMap(doc)?.size ?? 0;
+}
+
+export function hasDatabaseDocumentAuthority(doc: Doc) {
+  return databaseAuthorityCount(doc) > 0;
+}
+
+export function databaseAuthorityRecords(doc: Doc) {
+  const records: {
+    databaseId: string;
+    rowId: string;
+    columnId: string;
+    writer: string;
+  }[] = [];
+  const map = documentMap(doc);
+  if (!map) return records;
+  for (const [key, writer] of map) {
+    try {
+      const value: unknown = JSON.parse(key);
+      if (
+        Array.isArray(value) &&
+        value.length === 3 &&
+        value.every(id => typeof id === 'string' && id) &&
+        typeof writer === 'string' &&
+        writer
+      ) {
+        records.push({
+          databaseId: value[0],
+          rowId: value[1],
+          columnId: value[2],
+          writer,
+        });
+      }
+    } catch {
+      // Noncanonical metadata is not a property identity.
+    }
+  }
+  return records;
+}
+
+const exclusiveTypes = new Set(['number', 'date', 'progress', 'checkbox']);
+
+export function supportsDatabaseAuthority(
+  model: DatabaseBlockModel,
+  rowId: string,
+  columnId: string
+) {
+  return (
+    model.store.getModelById(model.id) === model &&
+    model.store.getModelById(rowId)?.parent?.id === model.id &&
+    model.props.columns.some(
+      column => column.id === columnId && exclusiveTypes.has(column.type)
+    )
+  );
+}
+
+/** Explicit source-side policy change: never overwrite the value itself.
+ * Aliases must also revalidate their source/destination permission and identity.
+ * The original source can release an orphaned lock. */
+export function assignDatabaseAuthority(
+  model: DatabaseBlockModel,
+  rowId: string,
+  columnId: string,
+  writer: string | null
+) {
+  if (model.store.readonly || model.store.getModelById(model.id) !== model)
+    return false;
+  if (writer !== null && !supportsDatabaseAuthority(model, rowId, columnId))
+    return false;
+  const key = databaseCellKey(model.id, rowId, columnId);
+  const doc = model.store.spaceDoc;
+  doc.transact(() => {
+    if (writer === null) documentMap(doc)?.delete(key);
+    else doc.getMap<string>(databaseAuthorityMapKey).set(key, writer);
+  });
+  return true;
 }
 
 export function databaseCellAuthority(

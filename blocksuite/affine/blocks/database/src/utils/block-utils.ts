@@ -46,6 +46,7 @@ export function copyCellsByProperty(
   fromId: ColumnDataType['id'],
   toId: ColumnDataType['id']
 ) {
+  if (hasDatabaseAuthority(model, { columnId: toId })) return;
   model.store.transact(() => {
     Object.keys(model.props.cells).forEach(rowId => {
       const cell = model.props.cells[rowId]?.[fromId];

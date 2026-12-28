@@ -2,7 +2,10 @@ import type { DocsService } from '@affine/core/modules/doc';
 import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import type { GuardService } from '@affine/core/modules/permissions';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
-import { ShapeElementModel } from '@blocksuite/affine/model';
+import {
+  ConnectorElementModel,
+  ShapeElementModel,
+} from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 
 import type { ChartBlockModel } from '../../blocksuite/chart/model';
@@ -14,9 +17,10 @@ import { observeSource } from '../../blocksuite/linked-data/source';
 import { setSheetCell } from './cell-checkbox';
 import { chartsIn, readSheetChart, type SheetChart } from './chart-model';
 import { ownChartSnapshot } from './chart-own-data';
-import { openLiveShapeLabelEditor } from './live-shape-editor';
+import { openLiveCellEditor } from './live-shape-editor';
 import {
   canonicalCellWritable,
+  canvasLabelBindings,
   cellAuthority,
   chartReference,
   chartReferences,
@@ -24,7 +28,6 @@ import {
   publish,
   registerCellWriter,
   setSourceExclusive,
-  shapeLabelBindings,
 } from './live-values';
 import { address, calculateSheet, coordinates, type SheetMap } from './model';
 import { editSheet } from './sheet-history';
@@ -99,7 +102,8 @@ function createBinding(
     generation = 0,
     previous = '',
     dirty = false;
-  const projectedShapes = new Set<ShapeElementModel>();
+  type BoundLabelElement = ShapeElementModel | ConnectorElementModel;
+  const projectedLabels = new Set<BoundLabelElement>();
   const editableSources = new Set<string>();
   function target(
     cell: string,
@@ -267,12 +271,12 @@ function createBinding(
       return true;
     },
   });
-  function clearShapeLabels() {
-    for (const shape of projectedShapes) {
-      shape.editLiveLabel = undefined;
-      if (shape.liveLabel !== undefined) shape.liveLabel = undefined;
+  function clearCanvasLabels() {
+    for (const element of projectedLabels) {
+      element.editLiveLabel = undefined;
+      if (element.liveLabel !== undefined) element.liveLabel = undefined;
     }
-    projectedShapes.clear();
+    projectedLabels.clear();
   }
   function refresh() {
     if (closed) return;
@@ -356,59 +360,61 @@ function createBinding(
       } else charts.set(key, chart);
     }
     const surface = getSurfaceBlock(store);
-    const visited = new Set<ShapeElementModel>();
-    for (const [id, binding] of shapeLabelBindings(map)) {
-      const shape = surface?.getElementById(id);
-      if (!(shape instanceof ShapeElementModel)) {
-        issues.push('Missing bound shape ' + id);
+    const visited = new Set<BoundLabelElement>();
+    for (const [id, binding] of canvasLabelBindings(map)) {
+      const model = surface?.getElementById(id);
+      const element =
+        binding.kind === 'shape' && model instanceof ShapeElementModel
+          ? model
+          : binding.kind === 'connector' &&
+              model instanceof ConnectorElementModel
+            ? model
+            : undefined;
+      if (!element) {
+        issues.push('Missing bound ' + binding.kind + ' ' + id);
         continue;
       }
       const source = sources.get(binding.sourceDocId);
       const value = source?.(binding.cell);
       if (!source) {
         inaccessibleIssues.add(issues.length);
-        issues.push('Unavailable shape label source ' + id);
+        issues.push('Unavailable ' + binding.kind + ' label source ' + id);
       }
       const text = source
         ? (binding.prefix ?? '') +
           (value || '—').slice(0, 1000) +
           (binding.suffix ?? '')
         : 'Source unavailable';
-      if (shape.liveLabel !== text) shape.liveLabel = text;
-      const { sourceDocId, cell } = binding;
-      const view = 'shape:' + id;
-      shape.editLiveLabel =
-        !shape.isLocked() && !!target(cell, sourceDocId, view, false)
+      if (element.liveLabel !== text) element.liveLabel = text;
+      const { sourceDocId, cell, kind } = binding;
+      const view = kind + ':' + id;
+      element.editLiveLabel =
+        !element.isLocked() && !!target(cell, sourceDocId, view, false)
           ? () => {
               // The target and lock are checked again at submission.
               const stillCurrent = () => {
-                const current = shapeLabelBindings(map).get(id);
+                const current = canvasLabelBindings(map).get(id);
                 return (
-                  surface?.getElementById(id) === shape &&
-                  !shape.isLocked() &&
-                  current?.sourceDocId === sourceDocId &&
+                  surface?.getElementById(id) === element &&
+                  !element.isLocked() &&
+                  current?.kind === kind &&
+                  current.sourceDocId === sourceDocId &&
                   current.cell === cell
                 );
               };
               if (stillCurrent())
-                openLiveShapeLabelEditor(
-                  map,
-                  sourceDocId,
-                  cell,
-                  stillCurrent,
-                  view
-                );
+                openLiveCellEditor(map, sourceDocId, cell, stillCurrent, view);
             }
           : undefined;
-      visited.add(shape);
+      visited.add(element);
     }
-    for (const shape of projectedShapes)
-      if (!visited.has(shape)) {
-        shape.editLiveLabel = undefined;
-        if (shape.liveLabel !== undefined) shape.liveLabel = undefined;
+    for (const element of projectedLabels)
+      if (!visited.has(element)) {
+        element.editLiveLabel = undefined;
+        if (element.liveLabel !== undefined) element.liveLabel = undefined;
       }
-    projectedShapes.clear();
-    for (const shape of visited) projectedShapes.add(shape);
+    projectedLabels.clear();
+    for (const element of visited) projectedLabels.add(element);
     publish(map, { cells, sources, issues, charts, inaccessibleIssues });
   }
   function reset() {
@@ -420,7 +426,7 @@ function createBinding(
   function sourceIds() {
     const ids = new Set(links(map).map(link => link.sourceDocId));
     for (const ref of chartReferences(map).values()) ids.add(ref.sourceDocId);
-    for (const binding of shapeLabelBindings(map).values())
+    for (const binding of canvasLabelBindings(map).values())
       ids.add(binding.sourceDocId);
     for (const { chart, key } of chartsIn(map))
       if (
@@ -494,7 +500,7 @@ function createBinding(
     function unavailable() {
       detach();
       if (closed || token !== generation) return;
-      clearShapeLabels();
+      clearCanvasLabels();
       refresh();
     }
     const subscription = observeSource({ docs, guard }, id).subscribe({
@@ -567,17 +573,17 @@ function createBinding(
     const signature = JSON.stringify([
       ids,
       ...chartReferences(map),
-      ...shapeLabelBindings(map),
+      ...canvasLabelBindings(map),
     ]);
     if (signature === previous) return binding.ready;
     previous = signature;
     const token = ++generation;
     reset();
-    clearShapeLabels();
+    clearCanvasLabels();
     requested.clear();
     for (const id of ids) requested.add(id);
     if (!ids.length) {
-      clearShapeLabels();
+      clearCanvasLabels();
       publish(map, undefined);
       binding.ready = Promise.resolve();
       return binding.ready;
@@ -612,7 +618,7 @@ function createBinding(
         previous === old &&
         (handles.has(store.id) ||
           links(map).length ||
-          shapeLabelBindings(map).size)
+          canvasLabelBindings(map).size)
       )
         refresh();
     });
@@ -627,7 +633,7 @@ function createBinding(
       unregisterWriter();
       generation++;
       reset();
-      clearShapeLabels();
+      clearCanvasLabels();
       store.spaceDoc.off('afterTransaction', changed);
       if (previous !== '[[]]') publish(map, undefined);
     },

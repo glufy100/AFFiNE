@@ -3,6 +3,7 @@
 import type { DocsService } from '@affine/core/modules/doc';
 import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import type { GuardService } from '@affine/core/modules/permissions';
+import { ConnectorElementModel } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 import { BehaviorSubject, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -13,20 +14,30 @@ import { mountSpreadsheet } from './grid';
 import { bindSources } from './live-sources';
 import {
   canonicalCellWritable,
+  canvasLabelBindingKey,
+  canvasLabelBindings,
   canWriteLiveCell,
+  connectorLabelBindings,
   liveCellAuthority,
   projections,
   setSourceExclusive,
+  shapeLabelBindings,
   toggleLiveCellAuthority,
   writeLiveCell,
 } from './live-values';
 
+const { surfaceMocks } = vi.hoisted(() => ({
+  surfaceMocks: new WeakMap<
+    object,
+    { getElementById: (id: string) => object | undefined }
+  >(),
+}));
 vi.mock('@blocksuite/affine/blocks/surface', () => ({
-  getSurfaceBlock: () => undefined,
+  getSurfaceBlock: (store: object) => surfaceMocks.get(store),
 }));
 vi.mock('../../blocksuite/chart/table-source', () => ({}));
 
-function fixture() {
+function fixture(withConnector = false) {
   const destDoc = new Doc();
   const sourceDoc = new Doc();
   const destination = {
@@ -78,9 +89,35 @@ function fixture() {
     can$: (action: string) => (action === 'Doc_Read' ? read : write),
     revalidateCan: vi.fn(),
   } as unknown as GuardService;
+  // Test the authorized projection independently of the UI renderer; the
+  // real connector model and hit testing are covered by its renderer tests.
+  const connector = Object.create(
+    ConnectorElementModel.prototype
+  ) as ConnectorElementModel;
+  Object.defineProperties(connector, {
+    id: { value: 'wire' },
+    liveLabel: { value: undefined, writable: true },
+    editLiveLabel: { value: undefined, writable: true },
+    isLocked: { value: () => false },
+  });
+  if (withConnector) {
+    surfaceMocks.set(destination, {
+      getElementById: id => (id === 'wire' ? connector : undefined),
+    });
+    destMap.set(
+      canvasLabelBindingKey('connector', 'wire'),
+      JSON.stringify({
+        sourceDocId: 'source',
+        cell: 'A1',
+        prefix: 'Rate ',
+        suffix: ' Mbps',
+      })
+    );
+  }
   const binding = bindSources(destination, docs, guard);
   return {
     binding,
+    connector,
     destDoc,
     sourceDoc,
     destMap,
@@ -105,6 +142,103 @@ function fixture() {
 }
 
 describe('live spreadsheet sources', () => {
+  it('projects a connector from an authorized cell without serializing its text or authority in the destination', async () => {
+    const f = fixture(true);
+    const destUpdates = vi.fn();
+    f.destDoc.on('update', destUpdates);
+    try {
+      await f.binding.ready;
+      expect(f.connector.liveLabel).toBe('Source unavailable');
+      expect(f.connector.editLiveLabel).toBeUndefined();
+      f.read.next(true);
+      await vi.waitFor(() => {
+        expect(f.connector.liveLabel).toBe('Rate 42 Mbps');
+        expect(f.connector.editLiveLabel).toBeTypeOf('function');
+      });
+      expect(
+        await toggleLiveCellAuthority(
+          f.destMap,
+          'A1',
+          'connector:wire',
+          'source',
+          () => true
+        )
+      ).toBe(true);
+      expect(
+        liveCellAuthority(f.destMap, 'A1', 'connector:wire', 'source')
+      ).toEqual({
+        selected: true,
+        editable: true,
+      });
+      expect(f.sourceMap.get('authority:A1')).toBe(
+        JSON.stringify(['destination', 'connector:wire', 'A1'])
+      );
+      expect(f.destMap.has('authority:A1')).toBe(false);
+      expect(canonicalCellWritable(f.sourceMap, 'A1')).toBe(false);
+      expect(
+        await writeLiveCell(
+          f.destMap,
+          'A1',
+          '987654321',
+          '42',
+          'source',
+          () => true,
+          'connector:wire'
+        )
+      ).toBe(true);
+      expect(f.sourceMap.get('A1')).toBe('987654321');
+      expect(f.connector.liveLabel).toBe('Rate 987654321 Mbps');
+      expect(destUpdates).not.toHaveBeenCalled();
+      expect(JSON.stringify(f.destMap.toJSON())).not.toContain('987654321');
+
+      f.read.next(false);
+      await vi.waitFor(() => {
+        expect(f.connector.liveLabel).toBe('Source unavailable');
+        expect(f.connector.editLiveLabel).toBeUndefined();
+      });
+      expect(destUpdates).not.toHaveBeenCalled();
+      expect(
+        await writeLiveCell(
+          f.destMap,
+          'A1',
+          '2',
+          '987654321',
+          'source',
+          () => true,
+          'connector:wire'
+        )
+      ).toBe(false);
+    } finally {
+      f.dispose();
+    }
+    expect(f.connector.liveLabel).toBeUndefined();
+    expect(f.connector.editLiveLabel).toBeUndefined();
+  });
+
+  it('keeps historical shape keys and connector IDs distinct with a combined binding limit', () => {
+    const doc = new Doc();
+    try {
+      const map = spreadsheetMap(doc);
+      const binding = JSON.stringify({ sourceDocId: 'source', cell: 'A1' });
+      for (let i = 0; i < 99; i++)
+        map.set(canvasLabelBindingKey('shape', 'shape-' + i), binding);
+      map.set(canvasLabelBindingKey('connector', 'wire'), binding);
+      map.set(canvasLabelBindingKey('connector', 'extra'), binding);
+      map.set(
+        canvasLabelBindingKey('connector', 'bad'),
+        JSON.stringify({ sourceDocId: 'source', cell: '!' })
+      );
+      expect(shapeLabelBindings(map).size).toBe(99);
+      expect(connectorLabelBindings(map).size).toBe(2);
+      expect(canvasLabelBindings(map).size).toBe(100);
+      expect(canvasLabelBindings(map).get('shape-98')?.kind).toBe('shape');
+      expect(canvasLabelBindings(map).get('wire')?.kind).toBe('connector');
+      expect(canvasLabelBindings(map).has('extra')).toBe(false);
+    } finally {
+      doc.destroy();
+    }
+  });
+
   it('resolves an initially denied source after access is restored without reopening destination', async () => {
     const f = fixture();
     try {

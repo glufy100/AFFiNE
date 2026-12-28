@@ -1,6 +1,7 @@
 import { DebugLogger } from '@affine/debug';
 import { Unreachable } from '@affine/env/constant';
-import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
+import type { SurfaceBlockModel } from '@blocksuite/affine/blocks/surface';
+import { databaseAuthorityMapKey } from '@blocksuite/affine/model';
 import { replaceIdMiddleware } from '@blocksuite/affine/shared/adapters';
 import type { AffineTextAttributes } from '@blocksuite/affine/shared/types';
 import type { DeltaInsert } from '@blocksuite/affine/store';
@@ -10,6 +11,11 @@ import { combineLatest, map } from 'rxjs';
 
 import { initDocFromProps } from '../../../blocksuite/initialization';
 import { getAFFiNEWorkspaceSchema } from '../../workspace/global-schema';
+import {
+  duplicateScheduleDependencies,
+  remapCopiedScheduleDependencies,
+} from '../duplicate-gantt';
+import { prepareDuplicateReferences } from '../duplicate-references';
 import type { Doc } from '../entities/doc';
 import { DocRecordList } from '../entities/record-list';
 import { DocCreated, DocInitialized } from '../events';
@@ -243,6 +249,7 @@ export class DocsService extends Service {
     const to = target.blockSuiteDoc;
     if (!from.root || !to.root) throw new Error('Document root missing');
     const collection = this.store.getBlocksuiteCollection();
+    const preparedIds = new Map<string, string>();
     using transformer = new Transformer({
       schema: getAFFiNEWorkspaceSchema(),
       blobCRUD: collection.blobSync,
@@ -256,12 +263,19 @@ export class DocsService extends Service {
         get: id => collection.getDoc(id)?.getStore({ id }) ?? null,
         delete: id => collection.removeDoc(id),
       },
-      middlewares: [replaceIdMiddleware(collection.idGenerator)],
+      middlewares: [replaceIdMiddleware(collection.idGenerator, preparedIds)],
     });
     const snapshot = transformer.sliceToSnapshot(
       Slice.fromModels(from, [...from.root.children])
     );
     if (!snapshot) throw new Error('Failed to serialize document');
+    const identities = prepareDuplicateReferences(
+      snapshot,
+      to.id,
+      collection.idGenerator,
+      preparedIds
+    );
+    const schedules = duplicateScheduleDependencies(from, identities.blockIds);
     const sheet = readSpreadsheet(from.spaceDoc);
     const previous = [...to.root.children];
     const copy = await transformer.snapshotToSlice(snapshot, to, to.root.id);
@@ -277,14 +291,28 @@ export class DocsService extends Service {
     }
     to.transact(() => {
       previous.forEach(block => to.deleteBlock(block));
-      const surface = getSurfaceBlock(to);
+      remapCopiedScheduleDependencies(to, schedules);
+      // Instance-specific DB authority is not part of a block snapshot.
+      // Remove stale destination metadata when replacing an existing target.
+      if (to.spaceDoc.share.has(databaseAuthorityMapKey))
+        to.spaceDoc.getMap(databaseAuthorityMapKey).clear();
       restoreSpreadsheet(
         to.spaceDoc,
         spreadsheetForDuplicate(
           sheet,
           from.id,
           to.id,
-          id => surface?.getElementById(id)?.type === 'shape'
+          (id, kind) => {
+            const copied = identities.element(id, kind);
+            const model = copied && to.getModelById(copied.surfaceId);
+            return copied &&
+              model?.flavour === 'affine:surface' &&
+              (model as SurfaceBlockModel).getElementById(copied.id)?.type ===
+                kind
+              ? copied.id
+              : undefined;
+          },
+          identities.blockIds
         ),
         true
       );

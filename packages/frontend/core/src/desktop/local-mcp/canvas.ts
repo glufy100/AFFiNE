@@ -1,3 +1,8 @@
+import { canvasLabelBindings } from '@affine/core/components/spreadsheet/live-values';
+import {
+  spreadsheetKey,
+  spreadsheetMap,
+} from '@affine/core/modules/doc/spreadsheet-storage';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import { ConnectorPathGenerator } from '@blocksuite/affine/gfx/connector';
 import {
@@ -49,6 +54,28 @@ export function surfaceOf(store: Store) {
   return surface;
 }
 
+function labelBindings(store: Store) {
+  return store.spaceDoc.share.has(spreadsheetKey)
+    ? canvasLabelBindings(spreadsheetMap(store.spaceDoc))
+    : undefined;
+}
+
+function hasBoundLabel(store: Store, id: string) {
+  if (!store.spaceDoc.share.has(spreadsheetKey)) return false;
+  const map = spreadsheetMap(store.spaceDoc);
+  // Even malformed or over-limit metadata must be explicitly unlinked
+  // before deleting the element; never create a dangling authority owner.
+  return map.has('shape-label:' + id) || map.has('connector-label:' + id);
+}
+function requireUnboundLabel(store: Store, id: string) {
+  if (hasBoundLabel(store, id))
+    throw new McpError(
+      'Use change_cell_representation for live values; release authority and unlink the label before deletion.',
+      'IN_USE',
+      { elementId: id }
+    );
+}
+
 function canvasBlock(store: Store, id: string) {
   const block = requireBlock(store, id);
   if (
@@ -79,6 +106,7 @@ export function canvasTool(
 ) {
   const surface = surfaceOf(store);
   if (call.name === 'list_canvas') {
+    const bindings = labelBindings(store);
     const elements = surface.elementModels.map(el => ({
       id: el.id,
       elementId: el.id,
@@ -89,7 +117,14 @@ export function canvasTool(
       hidden: el.hidden,
       title: el instanceof GroupElementModel ? el.title.toString() : undefined,
       text: el.yMap.get('text')?.toString(),
-      liveLabel: el instanceof ShapeElementModel ? el.liveLabel : undefined,
+      liveLabel:
+        el instanceof ShapeElementModel || el instanceof ConnectorElementModel
+          ? el.liveLabel
+          : undefined,
+      labelBinding:
+        bindings?.get(el.id)?.kind === el.type
+          ? bindings.get(el.id)
+          : undefined,
       shape: el.yMap.get('shapeType'),
       rotate: el.rotate,
       fill: el.yMap.get('fillColor'),
@@ -156,6 +191,7 @@ export function canvasTool(
         !element.target.id
       )
         throw new McpError('Choose an unlocked, attached connector.');
+      if (call.args.label !== undefined) requireUnboundLabel(store, element.id);
       surface.updateElement(
         element.id,
         connectorStyle(call.args, element.source.id, element.target.id, element)
@@ -351,6 +387,7 @@ export function canvasTool(
       if (call.args.locked !== undefined)
         throw new McpError('Use locked only for a group.');
       if (element?.type !== 'shape') throw new McpError('Choose a shape.');
+      if (call.args.text !== undefined) requireUnboundLabel(store, element.id);
       const { fill, stroke, rotate } = call.args;
       surface.updateElement(elementId, {
         ...(fill ? { fillColor: fill, filled: true } : {}),
@@ -373,6 +410,15 @@ export function canvasTool(
     if (call.name === 'delete_canvas_element') {
       if (!element || !['shape', 'brush', 'connector'].includes(element.type))
         throw new McpError('Choose a shape, brush stroke or connector.');
+      requireUnboundLabel(store, elementId);
+      if (element.type === 'shape')
+        for (const connector of surface.elementModels)
+          if (
+            connector instanceof ConnectorElementModel &&
+            (connector.source.id === elementId ||
+              connector.target.id === elementId)
+          )
+            requireUnboundLabel(store, connector.id);
       surface.deleteElement(elementId);
       return { removed: elementId };
     }
@@ -470,7 +516,8 @@ function settleLabel(surface: ReturnType<typeof surfaceOf>, id: string) {
 }
 function diagramLink(
   e: ConnectorElementModel,
-  boxes: Map<string, Args<'move_canvas_element'>['bounds']>
+  boxes: Map<string, Args<'move_canvas_element'>['bounds']>,
+  bound: boolean
 ): Link | undefined {
   const { source, target } = e;
   if (source.id && target.id && boxes.has(source.id) && boxes.has(target.id))
@@ -483,10 +530,15 @@ function diagramLink(
       locked: e.isLocked() || !!e.group,
       curve: e.mode === ConnectorMode.Curve,
       label:
-        e.labelDisplay && e.text?.length
+        bound ||
+        ((e.liveLabel !== undefined || e.labelDisplay) && e.displayLabelText)
           ? {
-              width: e.labelXYWH?.[2] ?? 80,
-              height: e.labelXYWH?.[3] ?? 24,
+              width: bound
+                ? Math.max(160, Math.min(512, e.labelSize[0]))
+                : e.labelSize[0],
+              height: bound
+                ? Math.max(32, Math.min(160, e.labelSize[1]))
+                : e.labelSize[1],
               distance: e.labelOffset?.distance ?? 0.5,
             }
           : undefined,
@@ -584,7 +636,7 @@ function layout(store: Store, args: Args<'layout_canvas'>) {
   const links: Link[] = [];
   for (const e of surface.elementModels) {
     if (!(e instanceof ConnectorElementModel)) continue;
-    const link = diagramLink(e, boxes);
+    const link = diagramLink(e, boxes, hasBoundLabel(store, e.id));
     if (link) links.push(link);
   }
   if (links.reduce((n, l) => n + l.via.length + 1, 0) > 1500)
@@ -736,10 +788,16 @@ export function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
             : 'connector'
       );
       if (op.kind === 'delete') {
+        requireUnboundLabel(store, op.elementId);
         removed.add(op.elementId);
         boxes.delete(op.elementId);
         continue;
       }
+      if (
+        (op.kind === 'update_shape' && op.text !== undefined) ||
+        (op.kind === 'update_connector' && op.label !== undefined)
+      )
+        requireUnboundLabel(store, op.elementId);
       if (Object.keys(op).length === 2)
         throw new McpError('Provide at least one change.', 'EMPTY_UPDATE', {
           elementId: op.elementId,
@@ -803,7 +861,7 @@ export function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
       batchTarget(surface, e.id, 'connector');
       recalculate.add(e.id);
     }
-    const link = diagramLink(e, boxes);
+    const link = diagramLink(e, boxes, hasBoundLabel(store, e.id));
     if (link) links.push(link);
   }
 
@@ -827,6 +885,7 @@ export function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
       to,
       old
     );
+    const bound = !!old && hasBoundLabel(store, old.id);
     const label =
       op.label ?? (old?.labelDisplay ? old.text?.toString() : undefined);
     links.push({
@@ -837,14 +896,21 @@ export function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
       end: props.target.position,
       via: props.waypoints,
       curve: props.mode === ConnectorMode.Curve,
-      label: label
-        ? {
-            width: props.labelXYWH?.[2] ?? old?.labelXYWH?.[2] ?? 80,
-            height: props.labelXYWH?.[3] ?? old?.labelXYWH?.[3] ?? 24,
-            distance:
-              props.labelOffset?.distance ?? old?.labelOffset?.distance ?? 0.5,
-          }
-        : undefined,
+      label:
+        label || bound
+          ? {
+              width: bound
+                ? Math.max(160, Math.min(512, old?.labelSize[0] ?? 160))
+                : (props.labelXYWH?.[2] ?? old?.labelSize[0] ?? 80),
+              height: bound
+                ? Math.max(32, Math.min(160, old?.labelSize[1] ?? 32))
+                : (props.labelXYWH?.[3] ?? old?.labelSize[1] ?? 24),
+              distance:
+                props.labelOffset?.distance ??
+                old?.labelOffset?.distance ??
+                0.5,
+            }
+          : undefined,
     });
     return { op, from, to, props };
   });

@@ -214,13 +214,14 @@ function renderConnectorLabel(
   renderer: DomRenderer,
   zoom: number
 ) {
-  if (!isConnectorWithLabel(model) || !model.labelXYWH) {
+  const bounds = model.displayLabelXYWH;
+  if (!isConnectorWithLabel(model) || !bounds) {
     retained.label?.remove();
     retained.label = null;
     return;
   }
 
-  const [lx, ly, lw, lh] = model.labelXYWH;
+  const [lx, ly, lw, lh] = bounds;
   const {
     labelStyle: {
       color,
@@ -265,7 +266,11 @@ function renderConnectorLabel(
   labelElement.style.wordWrap = 'break-word';
 
   // Add text content
-  labelElement.textContent = model.text ? model.text.toString() : '';
+  labelElement.textContent = model.displayLabelText;
+  labelElement.style.backgroundColor =
+    model.liveLabel !== undefined
+      ? 'var(--affine-background-primary-color)'
+      : '';
 }
 
 /**

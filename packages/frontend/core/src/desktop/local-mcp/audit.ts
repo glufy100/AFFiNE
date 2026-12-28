@@ -4,6 +4,7 @@ import {
   validChartRanges,
 } from '@affine/core/components/spreadsheet/chart-model';
 import {
+  canvasLabelBindings,
   chartReference,
   links,
   projections,
@@ -67,7 +68,36 @@ export function auditDocument(store: Store) {
           action: 'Inspect the linked range and permissions.',
         }
   );
+  const surface = getSurfaceBlock(store);
   if (map) {
+    const bindings = canvasLabelBindings(map);
+    for (const [key] of map) {
+      const kind = key.startsWith('shape-label:')
+        ? 'shape'
+        : key.startsWith('connector-label:')
+          ? 'connector'
+          : undefined;
+      if (!kind) continue;
+      const elementId = key.slice((kind + '-label:').length);
+      const binding = bindings.get(elementId);
+      if (!binding || binding.kind !== kind)
+        findings.push({
+          code: 'INVALID_LABEL_BINDING',
+          severity: 'error',
+          elementId,
+          message: 'Malformed or excessive canvas label binding.',
+          action: 'Review the label binding and source of truth.',
+        });
+      else if (surface?.getElementById(elementId)?.type !== kind)
+        findings.push({
+          code: 'ORPHAN_LABEL_BINDING',
+          severity: 'warning',
+          elementId,
+          message: 'Bound canvas label has no matching element.',
+          action:
+            'Restore the element or review its source authority before cleaning up.',
+        });
+    }
     const validLinks = new Set<string>();
     for (const link of links(map)) {
       validLinks.add('link:' + link.range);
@@ -195,7 +225,6 @@ export function auditDocument(store: Store) {
     }
     offset = page.nextOffset;
   }
-  const surface = getSurfaceBlock(store);
   for (const el of surface?.elementModels ?? []) {
     if (el instanceof GroupElementModel) {
       for (const id of el.children.keys()) {

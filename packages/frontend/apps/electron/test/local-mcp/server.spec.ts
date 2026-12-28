@@ -107,6 +107,23 @@ describe('local MCP', () => {
     ).toBe('edit');
     expect(
       parseCall(
+        'inspect_cell_representation',
+        {
+          docId: 'D',
+          representation: { kind: 'connector', elementId: 'edge' },
+        },
+        read
+      )?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'change_cell_representation',
+        { ...write, representation: { kind: 'connector', elementId: 'edge' } },
+        edit
+      )?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
         'change_cell_representation',
         { ...write, writer: 'sheet' },
         edit

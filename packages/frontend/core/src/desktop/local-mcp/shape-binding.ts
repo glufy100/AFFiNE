@@ -1,5 +1,8 @@
 import {
+  canvasLabelBindingKey,
+  canvasLabelBindings,
   cellAuthority,
+  connectorLabelBindings,
   shapeLabelBindings,
 } from '@affine/core/components/spreadsheet/live-values';
 import { coordinates } from '@affine/core/components/spreadsheet/model';
@@ -8,7 +11,10 @@ import {
   spreadsheetMap,
 } from '@affine/core/modules/doc/spreadsheet-storage';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
-import { ShapeElementModel } from '@blocksuite/affine/model';
+import {
+  ConnectorElementModel,
+  ShapeElementModel,
+} from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 
 import {
@@ -28,6 +34,17 @@ function existingMap(store: Store) {
     : undefined;
 }
 
+function bindingFor(
+  map: ReturnType<typeof existingMap>,
+  kind: 'shape' | 'connector',
+  id: string
+) {
+  if (!map) return;
+  return (
+    kind === 'shape' ? shapeLabelBindings(map) : connectorLabelBindings(map)
+  ).get(id);
+}
+
 export async function bindCanvasLabel(
   access: Access,
   args: Args<'bind_canvas_label'>
@@ -40,11 +57,21 @@ export async function bindCanvasLabel(
   const readScope = { ...access, capture: undefined, target: undefined };
   const original = await withPage(readScope, args.docId, store => {
     const map = existingMap(store);
-    return map && shapeLabelBindings(map).get(args.elementId);
+    const element = getSurfaceBlock(store)?.getElementById(args.elementId);
+    const kind =
+      element instanceof ShapeElementModel
+        ? 'shape'
+        : element instanceof ConnectorElementModel
+          ? 'connector'
+          : undefined;
+    if (!kind)
+      throw new McpError('Select a shape or connector.', 'INVALID_TARGET');
+    return { kind, binding: bindingFor(map, kind, args.elementId) } as const;
   });
+  const kind = original.kind;
+  const old = original.binding;
   const changingIdentity =
-    !!original &&
-    (!link || original.sourceDocId !== newSourceId || original.cell !== cell);
+    !!old && (!link || old.sourceDocId !== newSourceId || old.cell !== cell);
   if (link && newSourceId) {
     assertVisible(access, newSourceId);
     if (!(await access.guard.can('Doc_Read', newSourceId)))
@@ -56,25 +83,32 @@ export async function bindCanvasLabel(
     // the authoritative link. For a newly selected external source only,
     // require explicit preview/rebind instead of that unsafe undo.
     const canUndo =
-      !link || newSourceId === args.docId || (!!original && !changingIdentity);
+      !link || newSourceId === args.docId || (!!old && !changingIdentity);
     return withPage(
       canUndo ? access : { ...access, capture: undefined },
       args.docId,
       store => {
         const preview = previewOnly(store, args);
-        const shape = getSurfaceBlock(store)?.getElementById(args.elementId);
-        if (!(shape instanceof ShapeElementModel) || shape.isLocked())
-          throw new McpError('Select an unlocked shape.', 'INVALID_TARGET');
+        const element = getSurfaceBlock(store)?.getElementById(args.elementId);
+        if (
+          !element ||
+          element.isLocked() ||
+          (kind === 'shape' && !(element instanceof ShapeElementModel)) ||
+          (kind === 'connector' && !(element instanceof ConnectorElementModel))
+        )
+          throw new McpError(
+            'Select an unlocked shape or connector.',
+            'INVALID_TARGET'
+          );
         const current = existingMap(store);
-        const binding = current && shapeLabelBindings(current).get(shape.id);
-        if (JSON.stringify(binding) !== JSON.stringify(original))
+        const binding = bindingFor(current, kind, element.id);
+        if (JSON.stringify(binding) !== JSON.stringify(old))
           throw new McpError(
             'The binding changed. Preview again.',
             'REVISION_CONFLICT'
           );
-        if (original && changingIdentity) {
-          const previous =
-            original.sourceDocId === store.id ? store : oldSource;
+        if (old && changingIdentity) {
+          const previous = old.sourceDocId === store.id ? store : oldSource;
           if (!previous)
             throw new McpError(
               'Original binding source unavailable.',
@@ -84,24 +118,31 @@ export async function bindCanvasLabel(
           const map = existingMap(previous);
           const writer = JSON.stringify([
             store.id,
-            'shape:' + shape.id,
-            original.cell,
+            kind + ':' + element.id,
+            old.cell,
           ]);
-          if (map && cellAuthority(map, original.cell) === writer)
+          if (map && cellAuthority(map, old.cell) === writer)
             throw new McpError(
-              'This shape owns the source of truth. Release or transfer authority first.',
+              'This canvas label owns the source of truth. Release or transfer authority first.',
               'CELL_LOCKED'
             );
         }
         if (link && newSourceId) assertReadableNow(access, newSourceId);
-        const key = 'shape-label:' + shape.id;
-        if (
-          link &&
-          current &&
-          !current.has(key) &&
-          shapeLabelBindings(current).size >= 100
-        )
-          throw new McpError('Too many linked shape labels.', 'CANVAS_LIMIT');
+        const key = canvasLabelBindingKey(kind, element.id);
+        if (link && current) {
+          const active = canvasLabelBindings(current);
+          const activeBinding = active.get(element.id);
+          if (activeBinding && activeBinding.kind !== kind)
+            throw new McpError(
+              'Conflicting canvas label metadata.',
+              'INVALID_TARGET'
+            );
+          if (!activeBinding && active.size >= 100)
+            throw new McpError(
+              'Too many linked canvas labels.',
+              'CANVAS_LIMIT'
+            );
+        }
         const next = link
           ? {
               sourceDocId: newSourceId,
@@ -118,7 +159,8 @@ export async function bindCanvasLabel(
           });
         return {
           docId: args.docId,
-          elementId: shape.id,
+          elementId: element.id,
+          elementKind: kind,
           preview,
           revision: revisionOf(store.spaceDoc),
           binding: next,
@@ -127,11 +169,9 @@ export async function bindCanvasLabel(
       true
     );
   };
-  if (!changingIdentity || !original || original.sourceDocId === args.docId)
+  if (!changingIdentity || !old || old.sourceDocId === args.docId)
     return apply();
   // Hold and verify the old source while the destination changes. If it is
   // unreadable we cannot prove we are not removing its exclusive owner.
-  return withPage(readScope, original.sourceDocId, oldSource =>
-    apply(oldSource)
-  );
+  return withPage(readScope, old.sourceDocId, oldSource => apply(oldSource));
 }

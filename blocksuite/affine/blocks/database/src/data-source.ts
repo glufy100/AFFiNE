@@ -5,6 +5,7 @@ import type {
   ParagraphBlockModel,
 } from '@blocksuite/affine-model';
 import {
+  databaseAuthorityMapKey,
   databaseCellWritable,
   hasDatabaseAuthority,
 } from '@blocksuite/affine-model';
@@ -30,6 +31,7 @@ import { BlockSuiteError, ErrorCode } from '@blocksuite/global/exceptions';
 import type { EditorHost } from '@blocksuite/std';
 import { type BlockModel } from '@blocksuite/store';
 import { computed, type ReadonlySignal, signal } from '@preact/signals-core';
+import type { Doc } from 'yjs';
 
 import { getIcon } from './block-icons.js';
 import {
@@ -56,6 +58,21 @@ import {
   databaseBlockViews,
 } from './views/index.js';
 
+// One reactive policy revision per canonical Y.Doc. Reads don't create a map.
+const authorityRevisions = new WeakMap<Doc, ReadonlySignal<number>>();
+function databaseAuthorityRevision$(doc: Doc): ReadonlySignal<number> {
+  let revision = authorityRevisions.get(doc);
+  if (!revision) {
+    const state = signal(0);
+    revision = state;
+    authorityRevisions.set(doc, state);
+    doc.on('afterTransaction', transaction => {
+      const map = doc.share.get(databaseAuthorityMapKey);
+      if (map && transaction.changed.has(map)) state.value++;
+    });
+  }
+  return revision;
+}
 type SpacialProperty = {
   valueSet: (rowId: string, propertyId: string, value: unknown) => void;
   valueGet: (rowId: string, propertyId: string) => unknown;
@@ -496,6 +513,28 @@ export class DatabaseBlockDataSource extends DataSourceBase {
   propertyNameSet(propertyId: string, name: string): void {
     this.doc.captureSync();
     this.updateProperty(propertyId, () => ({ name }));
+  }
+
+  override propertyCanDelete(propertyId: string) {
+    void databaseAuthorityRevision$(this._model.store.spaceDoc).value;
+    return (
+      super.propertyCanDelete(propertyId) &&
+      !hasDatabaseAuthority(this._model, { columnId: propertyId })
+    );
+  }
+
+  override propertyTypeCanSet(propertyId: string) {
+    void databaseAuthorityRevision$(this._model.store.spaceDoc).value;
+    return (
+      super.propertyTypeCanSet(propertyId) &&
+      !hasDatabaseAuthority(this._model, { columnId: propertyId })
+    );
+  }
+
+  override cellReadonlyGet(rowId: string, propertyId: string): boolean {
+    // Track metadata changes even though the raw database value is unchanged.
+    void databaseAuthorityRevision$(this._model.store.spaceDoc).value;
+    return !databaseCellWritable(this._model, rowId, propertyId);
   }
 
   override propertyReadonlyGet(propertyId: string): boolean {

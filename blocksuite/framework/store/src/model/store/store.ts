@@ -11,6 +11,8 @@ import {
   type Doc,
   HistoryExtension,
   StoreExtensionIdentifier,
+  type StoreMutation,
+  StoreMutationPolicyIdentifier,
   StoreSelectionExtension,
 } from '../../extension/index.js';
 import { DocIdentifier } from '../../extension/workspace/doc.js';
@@ -294,6 +296,25 @@ export class Store {
    */
   get blockSize() {
     return Object.values(this._blocks.peek()).length;
+  }
+
+  /**
+   * Validate a local mutation before any write. Callers that perform a
+   * multi-step edit can preflight every affected block using this contract.
+   */
+  checkMutation(mutation: StoreMutation): string | undefined {
+    for (const policy of this.provider
+      .getAll(StoreMutationPolicyIdentifier)
+      .values()) {
+      const reason = policy.check(this, mutation);
+      if (reason) return reason;
+    }
+    return undefined;
+  }
+
+  assertMutationAllowed(mutation: StoreMutation) {
+    const reason = this.checkMutation(mutation);
+    if (reason) throw new BlockSuiteError(ErrorCode.ModelCRUDError, reason);
   }
 
   /**
@@ -754,6 +775,13 @@ export class Store {
     }
 
     const id = blockProps.id ?? this._doc.workspace.idGenerator();
+    this.assertMutationAllowed({
+      kind: 'add',
+      parentId: typeof parent === 'string' ? parent : parent?.id,
+      children: ((blockProps.children ?? []) as (BlockModel | string)[]).map(
+        child => (typeof child === 'string' ? child : child.id)
+      ),
+    });
 
     this.transact(() => {
       this._crud.addBlock(
@@ -879,6 +907,15 @@ export class Store {
       );
     }
 
+    this.assertMutationAllowed({
+      kind: 'update',
+      blockId: model.id,
+      properties: isCallback ? undefined : Object.keys(callBackOrProps),
+      children: isCallback
+        ? undefined
+        : callBackOrProps.children?.map(child => child.id),
+    });
+
     if (!isCallback) {
       const parent = this.getParent(model);
       this.schema.validate(
@@ -949,6 +986,10 @@ export class Store {
       return;
     }
 
+    this.assertMutationAllowed({
+      kind: 'delete',
+      blockId: typeof model === 'string' ? model : model.id,
+    });
     const opts = (
       options && options.bringChildrenTo
         ? {
@@ -1147,6 +1188,12 @@ export class Store {
       console.error('Cannot modify data in read-only mode');
       return;
     }
+
+    this.assertMutationAllowed({
+      kind: 'move',
+      blocks: blocksToMove.map(model => model.id),
+      parentId: newParent.id,
+    });
 
     this.transact(() => {
       this._crud.moveBlocks(

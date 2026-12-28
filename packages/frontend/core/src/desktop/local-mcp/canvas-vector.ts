@@ -646,6 +646,9 @@ export function vectorDiagram(
       warnings.push({ elementId: el.id, code: 'MISSING_ENDPOINT' });
       continue;
     }
+    const label =
+      el.liveLabel !== undefined || el.labelDisplay ? el.displayLabelText : '';
+    const [labelWidth, labelHeight] = label ? el.labelSize : [0, 0];
     const curve =
       el.mode === ConnectorMode.Curve ? getBezierParameters(path) : null;
     const points = (curve ?? path).map(p => [p[0], p[1]]);
@@ -655,12 +658,7 @@ export function vectorDiagram(
     if (crop) {
       // A viewBox clips pixels only. Drop unrelated paths and their text from
       // the file itself, including on very wide diagrams.
-      const pad = Math.max(
-        2 * len,
-        el.strokeWidth,
-        el.labelXYWH?.[2] ?? 0,
-        el.labelXYWH?.[3] ?? 0
-      );
+      const pad = Math.max(2 * len, el.strokeWidth, labelWidth, labelHeight);
       if (
         points.every(([x]) => x + pad < crop.x) ||
         points.every(([x]) => x - pad > crop.x + crop.width) ||
@@ -726,15 +724,15 @@ export function vectorDiagram(
           ].join(' '),
         });
     }
-    if (!el.labelDisplay || !el.text?.length) continue;
+    if (!label) continue;
     const distance = el.labelOffset?.distance ?? 0.5;
     const center = curve
       ? getBezierPoint(curve, distance)
       : Polyline.pointAt(path, distance);
     if (!center) continue;
     const [cx, cy] = center;
-    const width = el.labelXYWH?.[2] ?? 80,
-      height = el.labelXYWH?.[3] ?? 24;
+    const width = labelWidth,
+      height = labelHeight;
     if (!visible({ x: cx - width / 2, y: cy - height / 2, width, height }))
       continue;
     include(cx - width / 2, cy - height / 2);
@@ -747,19 +745,29 @@ export function vectorDiagram(
       rx: 4,
       fill: '#fff',
     });
-    append(
-      group,
-      'text',
-      {
-        x: cx,
-        y: cy,
-        fill: ink,
-        'text-anchor': 'middle',
-        'dominant-baseline': 'central',
-        'font-size': 16,
-      },
-      el.text.toString()
-    );
+    const wrapped =
+      el.liveLabel !== undefined
+        ? lines(label, 16, Math.max(1, width - 12))
+        : [label];
+    const maxLines = Math.max(1, Math.floor((height - 8) / 18));
+    const shown = wrapped.slice(0, maxLines);
+    if (wrapped.length > shown.length)
+      shown[shown.length - 1] =
+        (shown[shown.length - 1] ?? '').slice(0, -1) + '…';
+    for (const [index, text] of shown.entries())
+      append(
+        group,
+        'text',
+        {
+          x: cx,
+          y: cy + (index - (shown.length - 1) / 2) * 18,
+          fill: ink,
+          'text-anchor': 'middle',
+          'dominant-baseline': 'central',
+          'font-size': 16,
+        },
+        text
+      );
   }
   if (store.spaceDoc.share.has(spreadsheetKey)) {
     const map = spreadsheetMap(store.spaceDoc);

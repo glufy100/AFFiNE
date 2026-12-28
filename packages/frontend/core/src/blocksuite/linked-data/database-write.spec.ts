@@ -5,6 +5,7 @@ import { getStoreManager } from '@affine/core/blocksuite/manager/store';
 import { databaseTool } from '@affine/core/desktop/local-mcp/data';
 import { DatabaseBlockDataSource } from '@blocksuite/affine/blocks/database';
 import {
+  assignDatabaseAuthority,
   databaseAuthorityMapKey,
   type DatabaseBlockModel,
   databaseCellKey,
@@ -12,6 +13,7 @@ import {
 } from '@blocksuite/affine/model';
 import { Text } from '@blocksuite/affine/store';
 import { TestWorkspace } from '@blocksuite/affine/store/test';
+import { computed } from '@preact/signals-core';
 import { describe, expect, it } from 'vitest';
 
 import { tableChartData } from '../chart/table-source';
@@ -125,6 +127,66 @@ describe('canonical native database edits', () => {
       )
     ).toBe(false);
     expect(source.cellValueGet(row, col)).toBe(23.75);
+  });
+
+  it('protects scalar authority through generic block mutations and the underlying undo manager', () => {
+    const { store, db, source, col, row } = fixture();
+    const note = db.parent!;
+    const target = store.addBlock('affine:note', {}, store.root!);
+    const writer = databaseViewWriter('destination', 'linked-block');
+    store.captureSync();
+    expect(source.cellValueChange(row, col, 22)).toBe(true);
+    store.captureSync();
+    expect(store.history.undoManager.canUndo()).toBe(true);
+    const readonly = computed(() => source.cellReadonlyGet(row, col));
+    expect(readonly.value).toBe(false);
+    expect(source.propertyCanDelete(col)).toBe(true);
+    expect(assignDatabaseAuthority(db, row, col, writer)).toBe(true);
+    expect(readonly.value).toBe(true);
+    expect(source.propertyCanDelete(col)).toBe(false);
+    expect(store.history.undoManager.canUndo()).toBe(false);
+    expect(store.history.undoManager.undo()).toBeNull();
+    expect(store.history.undoManager.redo()).toBeNull();
+    expect(source.cellValueGet(row, col)).toBe(22);
+    expect(() => store.deleteBlock(row)).toThrow('source-of-truth');
+    expect(() => store.deleteBlock(db)).toThrow('source-of-truth');
+    expect(() => store.deleteBlock(note)).toThrow('source-of-truth');
+    expect(() =>
+      store.moveBlocks([store.getModelById(row)!], store.getModelById(target)!)
+    ).toThrow('source-of-truth');
+    expect(() => store.updateBlock(db, { children: [] })).toThrow(
+      'source-of-truth'
+    );
+    expect(() => store.updateBlock(db, { cells: {} })).toThrow(
+      'source-of-truth'
+    );
+    expect(() =>
+      store.updateBlock(db, () => {
+        db.props.cells = {};
+      })
+    ).toThrow('source-of-truth');
+    expect(() => store.assertMutationAllowed({ kind: 'restore' })).toThrow(
+      'source-of-truth'
+    );
+    expect(() =>
+      store.addBlock(
+        'affine:note',
+        { children: [store.getModelById(row)!] },
+        store.root!
+      )
+    ).toThrow('source-of-truth');
+    expect(
+      captureDatabaseProperty(db, row, col, () => true, writer, source).write(
+        23
+      )
+    ).toBe(true);
+    expect(source.cellValueGet(row, col)).toBe(23);
+    // The original owner can release the policy even with the alias absent.
+    expect(assignDatabaseAuthority(db, row, col, null)).toBe(true);
+    expect(readonly.value).toBe(false);
+    expect(store.history.undoManager.canUndo()).toBe(true);
+    expect(source.cellValueChange(row, col, 24)).toBe(true);
+    expect(source.cellValueGet(row, col)).toBe(24);
   });
 
   it('prepares stable writer policy without enabling a premature authority UI', () => {

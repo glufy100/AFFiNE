@@ -187,4 +187,17 @@ test('an independent Gantt creates exactly one native task database, edits tasks
   await expect(page.locator('affine-database')).toHaveCount(1);
   await expect(panel.locator('.gt-row')).toHaveCount(1);
   await expect(duration).toHaveValue('3');
+
+  const original = page.url();
+  await page.getByTestId('header-dropDownButton').click();
+  await page.getByTestId('editor-option-menu-duplicate').press('Enter');
+  await page.waitForURL(url => url.href !== original);
+  await waitForEditorLoad(page);
+  await expect(duration).toHaveValue('3');
+  await duration.fill('7');
+  await duration.blur();
+  await expect(panel.locator('.gt-heading')).toContainText('7 days');
+  await page.goto(original);
+  await waitForEditorLoad(page);
+  await expect(duration).toHaveValue('3');
 });

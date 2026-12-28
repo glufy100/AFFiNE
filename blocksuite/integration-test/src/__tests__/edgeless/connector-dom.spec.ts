@@ -185,6 +185,54 @@ describe('Connector rendering with DOM renderer', () => {
     expect(markers?.length).toBeGreaterThan(0);
   });
 
+  test('projects a live label locally and restores the authored label without geometry drift', async () => {
+    const surfaceView = getSurface(window.doc, window.editor);
+    const surfaceModel = surfaceView.model;
+    const connectorId = surfaceModel.addElement({
+      type: 'connector',
+      source: { position: [100, 100] },
+      target: { position: [300, 200] },
+      text: new Y.Text('Author fallback'),
+      labelXYWH: [155, 140, 90, 20],
+    });
+    await waitForConnectorElement(surfaceView, connectorId);
+    const connector = surfaceModel.getElementById(
+      connectorId
+    ) as ConnectorElementModel;
+    const original = connector.yMap.toJSON();
+    const revision = Y.encodeStateAsUpdate(window.doc.spaceDoc);
+    const readLabel = async () => {
+      const element = await waitForConnectorElement(surfaceView, connectorId);
+      return element?.querySelector('svg + div')?.textContent;
+    };
+
+    connector.liveLabel = 'Rate 20 Mbps';
+    expect(await readLabel()).toBe('Rate 20 Mbps');
+    const display = connector.displayLabelXYWH!;
+    expect(connector.hasLabel()).toBe(true);
+    expect(
+      connector.labelIncludesPoint([
+        display[0] + display[2] / 2,
+        display[1] + display[3] / 2,
+      ])
+    ).toBe(true);
+
+    connector.liveLabel = 'Rate 1000000 Mbps, much longer';
+    expect(await readLabel()).toBe('Rate 1000000 Mbps, much longer');
+    expect(connector.displayLabelXYWH).toEqual(display);
+    expect(connector.yMap.toJSON()).toEqual(original);
+    expect(Y.encodeStateAsUpdate(window.doc.spaceDoc)).toEqual(revision);
+
+    connector.liveLabel = 'Source unavailable';
+    expect(await readLabel()).toBe('Source unavailable');
+    expect(connector.displayLabelXYWH).toEqual(display);
+    connector.liveLabel = undefined;
+    expect(await readLabel()).toBe('Author fallback');
+    expect(connector.displayLabelXYWH).toEqual(connector.labelXYWH);
+    expect(connector.yMap.toJSON()).toEqual(original);
+    expect(Y.encodeStateAsUpdate(window.doc.spaceDoc)).toEqual(revision);
+  });
+
   test('should position connector label relative to the connector element', async () => {
     const surfaceView = getSurface(window.doc, window.editor);
     const surfaceModel = surfaceView.model;

@@ -84,6 +84,23 @@ export function fillSelectionWithFocusCellData(
 
     for (let i = start; i <= end; i++) {
       if (i === focus.rowIndex) continue;
+      const target = logic.selectionController.getCellContainer(
+        groupKey,
+        i,
+        draggingColIdx
+      )?.cell$.value;
+      if (
+        target &&
+        target.view.manager.dataSource.cellReadonlyGet(
+          target.rowId,
+          target.propertyId
+        )
+      )
+        return;
+    }
+
+    for (let i = start; i <= end; i++) {
+      if (i === focus.rowIndex) continue;
 
       const cellContainer = logic.selectionController.getCellContainer(
         groupKey,

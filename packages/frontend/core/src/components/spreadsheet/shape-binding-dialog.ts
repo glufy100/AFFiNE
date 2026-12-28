@@ -6,17 +6,24 @@ import {
 import type { GuardService } from '@affine/core/modules/permissions';
 import { I18n } from '@affine/i18n';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
-import type { ShapeElementModel } from '@blocksuite/affine/model';
+import {
+  ConnectorElementModel,
+  type ShapeElementModel,
+} from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 
 import { sheetButton } from './controls';
-import { liveCellAuthority, shapeLabelBindings } from './live-values';
+import {
+  canvasLabelBindingKey,
+  canvasLabelBindings,
+  cellAuthority,
+} from './live-values';
 import { coordinates } from './model';
 import { editSheet } from './sheet-history';
 
 export function openShapeBindingDialog(
   store: Store,
-  shape: ShapeElementModel,
+  shape: ShapeElementModel | ConnectorElementModel,
   docs: DocsService,
   guard: GuardService
 ) {
@@ -29,12 +36,17 @@ export function openShapeBindingDialog(
     store.spaceDoc.share.has(spreadsheetKey)
       ? spreadsheetMap(store.spaceDoc)
       : undefined;
-  const key = 'shape-label:' + shape.id;
+  const kind = shape instanceof ConnectorElementModel ? 'connector' : 'shape';
+  const key = canvasLabelBindingKey(kind, shape.id);
   const initialMap = existingMap();
   const before = initialMap?.get(key);
   const binding = initialMap
-    ? shapeLabelBindings(initialMap).get(shape.id)
+    ? canvasLabelBindings(initialMap).get(shape.id)
     : undefined;
+  // Ambiguous or malformed imported metadata should be reported by audit,
+  // never silently rebound over another representation's identity.
+  if ((binding && binding.kind !== kind) || (before !== undefined && !binding))
+    return;
   const dialog = document.createElement('dialog');
   dialog.className = 'spreadsheet-chart-dialog';
   const title = I18n['com.affine.spreadsheet.link.edit']();
@@ -227,29 +239,69 @@ export function openShapeBindingDialog(
       )
         throw new Error('Source changed or unavailable');
       if (
-        initialMap &&
         binding &&
-        (remove ||
-          sourceId !== binding.sourceDocId ||
-          cellId !== binding.cell) &&
-        liveCellAuthority(
-          initialMap,
-          binding.cell,
-          'shape:' + shape.id,
-          binding.sourceDocId
-        ).selected
+        (remove || sourceId !== binding.sourceDocId || cellId !== binding.cell)
       ) {
-        status.textContent =
-          I18n['com.affine.spreadsheet.link.release-authority']();
-        return;
+        // Read the actual old canonical authority even if its value is
+        // locked, formula-driven, no longer editable, or not yet projected.
+        // Unreadable old sources cannot prove safe removal of their owner.
+        const oldId = binding.sourceDocId;
+        if (
+          !(await guard.can('Doc_Read', oldId)) ||
+          !visible().includes(oldId) ||
+          !guard.can$('Doc_Read', oldId).value
+        ) {
+          throw new Error('Original source unavailable');
+        }
+        const old = oldId === store.id ? undefined : docs.open(oldId);
+        try {
+          await old?.doc.waitForSyncReady();
+          const canonical = old?.doc.blockSuiteDoc ?? store;
+          if (
+            !dialog.open ||
+            !currentShape() ||
+            existingMap()?.get(key) !== before ||
+            !visible().includes(store.id) ||
+            !visible().includes(oldId) ||
+            !guard.can$('Doc_Read', oldId).value ||
+            !guard.can$('Doc_Read', store.id).value ||
+            !guard.can$('Doc_Update', store.id).value ||
+            (!remove &&
+              (!visible().includes(sourceId) ||
+                !guard.can$('Doc_Read', sourceId).value))
+          )
+            throw new Error('Source changed or unavailable');
+          if (
+            canonical.spaceDoc.share.has(spreadsheetKey) &&
+            cellAuthority(spreadsheetMap(canonical.spaceDoc), binding.cell) ===
+              JSON.stringify([store.id, kind + ':' + shape.id, binding.cell])
+          ) {
+            status.textContent =
+              I18n['com.affine.spreadsheet.link.release-authority']();
+            return;
+          }
+        } finally {
+          old?.release();
+        }
       }
       const map = spreadsheetMap(store.spaceDoc);
-      if (!remove && !before && shapeLabelBindings(map).size >= 100)
+      if (!remove && !before && canvasLabelBindings(map).size >= 100)
         throw new Error('Too many linked labels');
-      editSheet(map, () => {
+      const change = () => {
         if (remove) map.delete(key);
         else map.set(key, JSON.stringify(next));
-      });
+      };
+      // An arbitrary destination-only undo must not later remove an
+      // authoritative cross-page representation. Only metadata edits that
+      // keep the identical canonical source are in the sheet undo history.
+      if (
+        binding &&
+        !remove &&
+        sourceId === binding.sourceDocId &&
+        cellId === binding.cell
+      )
+        editSheet(map, change);
+      else store.spaceDoc.transact(change);
       dialog.close();
     } catch {
       if (dialog.open)

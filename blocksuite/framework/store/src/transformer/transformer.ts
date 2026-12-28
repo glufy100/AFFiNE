@@ -661,6 +661,7 @@ export class Transformer {
           parentId ? flavours.get(parentId) : undefined
         );
       }
+      doc.assertMutationAllowed({ kind: 'restore' });
       doc.transact(() => doc.doc.clear());
     }
     await this._insertBlockTree([blockTree], doc, parent, index);

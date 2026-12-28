@@ -262,6 +262,9 @@ function capture(
 }
 
 function verifyChange(access: Access, change: Change) {
+  const reason = change.store.checkMutation?.({ kind: 'history' });
+  if (reason)
+    throw new McpError(reason, 'CELL_LOCKED', { docId: change.docId });
   verify(access, change);
   if (change.superseded || !change.manager.canUndo())
     throw new McpError('Page changed since this batch.', 'REVISION_CONFLICT', {
@@ -377,8 +380,14 @@ export async function batchDocuments(access: Access, call: Request) {
       sources = [];
     for (const page of pages.values()) {
       verify(access, page);
-      if (page.operationIds.length) writes.push(page);
-      else {
+      if (page.operationIds.length) {
+        if (!preview) {
+          const reason = page.store.checkMutation?.({ kind: 'history' });
+          if (reason)
+            throw new McpError(reason, 'CELL_LOCKED', { docId: page.docId });
+        }
+        writes.push(page);
+      } else {
         verify(access, {
           ...page,
           revision: expected.get(page.docId) ?? page.revision,
@@ -416,6 +425,9 @@ export async function batchDocuments(access: Access, call: Request) {
         const group = required(groups.get(page.docId));
         operationId = group[0].operationId;
         verify(access, page);
+        const policy = page.store.checkMutation?.({ kind: 'history' });
+        if (policy)
+          throw new McpError(policy, 'CELL_LOCKED', { docId: page.docId });
         // Earlier pages can trigger synchronous observers on the source.
         for (const batch of group) {
           if (batch.tool !== 'batch_spreadsheet') continue;

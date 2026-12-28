@@ -17,6 +17,7 @@ export interface Cell<
   readonly property: Property<RawValue, JsonValue, Data>;
 
   readonly isEmpty$: ReadonlySignal<boolean>;
+  readonly readonly$: ReadonlySignal<boolean>;
   readonly value$: ReadonlySignal<RawValue | undefined>;
   readonly jsonValue$: ReadonlySignal<JsonValue | undefined>;
   readonly stringValue$: ReadonlySignal<string | undefined>;
@@ -33,6 +34,12 @@ export class CellBase<
   get dataSource() {
     return this.view.manager.dataSource;
   }
+
+  readonly$ = computed(
+    () =>
+      this.property.readonly$.value ||
+      this.dataSource.cellReadonlyGet(this.rowId, this.propertyId)
+  );
 
   meta$ = computed(() => {
     return this.dataSource.propertyMetaGet(this.property.type$.value);
@@ -103,6 +110,7 @@ export class CellBase<
   ) {}
 
   valueSet(value: RawValue | undefined): void {
+    if (this.dataSource.cellReadonlyGet(this.rowId, this.propertyId)) return;
     this.view.manager.dataSource.cellValueChange(
       this.rowId,
       this.propertyId,
@@ -111,6 +119,7 @@ export class CellBase<
   }
 
   jsonValueSet(value: JsonValue | undefined): void {
+    if (this.dataSource.cellReadonlyGet(this.rowId, this.propertyId)) return;
     const meta = this.property.meta$.value;
     if (!meta) {
       return;

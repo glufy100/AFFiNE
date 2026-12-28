@@ -26,6 +26,7 @@ export interface DataSource {
     propertyId: string
   ): ReadonlySignal<unknown | undefined>;
   cellValueChange(rowId: string, propertyId: string, value: unknown): void;
+  cellReadonlyGet(rowId: string, propertyId: string): boolean;
 
   rows$: ReadonlySignal<string[]>;
   rowAdd(InsertToPosition: InsertToPosition | number): string;
@@ -148,6 +149,11 @@ export abstract class DataSourceBase implements DataSource {
     propertyId: string,
     value: unknown
   ): void;
+
+  // Row-level constraints, distinct from global and property-level readonly.
+  cellReadonlyGet(_rowId: string, _propertyId: string): boolean {
+    return false;
+  }
 
   abstract cellValueGet(rowId: string, propertyId: string): unknown;
 

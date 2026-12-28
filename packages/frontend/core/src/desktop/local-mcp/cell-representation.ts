@@ -2,10 +2,10 @@ import { parsePlacement } from '@affine/core/components/spreadsheet/canvas-layou
 import { setSheetCell } from '@affine/core/components/spreadsheet/cell-checkbox';
 import {
   canonicalCellWritable,
+  canvasLabelBindings,
   cellAuthority,
   links,
   setSourceExclusive,
-  shapeLabelBindings,
 } from '@affine/core/components/spreadsheet/live-values';
 import {
   address,
@@ -25,7 +25,10 @@ import {
   spreadsheetMap,
 } from '@affine/core/modules/doc/spreadsheet-storage';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
-import { ShapeElementModel } from '@blocksuite/affine/model';
+import {
+  ConnectorElementModel,
+  ShapeElementModel,
+} from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 import type { Transaction } from 'yjs';
 
@@ -81,20 +84,27 @@ export function resolveRepresentation(
   representation: Representation
 ): Target {
   const map = sourceMap(store);
-  if (representation.kind === 'shape') {
-    const shape = getSurfaceBlock(store)?.getElementById(
+  if (representation.kind !== 'spreadsheet') {
+    const element = getSurfaceBlock(store)?.getElementById(
       representation.elementId
     );
-    const binding = shapeLabelBindings(map).get(representation.elementId);
-    if (!(shape instanceof ShapeElementModel) || !binding)
-      fail('Choose an existing bound shape.', 'INVALID_TARGET');
+    const binding = canvasLabelBindings(map).get(representation.elementId);
+    const kind = representation.kind;
+    if (
+      !binding ||
+      binding.kind !== kind ||
+      (kind === 'shape' && !(element instanceof ShapeElementModel)) ||
+      (kind === 'connector' && !(element instanceof ConnectorElementModel))
+    )
+      fail('Choose an existing bound shape or connector.', 'INVALID_TARGET');
+    if (!element) fail('The canvas element is unavailable.', 'INVALID_TARGET');
     const cell = normalizedCell(binding.cell);
     return {
       sourceDocId: binding.sourceDocId,
       cell,
-      writer: JSON.stringify([store.id, 'shape:' + shape.id, cell]),
+      writer: JSON.stringify([store.id, kind + ':' + element.id, cell]),
       canonical: false,
-      locked: shape.isLocked(),
+      locked: element.isLocked(),
     };
   }
   const cell = normalizedCell(representation.cell);

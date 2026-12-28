@@ -10,6 +10,7 @@ import { EditorSettingService } from '@affine/core/modules/editor-setting';
 import { GuardService } from '@affine/core/modules/permissions';
 import { I18n } from '@affine/i18n';
 import { ToolbarMoreMenuConfigExtension } from '@blocksuite/affine/components/toolbar';
+import { connectorDataBinding } from '@blocksuite/affine/gfx/connector';
 import { shapeDataBinding } from '@blocksuite/affine/gfx/shape';
 import { EditorSettingExtension } from '@blocksuite/affine/shared/services';
 import type { ExtensionType } from '@blocksuite/store';
@@ -33,6 +34,12 @@ export function getEditorConfigExtension(
             valueLabel: () => I18n['com.affine.spreadsheet.link.edit-value'](),
             open: (std, shape) =>
               openShapeBindingDialog(std.store, shape, docs, guard),
+          }),
+          connectorDataBinding({
+            label: () => I18n['com.affine.spreadsheet.link.action'](),
+            valueLabel: () => I18n['com.affine.spreadsheet.link.edit-value'](),
+            open: (std, connector) =>
+              openShapeBindingDialog(std.store, connector, docs, guard),
           }),
         ]
       : []),

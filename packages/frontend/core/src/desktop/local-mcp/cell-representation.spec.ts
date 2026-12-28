@@ -5,12 +5,17 @@ import { initDocFromProps } from '@affine/core/blocksuite/initialization';
 import { getStoreManager } from '@affine/core/blocksuite/manager/store';
 import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
+import { ConnectorElementModel } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 import { TestWorkspace } from '@blocksuite/affine/store/test';
 import { expect, it, vi } from 'vitest';
 import { Doc } from 'yjs';
 
 import type { Access, Args } from './access';
+import { auditDocument } from './audit';
+import { canvasTool } from './canvas';
+import { exportCanvasComponent } from './canvas-component';
+import { vectorDiagram } from './canvas-vector';
 import {
   changeCellRepresentation,
   inspectCellRepresentation,
@@ -410,5 +415,179 @@ it('protects an authoritative bound shape against unlink or rebind and rejects i
   });
   expect(f.destMap.has('shape-label:' + elementId)).toBe(false);
   expect(f.sourceMap.has('authority:A1')).toBe(false);
+  f.session.close();
+});
+
+it('binds a native connector with no static displayed label, edits through its distinct authority, exports the live label only in authorized visual output, and protects it from orphaning', async () => {
+  const ws = new TestWorkspace({ id: 'w' });
+  ws.meta.initialize();
+  const extensions = getStoreManager().config.init().value.get('store');
+  const destination = ws.createDoc('alias').getStore({ extensions });
+  initDocFromProps(destination);
+  const surface = getSurfaceBlock(destination)!;
+  const a = surface.addElement({
+    type: 'shape',
+    shapeType: 'rect',
+    xywh: '[1000,0,100,50]',
+  });
+  const b = surface.addElement({
+    type: 'shape',
+    shapeType: 'rect',
+    xywh: '[1300,0,100,50]',
+  });
+  const elementId = surface.addElement({
+    type: 'connector',
+    source: { id: a, position: [1, 0.5] },
+    target: { id: b, position: [0, 0.5] },
+    labelDisplay: false,
+  });
+  const connector = surface.getElementById(elementId);
+  if (!(connector instanceof ConnectorElementModel))
+    throw new Error('Expected native connector');
+  const f = fixture(undefined, destination);
+  const bind = {
+    docId: 'alias',
+    action: 'link' as const,
+    sourceDocId: 'source',
+    cell: 'A1',
+    elementId,
+  };
+  const draft = await bindCanvasLabel(f.access, bind);
+  expect(draft).toMatchObject({ preview: true, elementKind: 'connector' });
+  expect(f.destMap.has('connector-label:' + elementId)).toBe(false);
+  await bindCanvasLabel(f.access, {
+    ...bind,
+    preview: false,
+    expectedRevision: draft.revision,
+  });
+  expect(JSON.parse(f.destMap.get('connector-label:' + elementId)!)).toEqual({
+    sourceDocId: 'source',
+    cell: 'A1',
+  });
+  expect(connector.labelDisplay).toBe(false);
+  const representation = { kind: 'connector', elementId } as const;
+  const fake = { kind: 'shape', elementId } as const;
+  await expect(
+    f.run({ action: 'select_authority', representation: fake })
+  ).rejects.toMatchObject({ code: 'INVALID_TARGET' });
+  await f.apply({ action: 'select_authority', representation });
+  expect(f.sourceMap.get('authority:A1')).toBe(
+    JSON.stringify(['alias', 'connector:' + elementId, 'A1'])
+  );
+  await f.apply({
+    action: 'write',
+    representation,
+    value: 'private-live',
+  });
+  expect(f.sourceMap.get('A1')).toBe('private-live');
+  const inspected = await inspectCellRepresentation(f.access, {
+    docId: 'alias',
+    representation,
+  });
+  expect(inspected).toMatchObject({
+    authority: 'selected',
+    value: 'private-live',
+    sourceCell: 'A1',
+  });
+  // The live projection layer owns this transient field; it is deliberately
+  // not persisted or copied by any MCP canvas export or component import.
+  connector.liveLabel = 'private-live';
+  const listed = canvasTool(destination, {
+    name: 'list_canvas',
+    args: { docId: 'alias' },
+  });
+  if (!('results' in listed)) throw new Error('Expected canvas response');
+  const item = (
+    listed.results as Array<{
+      elementId?: string;
+      liveLabel?: string;
+      labelBinding?: unknown;
+    }>
+  ).find(row => row.elementId === elementId);
+  expect(item).toMatchObject({
+    elementId,
+    liveLabel: 'private-live',
+    labelBinding: { kind: 'connector', sourceDocId: 'source', cell: 'A1' },
+  });
+  const portable = exportCanvasComponent(destination, {
+    docId: 'alias',
+    elementIds: [a, b],
+    drawio: true,
+  });
+  expect(JSON.stringify(portable)).not.toContain('private-live');
+  expect(portable.warnings).toContain(
+    'Live canvas labels were reduced to their static fallback; references and projected values were omitted.'
+  );
+  const renderVector = (crop?: Parameters<typeof vectorDiagram>[1]) => {
+    // Happy DOM's canvas is only a stub. Exercise the exporter's explicit
+    // no-measurement-context fallback without pretending to measure fonts.
+    const context = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(null);
+    try {
+      return vectorDiagram(destination, crop, new Map());
+    } finally {
+      context.mockRestore();
+    }
+  };
+  const vector = renderVector();
+  expect(vector.svg.textContent).toContain('private-live');
+  const crop = renderVector({ x: -50, y: 2000, width: 100, height: 100 });
+  expect(crop.svg.textContent).not.toContain('private-live');
+  const unlink = { docId: 'alias', action: 'unlink' as const, elementId };
+  await expect(bindCanvasLabel(f.access, unlink)).rejects.toMatchObject({
+    code: 'CELL_LOCKED',
+  });
+  expect(() =>
+    canvasTool(destination, {
+      name: 'delete_canvas_element',
+      args: { docId: 'alias', elementId },
+    })
+  ).toThrow('unlink');
+  expect(() =>
+    canvasTool(destination, {
+      name: 'batch_canvas',
+      args: { docId: 'alias', operations: [{ kind: 'delete', elementId }] },
+    })
+  ).toThrow('unlink');
+  expect(() =>
+    canvasTool(destination, {
+      name: 'update_connector',
+      args: { docId: 'alias', elementId, label: 'static replacement' },
+    })
+  ).toThrow('change_cell_representation');
+  f.destMap.set(
+    'connector-label:missing',
+    JSON.stringify({ sourceDocId: 'source', cell: 'A1' })
+  );
+  f.destMap.set('connector-label:invalid', '{');
+  expect(auditDocument(destination).findings).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        code: 'ORPHAN_LABEL_BINDING',
+        elementId: 'missing',
+      }),
+      expect.objectContaining({
+        code: 'INVALID_LABEL_BINDING',
+        elementId: 'invalid',
+      }),
+    ])
+  );
+  await f.apply({ action: 'release_authority', representation });
+  f.denied.add('Doc_Read:source');
+  await expect(bindCanvasLabel(f.access, unlink)).rejects.toMatchObject({
+    code: 'DOCUMENT_UNAVAILABLE',
+  });
+  f.denied.clear();
+  const unlinkDraft = await bindCanvasLabel(f.access, unlink);
+  await bindCanvasLabel(f.access, {
+    ...unlink,
+    preview: false,
+    expectedRevision: unlinkDraft.revision,
+  });
+  expect(f.destMap.has('connector-label:' + elementId)).toBe(false);
+  connector.liveLabel = undefined;
+  expect(renderVector().svg.textContent).not.toContain('private-live');
+  expect(connector.labelDisplay).toBe(false);
   f.session.close();
 });

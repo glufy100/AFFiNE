@@ -73,3 +73,66 @@ it('retargets a copied topology to its own sheet without stale authority or none
   });
   expect(before['shape-label:a']).toBe(label('original'));
 });
+
+it('uses remapped primitive and database IDs while preserving external bindings and formulas', () => {
+  const own = (sourceDocId: string) =>
+    JSON.stringify({ sourceDocId, cell: 'A2' });
+  const input = {
+    A2: 'router',
+    B2: '=A2',
+    'shape-label:old-shape': own('original'),
+    'connector-label:old-wire': own('external'),
+    'authority:A2': 'sheet',
+    'link:B1:B2': JSON.stringify({
+      range: 'B1:B2',
+      sourceDocId: 'original',
+      databaseId: 'old-db',
+      columns: ['column'],
+    }),
+    'link:C1:C2': JSON.stringify({
+      range: 'C1:C2',
+      sourceDocId: 'external',
+      databaseId: 'old-db',
+      columns: ['column'],
+    }),
+    'chart:own': JSON.stringify({
+      kind: 'range',
+      options: { sourceDocId: 'original', labels: 'A1:A2', values: 'B1:B2' },
+    }),
+    'chart:ref': JSON.stringify({
+      kind: 'reference',
+      sourceDocId: 'external',
+      chartId: 'chart:original',
+    }),
+  };
+  const result = spreadsheetForDuplicate(
+    input,
+    'original',
+    'copy',
+    (id, kind) =>
+      kind === 'shape' && id === 'old-shape'
+        ? 'new-shape'
+        : kind === 'connector' && id === 'old-wire'
+          ? 'new-wire'
+          : undefined,
+    new Map([['old-db', 'new-db']])
+  );
+  expect(result).toMatchObject({
+    A2: 'router',
+    B2: '=A2',
+    'shape-label:new-shape': own('copy'),
+    'connector-label:new-wire': own('external'),
+    'link:C1:C2': input['link:C1:C2'],
+    'chart:ref': input['chart:ref'],
+  });
+  expect(result?.['authority:A2']).toBeUndefined();
+  expect(result?.['shape-label:old-shape']).toBeUndefined();
+  expect(JSON.parse(result?.['link:B1:B2'] ?? '{}')).toMatchObject({
+    sourceDocId: 'copy',
+    databaseId: 'new-db',
+    columns: ['column'],
+  });
+  expect(JSON.parse(result?.['chart:own'] ?? '{}')).toMatchObject({
+    options: { sourceDocId: 'copy' },
+  });
+});

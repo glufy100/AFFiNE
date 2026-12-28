@@ -44,6 +44,13 @@
 - MCP : inspection/modification explicite des représentations de cellules et de leur autorité avec aperçu et révisions, checkpoint de révision des documents accessibles, génération d'un modèle de TP natif avec noms des équipements liés à la feuille, copie indépendante et conservation des autorisations.
 - À poursuivre : autorité des blocs texte et bases natives (premiers adaptateurs typés et partagés implémentés, verrou non exposé), relations entre champs, propriétés/liaisons de diagrammes autres que l'étiquette, groupes synchronisés et paramètres d'instance, modèles dynamiques restants, opérations d'écriture MCP à travers les références, annulation ciblée et validation multiplateforme complète. Ne pas annoncer que tous les blocs sont synchronisés tant que ces adaptations ne sont pas réalisées.
 
+## Deuxième lot : connecteurs et cohérence des copies
+
+- Étiquettes des connecteurs liées à des cellules : modification depuis le connecteur, synchronisation des valeurs, transfert d'autorité, repli statique et géométrie stable. MCP sait inspecter/modifier, lier/délier et exporter ces projections avec contrôle de source. [Contrat et étapes restantes](dynamic-canvas-components.md). Les styles et groupes synchronisés ne sont pas encore implémentés.
+- Bases natives : premières protections de mutation, de l'historique et des vues réactives pour les valeurs scalaires. L'option de source exclusive n'est **pas encore exposée**, faute d'identités distinctes des représentations et de couverture complète du cycle de vie et collaboration. L'édition bidirectionnelle ordinaire reste disponible. [Contrat](dynamic-database-authority.md).
+- Les copies de pages remappent leurs références internes (bases, lignes, formes, connecteurs, tableurs) sans modifier les sources externes ni hériter des verrous exclusifs. Les scénarios réels de copie Gantt et budget/forme ont passé sous Chromium et WebKit (validation clavier Tab pour la cellule de budget).
+- L'import de snapshot sous WebKit a été corrigé et vérifié ; les labels connecteurs passent sous Chromium et WebKit. Full TypeScript et build web stable réussis. Pas de validation native ou publication.
+
 ## Étapes
 
 1. Contrat commun des sources et champs typés, identifiants stables, graphe acyclique et projections autorisées. Réutiliser les mécanismes existants ; éviter un deuxième moteur de formules. Aucune fuite des données dans les pages partagées.

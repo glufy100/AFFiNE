@@ -128,6 +128,10 @@ const cellRepresentation = z.discriminatedUnion('kind', [
     kind: z.literal('shape'),
     elementId: id,
   }),
+  z.strictObject({
+    kind: z.literal('connector'),
+    elementId: id,
+  }),
 ]);
 const range = z
   .string()
@@ -1114,13 +1118,13 @@ const tools = [
   tool(
     'inspect_cell_representation',
     'read',
-    'Resolve an existing spreadsheet (including a linked range or embedded grid) cell or bound shape label to its permitted canonical value and source of truth state. Returns document and source revisions. Does not change anything.',
+    'Resolve an existing spreadsheet (including a linked range or embedded grid) cell or bound shape/connector label to its permitted canonical value and source of truth state. Returns document and source revisions. Does not change anything.',
     { ...doc, representation: cellRepresentation }
   ),
   tool(
     'change_cell_representation',
     'edit',
-    'Preview a literal write through a cell/shape representation, select it as the source of truth, or release authority. Apply only with preview:false and the exact document/source revisions and sourceDocId from preview. Requires edit permissions on both pages.',
+    'Preview a literal write through a cell/shape/connector representation, select it as the source of truth, or release authority. Apply only with preview:false and the exact document/source revisions and sourceDocId from preview. Requires edit permissions on both pages.',
     {
       ...doc,
       representation: cellRepresentation,
@@ -1272,7 +1276,7 @@ const tools = [
   tool(
     'bind_canvas_label',
     'edit',
-    'Bind an editable shape label to a readable spreadsheet cell in this workspace. Preview by default, apply with expectedRevision. Unlink restores the static label. No writes to the source.',
+    'Bind an editable shape or connector label to a readable spreadsheet cell in this workspace. Preview by default, apply with expectedRevision. Unlink restores the static label. No writes to the source.',
     {
       ...doc,
       elementId: id,
@@ -1280,7 +1284,7 @@ const tools = [
       sourceDocId: id.optional(),
       cell: z
         .string()
-        .regex(/^[A-Z]{1,3}[1-9][0-9]{0,5}$/)
+        .regex(/^[A-Za-z]{1,3}[1-9][0-9]{0,5}$/)
         .optional(),
       prefix: z.string().max(200).optional(),
       suffix: z.string().max(200).optional(),

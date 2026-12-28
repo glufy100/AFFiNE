@@ -29,26 +29,74 @@ export function restoreSpreadsheet(
   });
 }
 
-// A duplicated document has its own sheet. Native surface primitives retain
-// their IDs in a slice import; only keep bindings for shapes that actually
-// survived the copy. External sources remain external and are permission
-// checked when opened. Authority belongs to the original representations and
-// must not accidentally lock an independent duplicate.
+// A duplicated document has its own sheet. Use the clone's precise ID map
+// for surviving canvas primitives and same-document database projections.
+// External sources stay external and are permission checked when opened.
+// Authority belongs to the original representations, never the duplicate.
 export function spreadsheetForDuplicate(
   data: ReturnType<typeof readSpreadsheet>,
   sourceDocId: string,
   targetDocId: string,
-  hasShape: (id: string) => boolean
+  copyElement: (
+    id: string,
+    kind: 'shape' | 'connector'
+  ) => boolean | string | undefined,
+  blockIds: ReadonlyMap<string, string> = new Map()
 ) {
   if (!data) return;
   const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(data)) {
     if (key.startsWith('authority:')) continue;
-    if (!key.startsWith('shape-label:')) {
+    const kind = key.startsWith('shape-label:')
+      ? 'shape'
+      : key.startsWith('connector-label:')
+        ? 'connector'
+        : undefined;
+    if (!kind) {
+      if (key.startsWith('link:') || key.startsWith('chart:')) {
+        try {
+          const parsed: unknown = JSON.parse(value);
+          if (parsed && typeof parsed === 'object') {
+            if ('sourceDocId' in parsed && parsed.sourceDocId === sourceDocId) {
+              const databaseId =
+                'databaseId' in parsed && typeof parsed.databaseId === 'string'
+                  ? blockIds.get(parsed.databaseId)
+                  : undefined;
+              result[key] = JSON.stringify({
+                ...parsed,
+                sourceDocId: targetDocId,
+                ...(databaseId ? { databaseId } : {}),
+              });
+              continue;
+            }
+            if (
+              'kind' in parsed &&
+              parsed.kind === 'range' &&
+              'options' in parsed &&
+              parsed.options &&
+              typeof parsed.options === 'object' &&
+              'sourceDocId' in parsed.options &&
+              parsed.options.sourceDocId === sourceDocId
+            ) {
+              result[key] = JSON.stringify({
+                ...parsed,
+                options: { ...parsed.options, sourceDocId: targetDocId },
+              });
+              continue;
+            }
+          }
+        } catch {
+          // Keep legacy unrelated metadata intact.
+        }
+      }
       result[key] = value;
       continue;
     }
-    if (!hasShape(key.slice('shape-label:'.length))) continue;
+    const original = key.slice((kind + '-label:').length);
+    const copied = copyElement(original, kind);
+    if (!copied) continue;
+    const newKey =
+      kind + '-label:' + (typeof copied === 'string' ? copied : original);
     try {
       const binding: unknown = JSON.parse(value);
       if (
@@ -57,7 +105,7 @@ export function spreadsheetForDuplicate(
         !('sourceDocId' in binding)
       )
         continue;
-      result[key] =
+      result[newKey] =
         binding.sourceDocId === sourceDocId
           ? JSON.stringify({ ...binding, sourceDocId: targetDocId })
           : value;

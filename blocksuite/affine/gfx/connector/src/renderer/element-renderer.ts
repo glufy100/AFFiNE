@@ -10,6 +10,7 @@ import {
   getTextWidth,
   isRTL,
   type TextDelta,
+  wrapText,
   wrapTextDeltas,
 } from '@blocksuite/affine-gfx-text';
 import {
@@ -65,9 +66,10 @@ export const connector: ElementRenderer<
   if (hasLabel) {
     ctx.save();
 
-    const { deserializedXYWH, labelXYWH } = model as ConnectorElementModel;
+    const { deserializedXYWH, displayLabelXYWH } =
+      model as ConnectorElementModel;
     const [x, y, w, h] = deserializedXYWH;
-    const [lx, ly, lw, lh] = labelXYWH!;
+    const [lx, ly, lw, lh] = displayLabelXYWH!;
     const offset = DEFAULT_ARROW_SIZE * strokeWidth;
 
     dx = lx - x;
@@ -257,7 +259,8 @@ function renderLabel(
 ) {
   const {
     text,
-    labelXYWH,
+    displayLabelXYWH,
+    liveLabel,
     labelStyle: {
       color,
       fontSize,
@@ -274,7 +277,7 @@ function renderLabel(
     fontSize,
     fontFamily,
   });
-  const [, , w, h] = labelXYWH!;
+  const [, , w, h] = displayLabelXYWH!;
   const cx = w / 2;
   const cy = h / 2;
 
@@ -286,7 +289,18 @@ function renderLabel(
     return; // Skip actual label rendering
   }
 
-  const deltas = wrapTextDeltas(text!, font, w);
+  // Render a string directly instead of materializing an editable Y.Text.
+  // This clipping rectangle is independent of the source value.
+  const projected = liveLabel !== undefined;
+  if (projected) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, w, h);
+    ctx.clip();
+  }
+  const deltas = projected
+    ? [{ insert: wrapText(liveLabel, font, w) }]
+    : wrapTextDeltas(text!, font, w);
   const lines = deltaInsertsToChunks(deltas);
   const lineHeight = getLineHeight(fontFamily, fontSize, fontWeight);
   const textHeight = (lines.length - 1) * lineHeight * 0.5;
@@ -332,6 +346,7 @@ function renderLabel(
       }
     }
   }
+  if (projected) ctx.restore();
 }
 
 function getMaxTextWidth(lines: TextDelta[][], font: string) {

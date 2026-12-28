@@ -44,18 +44,24 @@ import {
   ConnectorCIcon,
   ConnectorEIcon,
   ConnectorLIcon,
+  EditIcon,
   EndPointArrowIcon,
   EndPointCircleIcon,
   EndPointDiamondIcon,
   EndPointTriangleIcon,
   FlipDirectionIcon,
+  LinkIcon,
   StartPointArrowIcon,
   StartPointCircleIcon,
   StartPointDiamondIcon,
   StartPointIcon,
   StartPointTriangleIcon,
 } from '@blocksuite/icons/lit';
-import { BlockFlavourIdentifier } from '@blocksuite/std';
+import {
+  BlockFlavourIdentifier,
+  type BlockStdScope,
+  ConfigExtensionFactory,
+} from '@blocksuite/std';
 import { html } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 
@@ -135,6 +141,12 @@ function activateRouteControl(event: KeyboardEvent) {
   if (!event.repeat && event.currentTarget instanceof HTMLElement)
     event.currentTarget.click();
 }
+
+export const connectorDataBinding = ConfigExtensionFactory<{
+  label(): string;
+  valueLabel(): string;
+  open(std: BlockStdScope, connector: ConnectorElementModel): void;
+}>('connector-data-binding');
 
 export const connectorToolbarConfig = {
   actions: [
@@ -416,7 +428,11 @@ export const connectorToolbarConfig = {
       icon: AddTextIcon(),
       when(ctx) {
         const models = ctx.getSurfaceModelsByType(ConnectorElementModel);
-        return models.length === 1 && !models[0].text;
+        return (
+          models.length === 1 &&
+          models[0].liveLabel === undefined &&
+          !models[0].text
+        );
       },
       run(ctx) {
         const model = ctx.getCurrentModelByType(ConnectorElementModel);
@@ -431,6 +447,59 @@ export const connectorToolbarConfig = {
         mountConnectorLabelEditor(model, rootBlock);
       },
     },
+    {
+      id: 'g.link-data',
+      when(ctx) {
+        const models = ctx.getSurfaceModelsByType(ConnectorElementModel);
+        return (
+          !ctx.std.store.readonly &&
+          !!ctx.std.getOptional(connectorDataBinding.identifier) &&
+          models.length === 1 &&
+          !models[0].isLocked()
+        );
+      },
+      content(ctx) {
+        const binding = ctx.std.getOptional(connectorDataBinding.identifier);
+        const model = ctx.getCurrentModelByType(ConnectorElementModel);
+        if (!binding || !model) return null;
+        return html`<edgeless-tool-icon-button
+          .tooltip=${binding.label()}
+          aria-label=${binding.label()}
+          tabindex="0"
+          @keydown=${activateRouteControl}
+          @click=${() => binding.open(ctx.std, model)}
+        >
+          ${LinkIcon()}
+        </edgeless-tool-icon-button>`;
+      },
+    },
+    {
+      id: 'g.edit-linked-value',
+      when(ctx) {
+        const models = ctx.getSurfaceModelsByType(ConnectorElementModel);
+        return (
+          !ctx.std.store.readonly &&
+          !!ctx.std.getOptional(connectorDataBinding.identifier) &&
+          models.length === 1 &&
+          !models[0].isLocked() &&
+          !!models[0].editLiveLabel
+        );
+      },
+      content(ctx) {
+        const binding = ctx.std.getOptional(connectorDataBinding.identifier);
+        const model = ctx.getCurrentModelByType(ConnectorElementModel);
+        if (!binding || !model) return null;
+        return html`<edgeless-tool-icon-button
+          .tooltip=${binding.valueLabel()}
+          aria-label=${binding.valueLabel()}
+          tabindex="0"
+          @keydown=${activateRouteControl}
+          @click=${() => model.editLiveLabel?.()}
+        >
+          ${EditIcon()}
+        </edgeless-tool-icon-button>`;
+      },
+    },
     // id: `g.text`
     ...createTextActions(
       ConnectorElementModel,
@@ -440,8 +509,9 @@ export const connectorToolbarConfig = {
 
         const labelStyle = { ...model.labelStyle, ...props };
 
-        // No need to adjust element bounds
-        if (props['textAlign']) {
+        // Never normalize persisted geometry from a projected source value.
+        // Text alignment and all linked-label styles need only style updates.
+        if (model.liveLabel !== undefined || props['textAlign']) {
           ctx.std
             .get(EdgelessCRUDIdentifier)
             .updateElement(model.id, { labelStyle });

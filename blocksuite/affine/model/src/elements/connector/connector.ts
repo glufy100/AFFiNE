@@ -127,7 +127,7 @@ export class ConnectorElementModel extends GfxPrimitiveElementModel<ConnectorEle
   override get elementBound() {
     let bounds = super.elementBound;
     if (this.hasLabel()) {
-      bounds = bounds.unite(Bound.fromXYWH(this.labelXYWH!));
+      bounds = bounds.unite(Bound.fromXYWH(this.displayLabelXYWH!));
     }
     return bounds;
   }
@@ -148,7 +148,7 @@ export class ConnectorElementModel extends GfxPrimitiveElementModel<ConnectorEle
     return (
       this.absolutePath.some(point => bounds.containsPoint(point)) ||
       (this.hasLabel() &&
-        Bound.fromXYWH(this.labelXYWH!).points.some(p =>
+        Bound.fromXYWH(this.displayLabelXYWH!).points.some(p =>
           bounds.containsPoint(p)
         ))
     );
@@ -169,7 +169,7 @@ export class ConnectorElementModel extends GfxPrimitiveElementModel<ConnectorEle
       intersected = linePolylineIntersects(
         start,
         end,
-        Bound.fromXYWH(this.labelXYWH!).points
+        Bound.fromXYWH(this.displayLabelXYWH!).points
       );
     }
 
@@ -295,13 +295,57 @@ export class ConnectorElementModel extends GfxPrimitiveElementModel<ConnectorEle
     );
   }
 
-  hasLabel() {
+  /**
+   * Label content rendered in this client. Projected cell data never replaces
+   * the authored Y.Text, which remains available when the binding is removed.
+   */
+  get displayLabelText() {
+    return this.liveLabel ?? this.text?.toString() ?? '';
+  }
+
+  /**
+   * Layout is determined by authored geometry, not private source contents.
+   * A connector without a static label uses a bounded, fixed label size.
+   */
+  get labelSize(): [number, number] {
+    if (this.liveLabel === undefined)
+      return this.labelXYWH ? [this.labelXYWH[2], this.labelXYWH[3]] : [80, 24];
+    const [, , width, height] = this.labelXYWH ?? [0, 0, 160, 32];
+    return [
+      Math.max(160, Math.min(512, Number.isFinite(width) ? width : 160)),
+      Math.max(32, Math.min(160, Number.isFinite(height) ? height : 32)),
+    ];
+  }
+
+  get displayLabelXYWH(): XYWH | undefined {
+    if (this.liveLabel === undefined) return this.labelXYWH;
+    if (this.absolutePath.length < 2) return;
+    const distance = Number.isFinite(this.labelOffset.distance)
+      ? Math.min(1, Math.max(0, this.labelOffset.distance))
+      : 0.5;
+    const center = this.getPointByOffsetDistance(distance);
+    if (!center.every(Number.isFinite)) return;
+    const [width, height] = this.labelSize;
+    return Bound.fromCenter(center, width, height).toXYWH();
+  }
+
+  // Only authored fallback geometry may be maintained in the Y.Map when the
+  // connector is moved or rerouted. The projected rectangle is never saved.
+  hasStoredLabel() {
     return Boolean(
       !this.labelEditing &&
       this.labelDisplay &&
       this.labelXYWH &&
-      this.text &&
-      this.text.length
+      this.text?.length
+    );
+  }
+
+  hasLabel() {
+    return Boolean(
+      !this.labelEditing &&
+      (this.liveLabel !== undefined || this.labelDisplay) &&
+      this.displayLabelXYWH &&
+      this.displayLabelText.length
     );
   }
 
@@ -339,7 +383,8 @@ export class ConnectorElementModel extends GfxPrimitiveElementModel<ConnectorEle
 
   labelIncludesPoint(point: IVec) {
     return (
-      this.hasLabel() && Bound.fromXYWH(this.labelXYWH!).isPointInBound(point)
+      this.hasLabel() &&
+      Bound.fromXYWH(this.displayLabelXYWH!).isPointInBound(point)
     );
   }
 
@@ -360,8 +405,8 @@ export class ConnectorElementModel extends GfxPrimitiveElementModel<ConnectorEle
       };
     }
 
-    // Updates Connector's Label position.
-    if (this.hasLabel()) {
+    // Updates Connector's authored fallback label position, if present.
+    if (this.hasStoredLabel()) {
       const [x, y, w, h] = this.labelXYWH!;
       this.labelXYWH = [x + offset[0], y + offset[1], w, h];
     }
@@ -548,6 +593,12 @@ export class ConnectorElementModel extends GfxPrimitiveElementModel<ConnectorEle
    */
   @field()
   accessor text: Y.Text | undefined = undefined;
+
+  // Authorized local projection, never persisted in the document or geometry.
+  @local()
+  accessor liveLabel: string | undefined = undefined;
+
+  editLiveLabel?: () => void;
 
   @local()
   accessor xywh: SerializedXYWH = '[0,0,0,0]';

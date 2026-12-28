@@ -66,3 +66,42 @@ describe('workspace search linked source permissions', () => {
     }
   });
 });
+
+it('uses the authorized projections path for a connector-only search and rechecks the source before reply', async () => {
+  const spaceDoc = new Doc();
+  const map = spreadsheetMap(spaceDoc);
+  publish(map, {
+    cells: new Map(),
+    sources: new Map([['source', () => 'secret']]),
+    issues: [],
+  });
+  const connector = {
+    id: 'edge',
+    type: 'connector',
+    liveLabel: 'secret',
+    yMap: new Map([['text', 'static']]),
+  };
+  const store = {
+    id: 'dest',
+    spaceDoc,
+    getBlocksByFlavour: () => [{ model: { elementModels: [connector] } }],
+  } as unknown as Store;
+  candidate.mockResolvedValue(['dest']);
+  read.mockImplementation(async (_, _id, run) => run(store, 'dest'));
+  verify.mockImplementation(async (_, ids: string[]) => {
+    if (ids.includes('source')) throw new Error('source revoked');
+  });
+  const access = {
+    check: () => {},
+    docs: { list: { doc$: () => ({ value: undefined }) } },
+  } as unknown as Access;
+  try {
+    await expect(
+      searchDocuments(access, { query: 'secret', types: ['connector'] })
+    ).rejects.toThrow('source revoked');
+    expect(verify).toHaveBeenCalledWith(access, ['dest', 'source']);
+  } finally {
+    publish(map, undefined);
+    spaceDoc.destroy();
+  }
+});

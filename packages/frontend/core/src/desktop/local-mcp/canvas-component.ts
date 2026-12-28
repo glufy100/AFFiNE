@@ -1,3 +1,8 @@
+import { canvasLabelBindings } from '@affine/core/components/spreadsheet/live-values';
+import {
+  spreadsheetKey,
+  spreadsheetMap,
+} from '@affine/core/modules/doc/spreadsheet-storage';
 import {
   ConnectorElementModel,
   GroupElementModel,
@@ -28,6 +33,9 @@ export function exportCanvasComponent(
   const surface = surfaceOf(store);
   const selected = new Set<string>();
   const warnings: string[] = [];
+  const bindings = store.spaceDoc.share.has(spreadsheetKey)
+    ? canvasLabelBindings(spreadsheetMap(store.spaceDoc))
+    : new Map();
   for (const id of args.elementIds) {
     const model = surface.getElementById(id);
     if (!model)
@@ -64,6 +72,10 @@ export function exportCanvasComponent(
     )
       warnings.push('A non-shape member or external connector was omitted.');
   }
+  if ([...shapes, ...links].some(element => bindings.has(element.id)))
+    warnings.push(
+      'Live canvas labels were reduced to their static fallback; references and projected values were omitted.'
+    );
   if (shapes.length + links.length > 150)
     throw new McpError('Component exceeds batch limit.', 'CANVAS_LIMIT');
   const sourceX = Math.min(...shapes.map(e => e.x)),
