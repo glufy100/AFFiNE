@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 import { cleanupElectronApp, test } from '@affine-test/kit/electron';
+import { locateEdgelessToolbar } from '@affine-test/kit/utils/editor';
 import { getPageByTitle } from '@affine-test/kit/utils/page-logic';
 import { clickSideBarAllPageButton } from '@affine-test/kit/utils/sidebar';
 import { createLocalWorkspace } from '@affine-test/kit/utils/workspace';
@@ -588,6 +589,11 @@ test('MCP validates and undoes batches, projects a database and shares one chart
         rowId: rowIds[0],
         value: 'Sold',
       });
+      const updated = await call('read_database', {
+        docId: sourceDocId,
+        databaseId,
+      });
+      expect(updated.rows[0].values[0]).toBe('Sold');
       await expect(page.locator('[data-address="A7"]')).toHaveText('Sold');
       await page.screenshot({
         scale: 'css',
@@ -2705,12 +2711,20 @@ test('experimental presets, portable diagram, pressure ink and live shape label 
         operations: component.operations,
       });
       expect(batch.preview).toBe(true);
-      await call('batch_canvas', {
-        docId: dest,
-        operations: component.operations,
-        preview: false,
-        expectedRevision: (await read()).revision,
+      const blocked = await rpc('tools/call', {
+        name: 'batch_canvas',
+        arguments: {
+          docId: dest,
+          operations: component.operations,
+          preview: false,
+          expectedRevision: batch.revision,
+        },
       });
+      expect(blocked.isError).toBe(true);
+      expect(JSON.parse(blocked.content[0].text).error.code).toBe(
+        'CELL_LOCKED'
+      );
+      expect((await read()).revision).toBe(batch.revision);
       const missing = await rpc('tools/call', {
         name: 'bind_canvas_label',
         arguments: { ...args, sourceDocId: 'unavailable' },
@@ -2729,6 +2743,18 @@ test('experimental presets, portable diagram, pressure ink and live shape label 
           (r: { elementId: string }) => r.elementId === a.elementId
         ).liveLabel
       ).toBeUndefined();
+      const unlinked = await read();
+      const fresh = await call('batch_canvas', {
+        docId: dest,
+        operations: component.operations,
+      });
+      await call('batch_canvas', {
+        docId: dest,
+        operations: component.operations,
+        preview: false,
+        expectedRevision: fresh.revision,
+      });
+      expect((await read()).results).toHaveLength(unlinked.results.length + 3);
     }
   );
 });
@@ -2752,7 +2778,34 @@ test('experimental diagram library and pen selector work through the desktop UI'
     if (!(await root.isVisible()))
       await page.getByTestId('switch-edgeless-mode-button').click();
     await expect(root).toBeVisible();
-    const shape = page.locator('.edgeless-shape-button').first();
+    // A small desktop window paginates the senior toolbar. Locate real
+    // controls by navigating the available pages rather than assuming page one.
+    const toolbar = locateEdgelessToolbar(page);
+    const tool = async (name: string) => {
+      const target = toolbar.locator(`.edgeless-${name}-button`).first();
+      for (const direction of ['prev', 'next']) {
+        const nav = toolbar.locator(
+          `.senior-nav-button-wrapper.${direction} > icon-button`
+        );
+        for (let i = 0; i < 12; i++) {
+          if (await target.isVisible()) return target;
+          if (
+            !(await nav.isVisible()) ||
+            (await nav.getAttribute('disabled')) !== null
+          )
+            break;
+          const items = toolbar.locator('.senior-tools');
+          const before = await items.evaluate(el => el.innerHTML);
+          await nav.click();
+          await expect
+            .poll(() => items.evaluate(el => el.innerHTML))
+            .not.toBe(before);
+        }
+      }
+      await expect(target).toBeVisible();
+      return target;
+    };
+    const shape = await tool('shape');
     await expect(shape).toBeVisible();
     await shape.click({ position: { x: 2, y: 2 } });
     const library = page
@@ -2773,7 +2826,7 @@ test('experimental diagram library and pen selector work through the desktop UI'
         )
       )
       .toBe(true);
-    const pen = page.locator('.edgeless-pen-button').first();
+    const pen = await tool('pen');
     await pen.click();
     const selector = page.locator('edgeless-pen-menu').getByLabel('Pen type');
     if (!(await selector.isVisible())) {
@@ -2800,7 +2853,7 @@ test('experimental diagram library and pen selector work through the desktop UI'
         )
       )
       .toBe(true);
-    const eraser = page.locator('.edgeless-eraser-button').first();
+    const eraser = await tool('eraser');
     await eraser.click();
     await page.keyboard.down('Shift');
     try {

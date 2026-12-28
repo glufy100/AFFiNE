@@ -1150,7 +1150,7 @@ dialog.spreadsheet-chart-expanded {
 }
 @container detail-page-header (width < 870px) {
   .spreadsheet-header-actions {
-    flex-basis: 152px;
+    flex-basis: 200px;
   }
 }
 .spreadsheet-header-actions:empty {
@@ -1213,6 +1213,20 @@ dialog.spreadsheet-chart-expanded {
   }
   .spreadsheet-header-actions .spreadsheet-primary-action svg {
     display: block;
+  }
+}
+/* Six contextual actions can coexist (chart, relation, checkbox, merge,
+   filters and source of truth). Keep all reachable in a narrow header. */
+@container sheet-actions (width < 204px) {
+  .spreadsheet-header-actions .spreadsheet-actions {
+    gap: 3px;
+    min-width: 0;
+  }
+  .spreadsheet-header-actions .spreadsheet-action:not([hidden]) {
+    flex: 0 1 25px;
+    min-width: 20px;
+    width: 25px;
+    height: 29px;
   }
 }
 .affine-prototype-spreadsheet:has(> .spreadsheet-formula:first-of-type) {
