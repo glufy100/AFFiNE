@@ -110,6 +110,32 @@ describe('canonical native database edits', () => {
     expect(store.spaceDoc.share.has(databaseAuthorityMapKey)).toBe(false);
   });
 
+  it('updates existing rich-text properties through the MCP without losing the value', () => {
+    const { store, db, source, row } = fixture();
+    const col = source.propertyAdd('end', {
+      type: 'rich-text',
+      name: 'Status',
+    })!;
+    expect(source.cellValueChange(row, col, new Text('Ready'))).toBe(true);
+    const update = (value: string) =>
+      databaseTool(store, {
+        name: 'update_database_cell',
+        args: {
+          docId: store.id,
+          databaseId: db.id,
+          rowId: row,
+          columnId: col,
+          value,
+        },
+      });
+    update('Sold');
+    expect(source.cellValueGet(row, col)?.toString()).toBe('Sold');
+    update('');
+    expect(source.cellValueGet(row, col)?.toString()).toBe('');
+    update('Restocked');
+    expect(source.cellValueGet(row, col)?.toString()).toBe('Restocked');
+  });
+
   it('initializes and edits responsive linked properties independently of the native mobile view feature gate', () => {
     const { store, db, source, col, row } = fixture();
     // Model the upstream experimental mobile database UI being disabled.

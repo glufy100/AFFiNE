@@ -195,6 +195,10 @@ export function mountSpreadsheet(
         extent ? rangeOf(normalized(selection, extent)) : currentAddress()
       );
     };
+    actionIcon(
+      relation,
+      'M10 7H7a5 5 0 0 0 0 10h3m4-10h3a5 5 0 0 1 0 10h-3m-6-5h8'
+    );
     actions.append(relation);
   }
 
@@ -429,6 +433,10 @@ export function mountSpreadsheet(
         'M6 3.5h12a2.5 2.5 0 0 1 2.5 2.5v12a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 18V6A2.5 2.5 0 0 1 6 3.5ZM8 12l3 3 5-6'
       );
       actionIcon(clearFilters, 'M3 5h18l-7 8v6l-4 2v-8zM3 2l18 20');
+      actionIcon(
+        authorityAction,
+        'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z'
+      );
       actions.append(
         checkboxAction,
         mergeAction,

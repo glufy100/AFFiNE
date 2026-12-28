@@ -188,7 +188,13 @@ test('sheet undo and redo handle cell edits, checkbox removal, merged ranges and
     exact: true,
   });
   const insert = header.getByRole('button', { name: 'Insert chart' });
-  await expect(header.getByRole('button')).toHaveCount(2);
+  await expect(header.getByRole('button')).toHaveCount(4);
+  const source = header.getByRole('button', { name: 'Source of truth' });
+  await expect(source).toBeVisible();
+  await expect(source).toHaveAttribute('aria-pressed', 'false');
+  await expect(
+    header.getByRole('button', { name: 'Link a database' })
+  ).toBeVisible();
   await expect(header.getByRole('button', { name: 'Library' })).toHaveCount(0);
   const undo = () => page.keyboard.press('ControlOrMeta+z');
   const redo = () => page.keyboard.press('ControlOrMeta+Shift+z');

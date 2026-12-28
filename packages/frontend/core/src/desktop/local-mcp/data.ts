@@ -76,7 +76,9 @@ function convert(
     throw new McpError('Only multi-select properties accept lists.');
   switch (field.type) {
     case 'rich-text':
-      return new Text(String(value));
+      // Existing rich text is patched in place by captureDatabaseProperty.
+      // Reading a detached Y.Text before it is stored returns an empty string.
+      return String(value);
     case 'checkbox':
       if (typeof value === 'boolean') return value;
       break;
@@ -111,7 +113,12 @@ function prepare(row: Row, columns: { type: string }[]) {
     );
   return {
     title: row.title,
-    values: row.values.map((value, i) => convert(columns[i], value)),
+    values: row.values.map((value, i) => {
+      const converted = convert(columns[i], value);
+      return columns[i].type === 'rich-text' && typeof converted === 'string'
+        ? new Text(converted)
+        : converted;
+    }),
   };
 }
 

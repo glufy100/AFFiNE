@@ -95,6 +95,24 @@ test('the spreadsheet formats the clicked cell and groups checkbox with the othe
   const actions = page.getByTestId('sheet-header-actions');
   const check = actions.getByRole('button', { name: 'Checkbox' });
   const insert = actions.getByRole('button', { name: 'Insert chart' });
+  const relation = actions.getByRole('button', { name: 'Link a database' });
+  const authority = actions.getByRole('button', { name: 'Source of truth' });
+  await expect(relation).toBeVisible();
+  await expect(authority).toBeVisible();
+  await expect(relation.locator('svg')).toBeVisible();
+  await expect(authority.locator('svg')).toBeVisible();
+  const fits = () =>
+    actions
+      .locator('.spreadsheet-controls')
+      .evaluate(el => el.scrollWidth <= el.clientWidth + 1);
+  await expect.poll(fits).toBe(true);
+  await cell.click();
+  await grid.locator('[data-address="E5"]').click({ modifiers: ['Shift'] });
+  await expect(
+    actions.getByRole('button', { name: 'Merge cells' })
+  ).toBeVisible();
+  await expect.poll(fits).toBe(true);
+  await cell.click();
   expect((await check.boundingBox())!.y).toBe((await insert.boundingBox())!.y);
   await check.click();
   const checkbox = cell.getByRole('checkbox');

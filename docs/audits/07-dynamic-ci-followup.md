@@ -38,3 +38,31 @@ public-root controller suite needs an independent rerun; the Community server
 suite passed. Local IPC and full synchronized cloud tests are subject to the
 available environment. No release should be treated as validated until the new
 CI matrix has completed and remaining platform restrictions are documented.
+
+## Desktop follow-up (runs 31 and 32)
+
+[Community 31](https://github.com/glufy100/AFFiNE/actions/runs/52378112342)
+and [Classic 32](https://github.com/glufy100/AFFiNE/actions/runs/52378383098)
+finished with 61 and 63 successful jobs respectively. Windows and Linux each
+reported the same five desktop failures (55 other desktop tests passed).
+The remaining Apple failures arose from unavailable hosted runners and the
+consequent missing native artifact; the iOS and Apple Silicon desktop runtime
+remain unverified.
+
+- Fix an actual MCP rich-text write regression: do not read text from an
+  unattached Yjs type. Pass the validated string through the canonical update
+  path, and construct native Text when initializing new rows. The new
+  regression test reproduced the empty value before the fix and checks
+  replacing, clearing and restoring a property afterward.
+- Add visible icons for native database linking and source-of-truth controls;
+  keep contextual spreadsheet actions compact in the document header.
+  Retain merge/unmerge data and accessible labels, including in a narrow view.
+- Exercise canvas batch rejection with source-of-truth bindings active, then
+  unlink and preview again before applying a portable diagram. Preserve the
+  whole-document rollback lock and verify the document revision is unchanged
+  after rejection.
+- Exercise the desktop canvas toolbar through its real pagination instead
+  of assuming every tool is on the first page; retain all drawing assertions.
+
+The next GitHub test-only matrices must verify the actual Electron runtime.
+No tests have been disabled and release publishing remains off.
