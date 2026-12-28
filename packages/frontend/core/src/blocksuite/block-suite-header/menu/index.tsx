@@ -50,7 +50,7 @@ import {
   useService,
   useServiceOptional,
 } from '@toeverything/infra';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { HeaderDropDownButton } from '../../../components/pure/header-drop-down-button';
 import { useFavorite } from '../favorite';
@@ -83,6 +83,7 @@ export const PageHeaderMenuButton = ({
     editorService.editor,
     !!canEdit && !readonly && !isInTrash
   );
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [openHistoryTipsModal, setOpenHistoryTipsModal] = useState(false);
 
@@ -121,12 +122,24 @@ export const PageHeaderMenuButton = ({
         }
         contentOptions={{
           align: 'center',
+          onPointerDownOutside: event => {
+            // Radix retains the closing menu during its exit animation. A
+            // quick second click on the trigger must only toggle the menu,
+            // not dismiss the menu that has just been reopened.
+            const target = event.detail.originalEvent.target;
+            if (
+              target instanceof Node &&
+              menuTrigger.current?.contains(target)
+            ) {
+              event.preventDefault();
+            }
+          },
         }}
         rootOptions={{
           onOpenChange: handleMenuOpenChange,
         }}
       >
-        <HeaderDropDownButton />
+        <HeaderDropDownButton ref={menuTrigger} />
       </Menu>
       {workspace.flavour !== 'local' ? (
         <PageHistoryModal
