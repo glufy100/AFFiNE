@@ -19,9 +19,12 @@ import { filter, map } from 'rxjs';
 import { matchModels } from '../../utils';
 
 export const replaceIdMiddleware =
-  (idGenerator: () => string): TransformerMiddleware =>
+  (
+    idGenerator: () => string,
+    preparedIds?: Map<string, string>
+  ): TransformerMiddleware =>
   ({ slots, docCRUD, assetsManager }) => {
-    const idMap = new Map<string, string>();
+    const idMap = preparedIds ?? new Map<string, string>();
 
     // After Import
 

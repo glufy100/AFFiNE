@@ -23,19 +23,20 @@ export function rect(
   colors: Colors
 ) {
   const {
-    filled,
+    displayFilled: filled,
     radius,
     rotate,
     roughness,
     seed,
     shapeStyle,
     strokeStyle,
-    strokeWidth,
+    displayStrokeWidth: strokeWidth,
   } = model;
   const [, , w, h] = model.deserializedXYWH;
-  const renderOffset = Math.max(strokeWidth, 0) / 2;
-  const renderWidth = w - renderOffset * 2;
-  const renderHeight = h - renderOffset * 2;
+  const renderOffset =
+    Math.min(Math.max(strokeWidth, 0), Math.max(0, Math.min(w, h))) / 2;
+  const renderWidth = Math.max(0, w - renderOffset * 2);
+  const renderHeight = Math.max(0, h - renderOffset * 2);
   const r =
     radius < 1 ? Math.min(renderWidth * radius, renderHeight * radius) : radius;
   const cx = renderWidth / 2;

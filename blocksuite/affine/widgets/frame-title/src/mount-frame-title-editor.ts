@@ -1,5 +1,8 @@
 import { DefaultTool } from '@blocksuite/affine-block-surface';
-import type { FrameBlockModel } from '@blocksuite/affine-model';
+import {
+  type FrameBlockModel,
+  hasBoundFrameTitle,
+} from '@blocksuite/affine-model';
 import { BlockSuiteError } from '@blocksuite/global/exceptions';
 import type { BlockComponent } from '@blocksuite/std';
 import { GfxControllerIdentifier } from '@blocksuite/std/gfx';
@@ -10,6 +13,11 @@ export function mountFrameTitleEditor(
   frame: FrameBlockModel,
   edgeless: BlockComponent
 ) {
+  if (frame.isLocked() || edgeless.store.readonly) return;
+  if (hasBoundFrameTitle(edgeless.store.spaceDoc, frame.id)) {
+    frame.editLiveLabel?.();
+    return;
+  }
   const mountElm = edgeless.querySelector('.edgeless-mount-point');
   if (!mountElm) {
     throw new BlockSuiteError(

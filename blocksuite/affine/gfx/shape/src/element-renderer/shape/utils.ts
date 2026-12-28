@@ -33,7 +33,7 @@ export function drawGeneralShape(
   fillColor: string,
   strokeColor: string
 ) {
-  const sizeOffset = Math.max(shapeModel.strokeWidth, 0);
+  const sizeOffset = Math.max(shapeModel.displayStrokeWidth, 0);
   const w = Math.max(shapeModel.w - sizeOffset, 0);
   const h = Math.max(shapeModel.h - sizeOffset, 0);
 
@@ -51,7 +51,7 @@ export function drawGeneralShape(
       drawTriangle(ctx, 0, 0, w, h);
   }
 
-  ctx.lineWidth = shapeModel.strokeWidth;
+  ctx.lineWidth = shapeModel.displayStrokeWidth;
   ctx.strokeStyle = strokeColor;
   ctx.fillStyle = filled ? fillColor : 'transparent';
 

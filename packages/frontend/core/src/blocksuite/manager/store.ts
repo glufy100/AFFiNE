@@ -1,4 +1,5 @@
 import { ChartStoreExtension } from '@affine/core/blocksuite/chart/model';
+import { ComponentInstanceStoreExtension } from '@affine/core/blocksuite/group-instance/model';
 import { LinkedDataStoreExtension } from '@affine/core/blocksuite/linked-data/model';
 import { AIStoreExtension } from '@affine/core/blocksuite/store-extensions/ai';
 import type { FeatureFlagService } from '@affine/core/modules/feature-flag';
@@ -31,6 +32,7 @@ class StoreProvider {
       ...getInternalStoreExtensions(),
       LinkedDataStoreExtension,
       ChartStoreExtension,
+      ComponentInstanceStoreExtension,
       AIStoreExtension,
       FeatureFlagStoreExtension,
     ]);

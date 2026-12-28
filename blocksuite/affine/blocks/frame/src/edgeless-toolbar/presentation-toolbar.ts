@@ -7,6 +7,7 @@ import { PanTool } from '@blocksuite/affine-gfx-pointer';
 import type { FrameBlockModel } from '@blocksuite/affine-model';
 import {
   EditPropsStore,
+  presentationLabel,
   ViewportElementProvider,
 } from '@blocksuite/affine-shared/services';
 import { EdgelessToolbarToolMixin } from '@blocksuite/affine-widget-edgeless-toolbar';
@@ -19,7 +20,7 @@ import {
   StartPointArrowIcon,
   StopAiIcon,
 } from '@blocksuite/icons/lit';
-import type { BlockComponent } from '@blocksuite/std';
+import type { BlockComponent, UIEventHandler } from '@blocksuite/std';
 import type { ToolOptions } from '@blocksuite/std/gfx';
 import { effect } from '@preact/signals-core';
 import { cssVar } from '@toeverything/theme';
@@ -31,6 +32,7 @@ import {
   isFrameBlock,
   type NavigatorMode,
 } from '../frame-manager';
+import { PresentationTransition } from '../present/presentation-transition';
 import { PresentTool } from '../present-tool';
 
 export class PresentationToolbar extends EdgelessToolbarToolMixin(
@@ -78,11 +80,37 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
       overflow: hidden;
       white-space: nowrap;
       text-overflow: ellipsis;
-      padding-right: 8px;
+      padding: 0 8px 0 0;
+      border: none;
+      background: transparent;
+      font: inherit;
+      max-width: 90px;
     }
 
-    .edgeless-frame-navigator-count {
-      color: var(--affine-text-secondary-color);
+    .presentation-slide-select {
+      min-width: 64px;
+      max-width: 82px;
+      font: inherit;
+      color: var(--affine-text-primary-color);
+      background: var(--affine-background-overlay-panel-color);
+      border: 1px solid var(--affine-border-color);
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    button:focus-visible,
+    select:focus-visible,
+    edgeless-tool-icon-button:focus-visible {
+      outline: 2px solid var(--affine-primary-color);
+      outline-offset: 2px;
+    }
+
+    .presentation-announcement {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
       white-space: nowrap;
     }
     .edgeless-frame-navigator-stop {
@@ -118,6 +146,12 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
   private _cachedIndex = -1;
 
   private _timer?: ReturnType<typeof setTimeout>;
+
+  private _resizeTimer?: ReturnType<typeof setTimeout>;
+
+  private readonly _transition = new PresentationTransition();
+
+  private _animateNextNavigation = false;
 
   override type = PresentTool;
 
@@ -155,25 +189,55 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
   }
 
   private _bindHotKey() {
-    const handleKeyIfFrameNavigator = (action: () => void) => () => {
-      if (this.edgelessTool.toolType === PresentTool) {
+    const handleKeyIfFrameNavigator =
+      (action: () => void, allowInputs = false): UIEventHandler =>
+      ctx => {
+        if (this.edgelessTool.toolType !== PresentTool) return false;
+        const { raw } = ctx.get('keyboardState');
+        // Native select and input controls retain their own keyboard behavior.
+        if (
+          !allowInputs &&
+          raw
+            .composedPath()
+            .some(
+              target =>
+                target instanceof HTMLElement &&
+                (target.matches('input, select, textarea') ||
+                  target.isContentEditable)
+            )
+        ) {
+          return false;
+        }
         action();
-      }
-    };
+        raw.preventDefault();
+        return true;
+      };
 
-    this.edgeless.bindHotKey(
-      {
-        ArrowLeft: handleKeyIfFrameNavigator(() => this._previousFrame()),
-        ArrowRight: handleKeyIfFrameNavigator(() => this._nextFrame()),
-        Escape: handleKeyIfFrameNavigator(() => this._exitPresentation()),
-      },
-      {
-        global: true,
-      }
+    this._disposables.add(
+      this.edgeless.std.event.bindHotkey(
+        {
+          ArrowLeft: handleKeyIfFrameNavigator(() => this._previousFrame()),
+          ArrowRight: handleKeyIfFrameNavigator(() => this._nextFrame()),
+          PageUp: handleKeyIfFrameNavigator(() => this._previousFrame()),
+          PageDown: handleKeyIfFrameNavigator(() => this._nextFrame()),
+          Home: handleKeyIfFrameNavigator(() => this._goToFrame(0)),
+          End: handleKeyIfFrameNavigator(() =>
+            this._goToFrame(this._frames.length - 1)
+          ),
+          Escape: handleKeyIfFrameNavigator(
+            () => this._exitPresentation(),
+            true
+          ),
+        },
+        {}
+      )
     );
   }
 
   private _exitPresentation() {
+    this._transition.cancel();
+    clearTimeout(this._timer);
+    clearTimeout(this._resizeTimer);
     // When exit presentation mode, we need to set the tool to default or pan
     // And exit fullscreen
     if (this.edgeless.store.readonly) {
@@ -192,7 +256,7 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
       .setStorage('presentNoFrameToastShown', false);
   }
 
-  private _moveToCurrentFrame(forceMove = false) {
+  private _moveToCurrentFrame(forceMove = false, animate = false) {
     const currentToolOption = this.gfx.tool.currentToolOption$.value;
     const toolOptions = currentToolOption?.options;
 
@@ -235,31 +299,48 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
       }
 
       viewport.setViewportByBound(bound, [0, 0, 0, 0], false);
-      this.slots.navigatorFrameChanged.next(
-        this._frames[this._currentFrameIndex]
+      this.slots.navigatorFrameChanged.next(frame);
+      this._transition.play(
+        this.edgeless.std.get(ViewportElementProvider).viewportElement,
+        animate && this._fadeTransition
       );
+    }
+  }
+
+  private _goToFrame(index: number) {
+    if (this._frames.length === 0 || !Number.isInteger(index)) return;
+    const next = clamp(index, 0, this._frames.length - 1);
+    if (next === this._currentFrameIndex) return;
+    clearTimeout(this._timer);
+    this._animateNextNavigation = true;
+    this._currentFrameIndex = next;
+  }
+
+  private _activateOnKey(event: KeyboardEvent, action: () => void) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      event.stopPropagation();
+      action();
     }
   }
 
   private _nextFrame() {
     const frames = this._frames;
-    const min = 0;
-    const max = frames.length - 1;
+    if (frames.length === 0) return;
     if (this._currentFrameIndex === frames.length - 1) {
       toast(this.host, 'You have reached the last frame');
     } else {
-      this._currentFrameIndex = clamp(this._currentFrameIndex + 1, min, max);
+      this._goToFrame(this._currentFrameIndex + 1);
     }
   }
 
   private _previousFrame() {
     const frames = this._frames;
-    const min = 0;
-    const max = frames.length - 1;
+    if (frames.length === 0) return;
     if (this._currentFrameIndex === 0) {
       toast(this.host, 'You have reached the first frame');
     } else {
-      this._currentFrameIndex = clamp(this._currentFrameIndex - 1, min, max);
+      this._goToFrame(this._currentFrameIndex - 1);
     }
   }
 
@@ -337,16 +418,36 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
               store.setStorage('presentNoFrameToastShown', false);
             }
           }
+        } else {
+          this._transition.cancel();
         }
         this.requestUpdate();
       })
     );
   }
 
+  override disconnectedCallback() {
+    this._transition.cancel();
+    clearTimeout(this._timer);
+    clearTimeout(this._resizeTimer);
+    super.disconnectedCallback();
+  }
+
   override firstUpdated() {
     const { _disposables } = this;
 
     this._bindHotKey();
+    _disposables.add(
+      effect(() => {
+        const subscriptions = this._frames.map(frame =>
+          frame.propsUpdated.subscribe(({ key }) => {
+            if (key === 'liveLabel' || key === 'title') this.requestUpdate();
+          })
+        );
+        return () =>
+          subscriptions.forEach(subscription => subscription.unsubscribe());
+      })
+    );
 
     _disposables.add(
       this.slots.navigatorSettingUpdated.subscribe(({ fillScreen }) => {
@@ -375,9 +476,19 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
         }
       }
 
-      setTimeout(() => this._moveToCurrentFrame(true), 400);
+      clearTimeout(this._resizeTimer);
+      this._resizeTimer = setTimeout(() => {
+        if (this.edgelessTool.toolType === PresentTool) {
+          this._moveToCurrentFrame(true);
+        }
+      }, 400);
       this.slots.fullScreenToggled.next();
     });
+
+    this._fadeTransition =
+      this.edgeless.std
+        .get(EditPropsStore)
+        .getStorage('presentFadeTransition') ?? false;
 
     this._navigatorMode =
       this.edgeless.std.get(EditPropsStore).getStorage('presentFillScreen') ===
@@ -400,6 +511,10 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
       <edgeless-tool-icon-button
         .iconContainerPadding=${0}
         .tooltip=${'Previous'}
+        aria-label=${presentationLabel(this.edgeless.std, 'previous')}
+        tabindex="0"
+        @keydown=${(event: KeyboardEvent) =>
+          this._activateOnKey(event, () => this._previousFrame())}
         .iconSize=${'24px'}
         @click=${() => this._previousFrame()}
       >
@@ -410,22 +525,54 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
         ${
           this.dense
             ? nothing
-            : html`<span
+            : html`<button
+                type="button"
                 style="color: ${cssVar('textPrimaryColor')}"
                 class="edgeless-frame-navigator-title"
+                aria-label=${presentationLabel(this.edgeless.std, 'recenter')}
+                title=${frame?.displayTitle ?? ''}
                 @click=${() => this._moveToCurrentFrame()}
               >
-                ${frame?.props.title ?? 'no frame'}
-              </span>`
+                ${frame?.displayTitle ?? 'no frame'}
+              </button>`
         }
 
-        <span class="edgeless-frame-navigator-count">
-          ${frames.length === 0 ? 0 : current + 1} / ${frames.length}
+        <select
+          class="presentation-slide-select"
+          aria-label=${presentationLabel(this.edgeless.std, 'jump')}
+          ?disabled=${frames.length === 0}
+          .value=${frame?.id ?? ''}
+          @change=${(event: Event) => {
+            const id = (event.currentTarget as HTMLSelectElement).value;
+            const index = this._frames.findIndex(item => item.id === id);
+            if (index !== -1) this._goToFrame(index);
+          }}
+        >
+          ${
+            frames.length === 0
+              ? html`<option value="">0 / 0</option>`
+              : frames.map(
+                  (item, index) => html`<option
+                    value=${item.id}
+                    ?selected=${item.id === frame?.id}
+                    title=${item.displayTitle}
+                  >
+                    ${index + 1} / ${frames.length}
+                  </option>`
+                )
+          }
+        </select>
+        <span class="presentation-announcement" aria-live="polite">
+          ${frame?.displayTitle ?? ''}
         </span>
       </div>
 
       <edgeless-tool-icon-button
         .tooltip=${'Next'}
+        aria-label=${presentationLabel(this.edgeless.std, 'next')}
+        tabindex="0"
+        @keydown=${(event: KeyboardEvent) =>
+          this._activateOnKey(event, () => this._nextFrame())}
         @click=${() => this._nextFrame()}
         .iconContainerPadding=${0}
         .iconSize=${'24px'}
@@ -442,6 +589,13 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
               ? 'Exit Full Screen'
               : 'Enter Full Screen'
           }
+          aria-label=${presentationLabel(
+            this.edgeless.std,
+            document.fullscreenElement ? 'exitFullscreen' : 'fullscreen'
+          )}
+          tabindex="0"
+          @keydown=${(event: KeyboardEvent) =>
+            this._activateOnKey(event, () => this._toggleFullScreen())}
           @click=${() => this._toggleFullScreen()}
           .iconContainerPadding=${0}
           .iconContainerWidth=${'24px'}
@@ -467,6 +621,18 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
           .onHideToolbarChange=${(hideToolbar: boolean) => {
             this._cachedPresentHideToolbar = hideToolbar;
           }}
+          .fadeTransition=${this._fadeTransition}
+          .onFadeTransitionChange=${(enabled: boolean) => {
+            this._fadeTransition = enabled;
+            if (!enabled) this._transition.cancel();
+            try {
+              this.edgeless.std
+                .get(EditPropsStore)
+                .setStorage('presentFadeTransition', enabled);
+            } catch {
+              // Preferences remain usable when local storage is unavailable.
+            }
+          }}
           .popperShow=${this.settingMenuShow}
           .setPopperShow=${this.setSettingMenuShow}
           .includeFrameOrder=${this.dense}
@@ -477,7 +643,9 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
       <div class="full-divider"></div>
 
       <button
+        type="button"
         class="edgeless-frame-navigator-stop"
+        aria-label=${presentationLabel(this.edgeless.std, 'stop')}
         @click=${this._exitPresentation}
         style="background: ${cssVar('warningColor')}"
       >
@@ -494,6 +662,15 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
       isPresentToolActive && toolOptions?.restoredAfterPan
     );
 
+    if (
+      isPresentToolActive &&
+      this._frames.length > 0 &&
+      this._currentFrameIndex >= this._frames.length
+    ) {
+      // A collaborator can remove the current or preceding slide mid-show.
+      this._currentFrameIndex = this._frames.length - 1;
+      return;
+    }
     const frameId = this._frames[this._currentFrameIndex]?.id;
     const frameChanged =
       this._previousFrameId !== undefined && frameId !== this._previousFrameId;
@@ -508,7 +685,9 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
       // without an explicit index change in this update cycle, we avoid forcing a move to preserve the panned position.
       // Thus, `forceMove` is true unless it's a pan restoration.
       const shouldForceMove = !isRestoredAfterPan;
-      this._moveToCurrentFrame(shouldForceMove);
+      const animate = this._animateNextNavigation && !isRestoredAfterPan;
+      this._animateNextNavigation = false;
+      this._moveToCurrentFrame(shouldForceMove, animate);
     } else if (isPresentToolActive && changedProperties.has('edgelessTool')) {
       // Handles cases where the tool is set/switched to PresentTool (e.g., initial activation or returning from another tool).
       // Similar to frame index changes, avoid forcing a viewport move if restoring after a pan.
@@ -534,6 +713,9 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
 
   @state()
   private accessor _navigatorMode: NavigatorMode = 'fit';
+
+  @state()
+  private accessor _fadeTransition = false;
 
   @property({ attribute: false })
   accessor containerWidth = 1920;

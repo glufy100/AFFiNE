@@ -72,7 +72,11 @@ export class SessionLog {
     if (oldest) this.forget(oldest);
   }
 
-  rememberGroup(call: Call<'batch_documents'>, docId: string, group: Group) {
+  rememberGroup(
+    call: Call<'batch_documents' | 'change_cell_representation'>,
+    docId: string,
+    group: Group
+  ) {
     if (this.closed) throw new McpError('Session ended.', 'SESSION_CLOSED');
     const entry = this.record(call);
     entry.docId = docId;
@@ -86,7 +90,11 @@ export class SessionLog {
     const entry = this.entries.find(
       e => e.changeId === changeId && e.docId === docId
     );
-    if (entry?.tool !== 'batch_documents') return;
+    if (
+      entry?.tool !== 'batch_documents' &&
+      entry?.tool !== 'change_cell_representation'
+    )
+      return;
     const pending = this.managers.get(changeId);
     if (!pending || !('dispose' in pending))
       throw new McpError(
@@ -123,6 +131,16 @@ export class SessionLog {
     )
       return run();
     const doc = store.spaceDoc;
+    const historyBlocked = store.checkMutation?.({ kind: 'history' });
+    if (historyBlocked) {
+      // Batch rollback uses a whole-document UndoManager; reject before
+      // starting instead of leaving partially applied writes on failure.
+      if (['batch_canvas', 'batch_blocks', 'layout_canvas'].includes(call.name))
+        throw new McpError(historyBlocked, 'CELL_LOCKED');
+      const result = run();
+      this.record(call);
+      return result;
+    }
     let recording = true;
     const sheet =
       doc.share.has(spreadsheetKey) ||
@@ -154,6 +172,11 @@ export class SessionLog {
         call.name === 'layout_canvas'
       ) {
         recording = false;
+        if (store.checkMutation?.({ kind: 'history' }))
+          throw new McpError(
+            'The source-of-truth policy changed during this edit. Inspect the page before retrying.',
+            'PARTIAL_COMMIT'
+          );
         while (manager.undoStack.length && manager.undo()) {
           // A single batch normally produces only one stack item.
         }
@@ -178,6 +201,8 @@ export class SessionLog {
   }
 
   undo(store: Store, changeId: string) {
+    const reason = store.checkMutation?.({ kind: 'history' });
+    if (reason) throw new McpError(reason, 'CELL_LOCKED');
     const entry = this.entries.find(
       e => e.changeId === changeId && e.docId === store.id
     );

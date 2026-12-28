@@ -524,6 +524,14 @@ export class CalendarSingleView extends SingleViewBase<CalendarStoredViewData> {
     if (mapping.status !== 'ready') {
       return;
     }
+    if (
+      this.dataSource.cellReadonlyGet(
+        rowId,
+        mapping.propertyId,
+        this.dataSource.cellWriterForView(this.id)
+      )
+    )
+      return;
     const value = toTimestamp(date);
     const oldStartAt = this.cellGetOrCreate(rowId, mapping.propertyId)
       .jsonValue$.value;
@@ -532,6 +540,14 @@ export class CalendarSingleView extends SingleViewBase<CalendarStoredViewData> {
       const oldEndAt = this.cellGetOrCreate(rowId, endMapping.propertyId)
         .jsonValue$.value;
       if (isValidTimestamp(oldEndAt) && oldEndAt >= oldStartAt) {
+        if (
+          this.dataSource.cellReadonlyGet(
+            rowId,
+            endMapping.propertyId,
+            this.dataSource.cellWriterForView(this.id)
+          )
+        )
+          return;
         this.cellGetOrCreate(rowId, endMapping.propertyId).jsonValueSet(
           value + (oldEndAt - oldStartAt)
         );

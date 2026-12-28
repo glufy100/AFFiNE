@@ -8,13 +8,26 @@ import type { Store } from '@blocksuite/affine/store';
 
 import type { DashboardData } from './dashboard-data';
 import { displayValue } from './data';
+import type { ScheduleSource } from './gantt-data';
 import { label } from './labels';
+import type { SourceServices } from './source';
 
 // The spreadsheet edition registers the reader. Both editions use the same
 // block schema and refuse to relink a missing sheet to an unrelated table.
 export const dashboardSheet = ConfigExtensionFactory<{
   available: (store: Store) => boolean;
   read: (store: Store) => DashboardData;
+  observe?: (
+    store: Store,
+    services: SourceServices,
+    refresh: () => void
+  ) => () => void;
+  schedule?: (
+    store: Store,
+    canWrite: () => boolean,
+    destination: { docId: string; blockId: string },
+    authorityEnabled?: boolean
+  ) => ScheduleSource;
 }>('affine:dashboard-sheet');
 
 export function databaseData(db: DatabaseBlockModel): DashboardData {

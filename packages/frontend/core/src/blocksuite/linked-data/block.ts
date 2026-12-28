@@ -1,25 +1,39 @@
 import { getOrCreateI18n } from '@affine/i18n';
 import { watch } from '@blocksuite/affine/global/lit';
 import { RefNodeSlotsProvider } from '@blocksuite/affine/inlines/reference';
-import type {
-  DatabaseBlockModel,
-  TableBlockModel,
+import {
+  type DatabaseBlockModel,
+  databaseViewWriter,
+  type TableBlockModel,
 } from '@blocksuite/affine/model';
 import { BlockComponent, ConfigExtensionFactory } from '@blocksuite/affine/std';
-import type { BlockModel } from '@blocksuite/affine/store';
+import type { BlockModel, Store } from '@blocksuite/affine/store';
 import { RANGE_SYNC_EXCLUDE_ATTR } from '@blocksuite/std/inline';
 import { html, nothing } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import type { Subscription } from 'rxjs';
 
-import { renderDatabase, renderSync } from './content';
+import {
+  renderDatabase,
+  renderSync,
+  type TitleDraft,
+  type TitleSaveStatus,
+} from './content';
 import { renderDashboard } from './dashboard';
 import type { Tile } from './dashboard-data';
 import { dashboardSheet, databaseData, tableData } from './dashboard-source';
 import { dashboardStyles } from './dashboard-styles';
 import { accepts, preview } from './data';
+import { renderSchedule } from './gantt';
+import {
+  createTaskDatabase,
+  scheduleDatabase,
+  scheduleTable,
+} from './gantt-source';
+import { ganttStyles } from './gantt-styles';
 import { label } from './labels';
 import {
+  isScheduleLayout,
   layouts,
   type LinkedDataModel,
   type LinkedProps,
@@ -27,7 +41,12 @@ import {
   type Source,
 } from './model';
 import { installWidgetSelection } from './selection';
-import { type Access, observeSource, type SourceServices } from './source';
+import {
+  type Access,
+  authorizeSourceEdit,
+  observeSource,
+  type SourceServices,
+} from './source';
 import { styles } from './styles';
 
 export const linkedConfig =
@@ -37,12 +56,16 @@ const pageSize = 40;
 const stop = (event: Event) => event.stopPropagation();
 
 export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
-  static override styles = [styles, dashboardStyles];
+  static override styles = [styles, dashboardStyles, ganttStyles];
   private sourceSub?: Subscription;
+  private readonly titleDrafts = new Map<string, TitleDraft>();
+  private titleSave: TitleSaveStatus = { attempted: false, failed: false };
   private observedPage?: string;
   private access: Access = { status: 'loading' };
   private unwatch?: () => void;
+  private sheetProjection?: { store: Store; stop: () => void };
   private choosing = false;
+  private taskDatabaseError = false;
   private candidate?: string;
   private search = '';
   private limit = pageSize;
@@ -61,7 +84,24 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     });
   }
 
+  private stopSheetProjection() {
+    this.sheetProjection?.stop();
+    this.sheetProjection = undefined;
+  }
+
+  private watchSheetProjection(store: Store, services: SourceServices) {
+    if (this.sheetProjection?.store === store) return;
+    this.stopSheetProjection();
+    const stop = this.std
+      .getOptional(dashboardSheet.identifier)
+      ?.observe?.(store, services, () => this.requestUpdate());
+    if (stop) this.sheetProjection = { store, stop };
+  }
+
   private stopWatching() {
+    this.stopSheetProjection();
+    this.titleDrafts.clear();
+    this.titleSave = { attempted: false, failed: false };
     this.sourceSub?.unsubscribe();
     this.sourceSub = undefined;
     this.unwatch?.();
@@ -76,6 +116,20 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     if (!id || !services) return;
     this.observedPage = id;
     const setAccess = (access: Access) => {
+      if (
+        access.status !== 'ready' ||
+        this.sheetProjection?.store !== access.store
+      )
+        this.stopSheetProjection();
+      if (
+        access.status !== 'ready' ||
+        (this.access.status === 'ready' &&
+          access.store !== this.access.store) ||
+        !access.editable
+      ) {
+        this.titleDrafts.clear();
+        this.titleSave = { attempted: false, failed: false };
+      }
       this.unwatch?.();
       this.unwatch = undefined;
       this.access = access;
@@ -101,14 +155,30 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     );
   }
 
+  private authorize(sourceDocId: string, writable: () => boolean) {
+    const services = this.std.getOptional(linkedConfig.identifier);
+    return services
+      ? authorizeSourceEdit(services, [sourceDocId, this.store.id], writable)
+      : Promise.resolve(false);
+  }
+
   private updateView(changes: Partial<LinkedProps>) {
     if (!this.editable()) return;
+    if (
+      changes.source &&
+      (changes.source.docId !== this.model.props.source?.docId ||
+        changes.source.blockId !== this.model.props.source?.blockId)
+    ) {
+      this.titleDrafts.clear();
+      this.titleSave = { attempted: false, failed: false };
+    }
     this.store.captureSync();
     this.store.updateBlock(this.model, changes);
     this.store.captureSync();
   }
 
   private pick(page?: string) {
+    this.stopSheetProjection();
     this.choosing = true;
     this.search = '';
     this.limit = pageSize;
@@ -130,10 +200,17 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     );
   }
 
+  private get schedule() {
+    return (
+      this.model.props.kind === 'database' &&
+      isScheduleLayout(this.model.props.layout)
+    );
+  }
+
   private acceptsBlock(block: BlockModel) {
     return (
       accepts(block, this.model.props.kind) ||
-      (this.dashboard && block.flavour === 'affine:table')
+      ((this.dashboard || this.schedule) && block.flavour === 'affine:table')
     );
   }
 
@@ -154,6 +231,7 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
       },
       filter: '',
       tiles: null,
+      ganttFields: null,
       order: 'original',
     });
     this.finish();
@@ -238,7 +316,7 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     const { kind } = this.model.props;
     const blocks = this.access.store.getModelsByFlavour(
       kind === 'database'
-        ? this.dashboard
+        ? this.dashboard || this.schedule
           ? ['affine:database', 'affine:table']
           : ['affine:database']
         : ['affine:paragraph', 'affine:list', 'affine:code', 'affine:table']
@@ -251,7 +329,7 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
       }));
     const store = this.access.store;
     const sheet = this.std.getOptional(dashboardSheet.identifier);
-    if (this.dashboard && sheet?.available(store)) {
+    if ((this.dashboard || this.schedule) && sheet?.available(store)) {
       items.unshift({
         name: label('sheetSource'),
         action: () => {
@@ -267,6 +345,7 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
             filter: '',
             order: 'original',
             tiles: null,
+            ganttFields: null,
           });
           this.finish();
         },
@@ -274,11 +353,11 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     }
     return html`<div class="ld-tools">
         ${back}<strong
-          >${label(this.dashboard ? 'chooseData' : kind === 'database' ? 'chooseDatabase' : 'chooseBlock')}</strong
+          >${label(this.dashboard || this.schedule ? 'chooseData' : kind === 'database' ? 'chooseDatabase' : 'chooseBlock')}</strong
         >
         ${this.searchBox(label('findBlock'))}
       </div>
-      ${this.choices(items, label(this.dashboard ? 'noSources' : kind === 'database' ? 'emptyDB' : 'emptyBlock'))}`;
+      ${this.choices(items, label(this.dashboard || this.schedule ? 'noSources' : kind === 'database' ? 'emptyDB' : 'emptyBlock'))}`;
   }
 
   private message() {
@@ -298,19 +377,21 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     </p>`;
   }
 
-  private viewTools(canSwitch = true) {
+  private viewTools(canSwitch = true, scheduleOnly = false) {
     const { layout, order, filter } = this.model.props;
     return html`<div class="ld-tools">
       <div ?hidden=${!canSwitch} role="group" aria-label=${label('view')}>
-        ${layouts.map(
-          item => html`<button
-            type="button"
-            aria-pressed=${layout === item ? 'true' : 'false'}
-            @click=${() => this.updateView({ layout: item })}
-          >
-            ${label(item)}
-          </button>`
-        )}
+        ${layouts
+          .filter(item => !scheduleOnly || isScheduleLayout(item))
+          .map(
+            item => html`<button
+              type="button"
+              aria-pressed=${layout === item ? 'true' : 'false'}
+              @click=${() => this.updateView({ layout: item })}
+            >
+              ${label(item)}
+            </button>`
+          )}
       </div>
       <input
         type="search"
@@ -335,8 +416,111 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
   }
 
   private linked(source: Source) {
+    const services = this.std.getOptional(linkedConfig.identifier);
+    const authorityEnabled =
+      services?.docs.localDatabaseAuthorityEnabled === true;
     const { access } = this;
     if (access.status !== 'ready') return this.message();
+    if (source.sheet && services)
+      this.watchSheetProjection(access.store, services);
+    else this.stopSheetProjection();
+    if (this.schedule) {
+      const layout = this.model.props.layout;
+      const configured = JSON.stringify(this.model.props.ganttFields ?? null);
+      if (!isScheduleLayout(layout)) return nothing;
+      const block = source.sheet
+        ? undefined
+        : access.store.getModelById(source.blockId);
+      const scheduleColumns = () =>
+        block?.flavour === 'affine:database'
+          ? JSON.stringify(
+              (block as DatabaseBlockModel).props.columns.map(c => [
+                c.id,
+                c.name,
+                c.type,
+              ])
+            )
+          : undefined;
+      const configuredColumns = scheduleColumns();
+      const writable = () =>
+        this.editable() &&
+        this.access.status === 'ready' &&
+        this.access.store === access.store &&
+        this.access.editable &&
+        !access.store.readonly &&
+        this.model.props.source?.docId === source.docId &&
+        this.model.props.source?.blockId === source.blockId &&
+        this.model.props.layout === layout &&
+        JSON.stringify(this.model.props.ganttFields ?? null) === configured &&
+        scheduleColumns() === configuredColumns &&
+        !this.choosing &&
+        (!block || access.store.getModelById(block.id) === block);
+      const sheet = this.std.getOptional(dashboardSheet.identifier);
+      const data = source.sheet
+        ? sheet?.schedule?.(
+            access.store,
+            writable,
+            {
+              docId: this.store.id,
+              blockId: this.model.id,
+            },
+            authorityEnabled
+          )
+        : block?.flavour === 'affine:database'
+          ? scheduleDatabase(
+              block as DatabaseBlockModel,
+              writable,
+              databaseViewWriter(this.store.id, this.model.id),
+              authorityEnabled
+            )
+          : block?.flavour === 'affine:table'
+            ? scheduleTable(block as TableBlockModel, writable)
+            : undefined;
+      if (!data) return this.message();
+      const authorize = this.authorize.bind(this, source.docId, writable);
+      const guarded = {
+        ...data,
+        write: data.write
+          ? async (...args: Parameters<NonNullable<typeof data.write>>) =>
+              (await authorize()) ? data.write?.(...args) : false
+          : undefined,
+        toggleAuthority: data.toggleAuthority
+          ? async (
+              ...args: Parameters<NonNullable<typeof data.toggleAuthority>>
+            ) => ((await authorize()) ? data.toggleAuthority?.(...args) : false)
+          : undefined,
+        add: data.add
+          ? async (...args: Parameters<NonNullable<typeof data.add>>) =>
+              (await authorize()) ? data.add?.(...args) : false
+          : undefined,
+      };
+      return html`<div class="ld-tools">
+          <button
+            type="button"
+            class="ld-open"
+            @click=${() =>
+              this.std.getOptional(RefNodeSlotsProvider)?.docLinkClicked.next({
+                pageId: source.docId,
+                params: block ? { blockIds: [block.id] } : undefined,
+                host: this.host,
+              })}
+          >
+            ↗ ${access.title || label('empty')}
+          </button>
+          ${!writable() ? html`<span>${label('readonly')}</span>` : nothing}
+        </div>
+        ${this.store.readonly ? nothing : this.viewTools(true, source.sheet || block?.flavour !== 'affine:database')}
+        ${renderSchedule(
+          guarded,
+          layout,
+          this.model.props.ganttFields,
+          this.editable()
+            ? fields => this.updateView({ ganttFields: fields })
+            : undefined,
+          this.model.props.filter,
+          JSON.stringify([source.docId, source.blockId, !!source.sheet])
+        )}`;
+    }
     if (this.dashboard) {
       const db = source.sheet
         ? null
@@ -388,13 +572,16 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     // an old selection after changing the source or losing access.
     const writable = () =>
       this.editable() &&
-      this.access === access &&
-      access.editable &&
+      this.access.status === 'ready' &&
+      this.access.store === access.store &&
+      this.access.editable &&
+      this.store.getModelById(this.model.id) === this.model &&
       !access.store.readonly &&
       access.store.getModelById(block.id) === block &&
       this.model.props.source?.docId === access.store.id &&
       this.model.props.source?.blockId === block.id &&
       !this.choosing;
+    const authorize = this.authorize.bind(this, source.docId, writable);
     const open = () =>
       this.std.getOptional(RefNodeSlotsProvider)?.docLinkClicked.next({
         pageId: source.docId,
@@ -414,7 +601,33 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
         ${!writable() ? html`<span>${label('readonly')}</span>` : nothing}
       </div>
       ${db && !this.store.readonly ? this.viewTools() : nothing}
-      ${db ? renderDatabase(block as DatabaseBlockModel, this.model.props, writable) : renderSync(block, writable)}`;
+      ${
+        db
+          ? renderDatabase(
+              block as DatabaseBlockModel,
+              this.model.props,
+              writable,
+              authorize,
+              databaseViewWriter(this.store.id, this.model.id),
+              this.titleDrafts,
+              this.titleSave,
+              () =>
+                services
+                  ? services.docs.waitForLocalDocumentWrite(
+                      access.store.spaceDoc.guid
+                    )
+                  : Promise.reject(new Error('Source unavailable')),
+              () => this.requestUpdate(),
+              authorityEnabled
+            )
+          : renderSync(
+              block,
+              writable,
+              authorize,
+              databaseViewWriter(this.store.id, this.model.id),
+              authorityEnabled
+            )
+      }`;
   }
 
   override renderBlock() {
@@ -440,12 +653,40 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
       >
         <header class="ld-tools">
           <strong title=${label('editInfo')}
-            >${label(this.dashboard ? 'dashboard' : kind === 'database' ? 'linked' : 'synced')}</strong
+            >${label(this.schedule ? this.model.props.layout : this.dashboard ? 'dashboard' : kind === 'database' ? 'linked' : 'synced')}</strong
           >
           ${
             readonly
               ? nothing
-              : html` ${source ? html`<button type="button" @click=${() => (picking ? this.finish() : this.pick())}>${label(picking ? 'cancel' : 'change')}</button>` : nothing}
+              : html` ${
+                    this.schedule && !source
+                      ? html`<button
+                          type="button"
+                          @click=${(event: Event) => {
+                            const button =
+                              event.currentTarget as HTMLButtonElement;
+                            if (button.disabled || this.model.props.source)
+                              return;
+                            button.disabled = true;
+                            this.taskDatabaseError = false;
+                            try {
+                              if (createTaskDatabase(this.store, this.model))
+                                this.finish();
+                              else this.taskDatabaseError = true;
+                            } catch {
+                              this.taskDatabaseError = true;
+                            } finally {
+                              if (this.taskDatabaseError)
+                                button.disabled = false;
+                              this.requestUpdate();
+                            }
+                          }}
+                        >
+                          ${label('ganttCreate')}
+                        </button>`
+                      : nothing
+                  }
+                  ${source ? html`<button type="button" @click=${() => (picking ? this.finish() : this.pick())}>${label(picking ? 'cancel' : 'change')}</button>` : nothing}
                   <button
                     type="button"
                     aria-label=${label('remove')}
@@ -456,6 +697,7 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
                   </button>`
           }
         </header>
+        ${this.taskDatabaseError && !source ? html`<p role="status">${label('ganttCreateFailed')}</p>` : nothing}
         ${
           !services
             ? html`<p>${label('missing')}</p>`

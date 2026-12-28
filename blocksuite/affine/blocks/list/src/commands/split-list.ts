@@ -22,6 +22,7 @@ export const splitListCommand: Command<{
     console.error(`block ${blockId} is not a list block`);
     return;
   }
+  if (doc.checkMutation({ kind: 'delete', blockId: model.id })) return;
   const parent = doc.getParent(model);
   if (!parent) {
     console.error(`block ${blockId} has no parent`);

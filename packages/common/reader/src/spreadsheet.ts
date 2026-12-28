@@ -77,6 +77,11 @@ class FormulaError extends Error {
 // Cycles and exhausted budgets depend on the current evaluation path.
 // IFERROR must not turn them into a cached, order-dependent value.
 class EvaluationStopped extends FormulaError {}
+class ProjectedReferenceError extends FormulaError {
+  constructor() {
+    super('#RÉF!');
+  }
+}
 
 type CellPosition = NonNullable<ReturnType<typeof coordinates>>;
 type PopulatedCell = CellPosition & { cell: string };
@@ -95,7 +100,8 @@ function indexPopulatedCells(keys: Iterable<string>): PopulatedCell[] {
 export function sheetCalculator(
   read: (cell: string) => string | undefined,
   populatedKeys?: () => Iterable<string>,
-  display?: Display
+  display?: Display,
+  referenceError?: (cell: string) => boolean
 ) {
   let populated: PopulatedCell[] | undefined;
   const getPopulated = populatedKeys
@@ -114,6 +120,7 @@ export function sheetCalculator(
   const lookup = (cell: string): Value => {
     if (!coordinates(cell)) throw new FormulaError('#RÉF!');
     countRead();
+    if (referenceError?.(cell)) throw new ProjectedReferenceError();
     if (path.has(cell)) throw new EvaluationStopped('#CYCLE!');
     if (path.size >= 128) throw new EvaluationStopped('#FORMULE!');
     const cached = cache.get(cell);
@@ -142,20 +149,30 @@ export function sheetCalculator(
     }
   };
 
-  return (cell: string): string => {
+  const projectedErrors = new Set<string>();
+  const calculate = (cell: string): string => {
     try {
       // All references and range scans in this read share a single budget.
       remainingReads = 4_000_000;
       const value = lookup(cell);
+      projectedErrors.delete(cell);
       if (display && typeof value === 'boolean') {
         return display.boolean(value);
       }
       return valueText(value);
     } catch (error) {
+      if (error instanceof ProjectedReferenceError) projectedErrors.add(cell);
+      else projectedErrors.delete(cell);
       const code = error instanceof FormulaError ? error.code : '#FORMULE!';
       return display ? display.error(code) : code;
     }
   };
+  return Object.assign(calculate, {
+    hasProjectedReferenceError(cell: string) {
+      calculate(cell);
+      return projectedErrors.has(cell);
+    },
+  });
 }
 
 function valueText(value: Value): string {

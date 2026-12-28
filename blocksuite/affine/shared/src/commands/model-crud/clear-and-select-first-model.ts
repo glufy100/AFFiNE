@@ -15,6 +15,12 @@ export const clearAndSelectFirstModelCommand: Command<{
 
   if (models.length > 0) {
     const firstModel = models[0];
+    if (
+      models.some(model =>
+        ctx.std.store.checkMutation({ kind: 'delete', blockId: model.id })
+      )
+    )
+      return;
     if (firstModel.text) {
       firstModel.text.clear();
       const selection = ctx.std.selection.create(TextSelection, {

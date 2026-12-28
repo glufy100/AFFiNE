@@ -14,6 +14,7 @@ import {
   ViewExtensionProvider,
 } from '@blocksuite/affine/ext-loader';
 import { watch } from '@blocksuite/affine/global/lit';
+import { databaseViewWriter } from '@blocksuite/affine/model';
 import {
   BlockComponent,
   BlockSelection,
@@ -63,6 +64,8 @@ import {
   coordinates,
 } from '../../components/spreadsheet/model';
 import { spreadsheetMap } from '../../modules/doc/spreadsheet-storage';
+import { linkedConfig } from '../linked-data/block';
+import { authorizeSourceEdit } from '../linked-data/source';
 import { sheetReader } from './dashboard-sheet';
 import {
   chartBlockFlavour,
@@ -256,7 +259,9 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
   private canEdit() {
     return (
       !this.store.readonly &&
-      this.store.getModelById(this.model.id) === this.model
+      this.store.getModelById(this.model.id) === this.model &&
+      (this.model.parent?.flavour !== 'affine:surface' ||
+        !this.model.isLocked())
     );
   }
 
@@ -480,7 +485,22 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
         );
       }
       if (mode === 'table' && tableChart) {
-        return tableChartData(this.store, tableChart);
+        const current = () =>
+          this.isConnected &&
+          this.canEdit() &&
+          chartMode(this.model.props) === 'table' &&
+          this.model.props.tableChart?.sourceId === tableChart.sourceId;
+        const services = this.std.getOptional(linkedConfig.identifier);
+        return tableChartData(this.store, tableChart, {
+          writer: databaseViewWriter(this.store.id, this.model.id),
+          authorityEnabled:
+            services?.docs.localDatabaseAuthorityEnabled === true,
+          current: () => !!services && current(),
+          authorize: () =>
+            services
+              ? authorizeSourceEdit(services, [this.store.id], current)
+              : Promise.resolve(false),
+        });
       }
       if (!map || !chart) return;
       return sheetChartData(
@@ -488,7 +508,12 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
         linkedChart ? undefined : sheetChart,
         chart,
         this.store.readonly,
-        () => this.canEdit() && chartMode(this.model.props) === 'sheet'
+        () =>
+          this.canEdit() &&
+          chartMode(this.model.props) === 'sheet' &&
+          this.model.props.linkedChart === linkedChart &&
+          this.model.props.sheetChart === sheetChart,
+        'chart-block:' + this.model.id
       );
     };
 

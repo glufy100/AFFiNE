@@ -5,6 +5,7 @@ import {
 import { DatabaseBlockSchemaExtension } from '@blocksuite/affine-model';
 
 import { DatabaseBlockAdapterExtensions } from './adapters/extension';
+import { DatabaseAuthorityPolicyExtension } from './authority-policy';
 import { DatabaseSelectionExtension } from './selection';
 
 export class DatabaseStoreExtension extends StoreExtensionProvider {
@@ -13,6 +14,7 @@ export class DatabaseStoreExtension extends StoreExtensionProvider {
   override setup(context: StoreExtensionContext) {
     super.setup(context);
     context.register(DatabaseBlockSchemaExtension);
+    context.register(DatabaseAuthorityPolicyExtension);
     context.register(DatabaseSelectionExtension);
     context.register(DatabaseBlockAdapterExtensions);
   }

@@ -11,10 +11,25 @@ import {
 
 import type { ButtonConfig } from './actions';
 import type { Tile } from './dashboard-data';
+import type { ScheduleFields } from './gantt-data';
+import { NativeSourceAuthorityPolicyExtension } from './native-source-policy';
 
 export const linkedDataFlavour = 'affine:linked-data';
-export const layouts = ['table', 'list', 'gallery', 'dashboard'] as const;
+export const layouts = [
+  'table',
+  'list',
+  'gallery',
+  'dashboard',
+  'gantt',
+  'calendar',
+  'kanban',
+] as const;
 export type Layout = (typeof layouts)[number];
+export function isScheduleLayout(
+  layout: string
+): layout is 'gantt' | 'calendar' | 'kanban' {
+  return layout === 'gantt' || layout === 'calendar' || layout === 'kanban';
+}
 export type Order = 'original' | 'asc' | 'desc';
 export type Source = {
   workspaceId: string;
@@ -32,6 +47,7 @@ export type LinkedProps = {
   filter: string;
   order: Order;
   tiles?: Tile[] | null;
+  ganttFields?: ScheduleFields | null;
 };
 
 export class LinkedDataModel extends BlockModel<LinkedProps> {}
@@ -45,6 +61,7 @@ export const LinkedDataBlockSchema = defineBlockSchema({
     filter: '',
     order: 'original',
     tiles: null,
+    ganttFields: null,
   }),
   metadata: {
     role: 'content',
@@ -76,6 +93,7 @@ export class LinkedDataStoreExtension extends StoreExtensionProvider {
   override setup(context: StoreExtensionContext) {
     super.setup(context);
     context.register(BlockSchemaExtension(LinkedDataBlockSchema));
+    context.register(NativeSourceAuthorityPolicyExtension);
     context.register(BlockSchemaExtension(ActionButtonBlockSchema));
   }
 }

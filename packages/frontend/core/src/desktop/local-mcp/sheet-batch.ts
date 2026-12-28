@@ -5,7 +5,10 @@ import {
   type SheetMap,
 } from '@affine/core/components/spreadsheet/model';
 import {
-  contains,
+  validateLinkDestination,
+  validatePinnedRelation,
+} from '@affine/core/components/spreadsheet/pinned-database-relation';
+import {
   overlaps,
   rangeOf,
   region,
@@ -24,7 +27,7 @@ import { Doc } from 'yjs';
 import {
   type Access,
   type Args,
-  assertVisible,
+  assertReadableNow,
   McpError,
   previewOnly,
   withPage,
@@ -61,6 +64,7 @@ export function validateLink(
       from.width !== target.width ||
       from.height !== target.height ||
       op.columns ||
+      op.rowIds ||
       op.header !== undefined
     )
       throw new McpError('Select a matching rectangle on another page.');
@@ -73,6 +77,14 @@ export function validateLink(
     )
       throw new McpError('Link directly to the original range.');
   } else if (op.databaseId) {
+    if (op.rowIds !== undefined) {
+      if (!validatePinnedRelation(source, op))
+        throw new McpError(
+          'Pinned relation requires unique existing native row IDs, scalar column IDs, and the exact rectangle size.',
+          'INVALID_SOURCE'
+        );
+      return op;
+    }
     const db = chartSource(source, op.databaseId, true);
     if (!db) throw new McpError('Database unavailable.');
     const columns = op.columns ?? db.columns.map(c => c.id);
@@ -89,47 +101,63 @@ export function validateLink(
 }
 
 export async function batchSpreadsheet(access: Access, args: Batch) {
-  const checked: Operation[] = [];
-  for (const op of args.operations)
-    checked.push(
-      op.kind === 'link'
-        ? await withPage(
-            { ...access, capture: undefined },
-            op.sourceDocId,
-            source => validateLink(source, args.docId, op)
-          )
-        : op
+  const sourceIds = [
+    ...new Set(
+      args.operations.flatMap(op =>
+        op.kind === 'link' ? [op.sourceDocId] : []
+      )
+    ),
+  ];
+  const sources = new Map<string, Store>();
+  const scope = {
+    ...access,
+    capture: undefined,
+    target: undefined,
+    readSources: new Set<string>(),
+  };
+  const apply = () =>
+    withPage(
+      access,
+      args.docId,
+      store => {
+        const checked = args.operations.map(op => {
+          if (op.kind !== 'link') return op;
+          const source = sources.get(op.sourceDocId);
+          if (!source)
+            throw new McpError(
+              'Linked source unavailable.',
+              'DOCUMENT_UNAVAILABLE'
+            );
+          assertReadableNow(access, source.id);
+          return validateLink(source, args.docId, op);
+        });
+        return applyBatch(store, { ...args, operations: checked });
+      },
+      true
     );
-  return withPage(
-    access,
-    args.docId,
-    store => {
-      for (const op of checked)
-        if (op.kind === 'link') assertVisible(access, op.sourceDocId);
-      return applyBatch(store, { ...args, operations: checked });
-    },
-    true
-  );
+  const open = async (
+    index: number
+  ): Promise<ReturnType<typeof applyBatch>> => {
+    if (index >= sourceIds.length) return apply();
+    const id = sourceIds[index];
+    return withPage(scope, id, source => {
+      sources.set(id, source);
+      return open(index + 1);
+    });
+  };
+  return open(0);
 }
 
 function addLink(map: SheetMap, op: Link) {
-  const box = area(op.range);
-  const existing = links(map);
-  const used = existing.map(link => area(link.range));
-  if (
-    existing.length >= 32 ||
-    used.reduce((n, r) => n + r.width * r.height, box.width * box.height) >
-      50000
-  )
+  const target = validateLinkDestination(map, op.range);
+  if (target.error === 'limit')
     throw new McpError('Too many linked cells or ranges.');
-  if (used.some(r => overlaps(box, r)))
-    throw new McpError('Unlink the existing range first.');
-  for (const key of map.keys()) {
-    const pos = coordinates(key);
-    if (pos && contains(box, pos))
-      throw new McpError('Choose an empty destination.');
-  }
-  const range = rangeOf(box);
+  if (target.error === 'occupied')
+    throw new McpError(
+      'Choose an empty destination without merged cells or linked ranges.'
+    );
+  if (!target.range) throw new McpError('Invalid destination range.');
+  const range = target.range;
   map.set('link:' + range, JSON.stringify({ ...op, range }));
 }
 

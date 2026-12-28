@@ -21,7 +21,6 @@ import type {
 import {
   GfxBlockElementModel,
   GfxControllerIdentifier,
-  isGfxGroupCompatibleModel,
   ZOOM_MAX,
   ZOOM_MIN,
   ZOOM_STEP,
@@ -168,24 +167,7 @@ export class EdgelessRootService
   }
 
   removeElement(id: string | GfxModel) {
-    id = typeof id === 'string' ? id : id.id;
-
-    const el = this.crud.getElementById(id);
-    if (isGfxGroupCompatibleModel(el)) {
-      el.childIds.forEach(childId => {
-        this.removeElement(childId);
-      });
-    }
-
-    if (el instanceof GfxBlockElementModel) {
-      this.doc.deleteBlock(el);
-      return;
-    }
-
-    if (this._surface.hasElementById(id)) {
-      this._surface.deleteElement(id);
-      return;
-    }
+    return this.crud.removeElement(id);
   }
 
   reorderElement(element: GfxModel, direction: ReorderingDirection) {

@@ -45,6 +45,14 @@ export const useResponsiveSidebar = (
       const previousWidth = previousWidthRef.current;
 
       if (previousWidth === null) {
+        // Mobile browsers load the web shell directly at a narrow width; no
+        // desktop-to-mobile resize event will ever arrive. Initialize its
+        // responsive state, rather than reserving the desktop sidebar width.
+        if (!BUILD_CONFIG.isElectron) {
+          const float = width <= floatThreshold;
+          handleFloatSidebar(float);
+          if (float) handleHideSidebar();
+        }
         previousWidthRef.current = width;
         return;
       }

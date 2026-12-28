@@ -3,7 +3,10 @@ import {
   getRangeRects,
   type SelectionRect,
 } from '@blocksuite/affine-shared/commands';
-import { FeatureFlagService } from '@blocksuite/affine-shared/services';
+import {
+  FeatureFlagService,
+  VirtualKeyboardProvider,
+} from '@blocksuite/affine-shared/services';
 import { getViewportElement } from '@blocksuite/affine-shared/utils';
 import { IS_MOBILE } from '@blocksuite/global/env';
 import type { BlockComponent } from '@blocksuite/std';
@@ -307,9 +310,13 @@ export class AffineLinkedDocWidget extends WidgetComponent<RootBlockModel> {
 
     this._updateInputRects();
 
-    const enableMobile = this.store
-      .get(FeatureFlagService)
-      .getFlag('enable_mobile_linked_doc_menu');
+    // The mobile menu needs keyboard layout information supplied by the
+    // host. A mobile browser in the desktop web shell can use the popover.
+    const enableMobile =
+      this.store
+        .get(FeatureFlagService)
+        .getFlag('enable_mobile_linked_doc_menu') &&
+      !!this.std.getOptional(VirtualKeyboardProvider);
     this._mode$.value = enableMobile ? mode : 'desktop';
   }
 

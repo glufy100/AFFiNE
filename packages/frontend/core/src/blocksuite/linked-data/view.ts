@@ -5,7 +5,11 @@ import {
   type ViewExtensionContext,
   ViewExtensionProvider,
 } from '@blocksuite/affine/ext-loader';
+import { nativeTemplateInsert } from '@blocksuite/affine/gfx/template';
+import { Bound } from '@blocksuite/affine/global/gfx';
+import { NoteDisplayMode } from '@blocksuite/affine/model';
 import { BlockViewExtension, FlavourExtension } from '@blocksuite/affine/std';
+import { GfxControllerIdentifier } from '@blocksuite/affine/std/gfx';
 import {
   SlashMenuConfigExtension,
   type SlashMenuContext,
@@ -109,6 +113,14 @@ const slash = SlashMenuConfigExtension('affine-linked-data', {
         searchAlias: ['dashboard', 'tableau de bord', 'indicateur'],
         action: ctx => insert(ctx, 'dashboard'),
       },
+      ...(['gantt', 'calendar', 'kanban'] as const).map(layout => ({
+        name: label(layout),
+        icon: ChartPanelIcon(),
+        group: '7_Database@7' as const,
+        description: label('ganttInfo'),
+        searchAlias: [layout, 'planning', 'calendrier', 'schedule'],
+        action: (ctx: SlashMenuContext) => insert(ctx, layout),
+      })),
       {
         name: label('actionButton'),
         icon: PlayIcon(),
@@ -132,6 +144,47 @@ const slash = SlashMenuConfigExtension('affine-linked-data', {
         action: ctx => insert(ctx, 'sync'),
       },
     ];
+  },
+});
+
+const nativeSchedules = nativeTemplateInsert({
+  insert(std, template, bound) {
+    const layout =
+      template.name === 'Gantt Chart'
+        ? 'gantt'
+        : template.name === 'Monthly Calendar'
+          ? 'calendar'
+          : template.name === 'Project Tracking Kanban'
+            ? 'kanban'
+            : undefined;
+    const { store } = std;
+    if (
+      !layout ||
+      store.readonly ||
+      !store.root ||
+      !store.schema.isValid(linkedDataFlavour, 'affine:note')
+    )
+      return false;
+    const root = store.root;
+    const box = new Bound(bound.x, bound.y, 860, 460);
+    store.captureSync();
+    let id = '';
+    store.transact(() => {
+      id = store.addBlock(
+        'affine:note',
+        {
+          xywh: box.serialize(),
+          displayMode: NoteDisplayMode.EdgelessOnly,
+        },
+        root.id
+      );
+      store.addBlock(linkedDataFlavour, { kind: 'database', layout }, id);
+    });
+    store.captureSync();
+    const gfx = std.getOptional(GfxControllerIdentifier);
+    gfx?.viewport.setViewportByBound(box, [20, 20, 20, 20], true);
+    gfx?.selection.set({ elements: [id], editing: true });
+    return true;
   },
 });
 
@@ -167,6 +220,7 @@ export class LinkedDataViewExtension extends ViewExtensionProvider<Options> {
       return;
     const docs = framework.getOptional(DocsService);
     const guard = framework.getOptional(GuardService);
-    if (docs && guard) context.register([linkedConfig({ docs, guard }), slash]);
+    if (docs && guard)
+      context.register([linkedConfig({ docs, guard }), slash, nativeSchedules]);
   }
 }

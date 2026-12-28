@@ -19,6 +19,7 @@ export const listToParagraphCommand: Command<
 
   if (!model || !matchModels(model, [ListBlockModel])) return false;
 
+  if (doc.checkMutation({ kind: 'delete', blockId: model.id })) return false;
   const parent = doc.getParent(model);
   if (!parent) return false;
 

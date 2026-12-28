@@ -4,9 +4,11 @@ import type {
   ListBlockModel,
   TableBlockModel,
 } from '@blocksuite/affine/model';
-import { type BlockModel, Text } from '@blocksuite/affine/store';
+import type { BlockModel } from '@blocksuite/affine/store';
+import { LockIcon, UnlockIcon } from '@blocksuite/icons/lit';
 import { html, nothing } from 'lit';
 import { live } from 'lit/directives/live.js';
+import { ref } from 'lit/directives/ref.js';
 import { repeat } from 'lit/directives/repeat.js';
 
 import {
@@ -15,41 +17,114 @@ import {
   filterRows,
   localDate,
   options,
-  patchText,
 } from './data';
+import {
+  captureDatabaseAuthority,
+  captureDatabaseProperty,
+  captureDatabaseTitle,
+} from './database-write';
 import { label } from './labels';
 import type { LinkedProps } from './model';
+import { commitLiveInput, syncLiveInput } from './sync-input';
+import {
+  captureSyncCell,
+  captureSyncText,
+  captureTodoChecked,
+} from './sync-write';
 
 type CanWrite = () => boolean;
+type Authorize = () => Promise<boolean>;
 
 function textField(
   name: string,
-  text: Text,
-  canWrite: CanWrite,
-  multiline = false
+  edit: ReturnType<typeof captureSyncText>,
+  authorize: Authorize,
+  multiline = false,
+  authorityEnabled = false
 ) {
-  const before = text.toString();
-  const edit = (event: Event) => {
-    if (canWrite())
-      patchText(text, before, (event.currentTarget as HTMLInputElement).value);
+  type Input = HTMLInputElement | HTMLTextAreaElement;
+  const attach = (element: Element | undefined) => {
+    if (
+      !(
+        element instanceof HTMLInputElement ||
+        element instanceof HTMLTextAreaElement
+      )
+    )
+      return;
+    if (syncLiveInput(element, edit.identity, edit.value))
+      element.setCustomValidity('');
   };
-  return multiline
+  const input = (event: Event) => {
+    const target = event.currentTarget as Input;
+    target.setCustomValidity('');
+    void commitLiveInput(
+      target,
+      edit.identity,
+      async () => edit.writable() && (await authorize()),
+      edit.write,
+      () => {
+        target.setCustomValidity(label('ganttConflict'));
+        target.reportValidity();
+      },
+      edit.read
+    ).catch(() => {});
+  };
+  const field = multiline
     ? html`<textarea
         aria-label=${name}
-        rows=${Math.min(16, Math.max(2, before.split('\n').length))}
-        .value=${live(before)}
-        ?readonly=${!canWrite()}
-        @input=${edit}
+        rows=${Math.min(16, Math.max(2, edit.value.split('\n').length))}
+        ${ref(attach)}
+        title=${edit.locked ? label(edit.aliasSelected ? 'ganttAuthority' : edit.aliasOwned ? 'paragraphAliasLocked' : 'nativeSourceOnly') : name}
+        ?readonly=${!edit.writable()}
+        @input=${input}
       ></textarea>`
     : html`<input
         aria-label=${name}
-        .value=${live(before)}
-        ?readonly=${!canWrite()}
-        @input=${edit}
+        ${ref(attach)}
+        title=${edit.locked ? label(edit.aliasSelected ? 'ganttAuthority' : edit.aliasOwned ? 'paragraphAliasLocked' : 'nativeSourceOnly') : name}
+        ?readonly=${!edit.writable()}
+        @input=${input}
       />`;
+  const nativeControl =
+    authorityEnabled && edit.lockEditable()
+      ? html`<span class="ld-native-source-field"
+          >${field}<button
+            type="button"
+            class="ld-native-source-lock"
+            aria-pressed=${edit.locked}
+            aria-label=${label(edit.locked ? 'nativeSourceRelease' : 'nativeSourceOnly') + ' · ' + name}
+            title=${label(edit.locked ? 'nativeSourceRelease' : 'nativeSourceOnly')}
+            @click=${async () => {
+              if (await authorize()) edit.toggleNativeLock();
+            }}
+          >
+            ${edit.locked ? LockIcon({ width: '16px', height: '16px' }) : UnlockIcon({ width: '16px', height: '16px' })}
+          </button></span
+        >`
+      : field;
+  return authorityEnabled && edit.aliasEligible
+    ? html`<div>
+        ${nativeControl}<button
+          type="button"
+          aria-pressed=${edit.aliasSelected}
+          ?disabled=${edit.locked && !edit.aliasSelected}
+          title=${label('ganttAuthority')}
+          @click=${async () => {
+            if (await authorize()) edit.toggleAliasLock();
+          }}
+        >
+          ${edit.aliasSelected ? label('todoAuthorityRelease') : label('ganttAuthority')}
+        </button>
+      </div>`
+    : nativeControl;
 }
 
-function renderTable(table: TableBlockModel, canWrite: CanWrite) {
+function renderTable(
+  table: TableBlockModel,
+  canWrite: CanWrite,
+  authorize: Authorize,
+  authorityEnabled: boolean
+) {
   const order = (a: { order: string }, b: { order: string }) =>
     a.order === b.order ? 0 : a.order < b.order ? -1 : 1;
   const rows = Object.values(table.props.rows).sort(order);
@@ -60,38 +135,13 @@ function renderTable(table: TableBlockModel, canWrite: CanWrite) {
         ${repeat(
           rows,
           r => r.rowId,
-          ({ rowId }, i) => html` <tr>
+          ({ rowId }, i) => html`<tr>
             ${repeat(
               columns,
               c => c.columnId,
-              ({ columnId }, j) => {
-                const key = rowId + ':' + columnId;
-                const name = label('cell') + ' ' + (i + 1) + ', ' + (j + 1);
-                const text = table.props.cells[key]?.text;
-                const writable = () =>
-                  canWrite() &&
-                  !!table.props.rows[rowId] &&
-                  !!table.props.columns[columnId] &&
-                  table.props.cells[key]?.text === text;
-                return html`<td>
-                  ${
-                    text
-                      ? textField(name, text, writable)
-                      : html`<input
-                          aria-label=${name}
-                          ?readonly=${!writable()}
-                          @change=${(e: Event) => {
-                            const value = (e.currentTarget as HTMLInputElement)
-                              .value;
-                            if (value && writable())
-                              table.props.cells[key] = {
-                                text: new Text(value),
-                              };
-                          }}
-                        />`
-                  }
-                </td>`;
-              }
+              ({ columnId }, j) => html`<td>
+                ${textField(label('cell') + ' ' + (i + 1) + ', ' + (j + 1), captureSyncCell(table, rowId, columnId, canWrite), authorize, false, authorityEnabled)}
+              </td>`
             )}
           </tr>`
         )}
@@ -100,29 +150,80 @@ function renderTable(table: TableBlockModel, canWrite: CanWrite) {
   </div>`;
 }
 
-export function renderSync(block: BlockModel, canWrite: CanWrite) {
+// Pending checkbox edits must not update the DOM of a replacement source.
+const todoIdentities = new WeakMap<Element, string>();
+
+export function renderSync(
+  block: BlockModel,
+  canWrite: CanWrite,
+  authorize: Authorize,
+  writer?: string,
+  authorityEnabled = false
+) {
   if (block.flavour === 'affine:table')
-    return renderTable(block as TableBlockModel, canWrite);
+    return renderTable(
+      block as TableBlockModel,
+      canWrite,
+      authorize,
+      authorityEnabled
+    );
   const list =
     block.flavour === 'affine:list' ? (block as ListBlockModel) : undefined;
-  const todo =
+  const edit =
     list?.props.type === 'todo'
-      ? html`<input
-          type="checkbox"
-          aria-label=${label('synced')}
-          .checked=${live(list.props.checked)}
-          ?disabled=${!canWrite()}
-          @change=${(e: Event) => {
-            if (canWrite())
-              list.store.updateBlock(list, {
-                checked: (e.currentTarget as HTMLInputElement).checked,
-              });
-          }}
-        />`
-      : nothing;
+      ? captureTodoChecked(list, canWrite, writer)
+      : undefined;
+  const todo = edit
+    ? html`<input
+        type="checkbox"
+        aria-label=${label('synced')}
+        title=${edit.authority && !edit.selected ? label('todoAuthorityLocked') : label('synced')}
+        ${ref(element => {
+          if (
+            element instanceof HTMLInputElement &&
+            todoIdentities.get(element) !== edit.identity
+          ) {
+            todoIdentities.set(element, edit.identity);
+            element.disabled = !edit.writable();
+          }
+        })}
+        .checked=${live(edit.value)}
+        ?disabled=${!edit.writable()}
+        @change=${async (e: Event) => {
+          const input = e.currentTarget as HTMLInputElement;
+          const next = input.checked;
+          input.disabled = true;
+          const authorized = edit.writable() && (await authorize());
+          const current = () =>
+            input.isConnected && todoIdentities.get(input) === edit.identity;
+          if (!current()) return;
+          if (authorized) edit.write(next);
+          // Read after fresh authorization only, even if the expected value
+          // changed concurrently or the native object was removed.
+          const fresh = authorized ? edit.read() : undefined;
+          input.checked = fresh ?? false;
+          input.disabled = fresh === undefined || !edit.writable();
+        }}
+      />`
+    : nothing;
   return html`<div class="ld-text" data-code=${block.flavour === 'affine:code'}>
     ${todo}
-    ${block.text ? textField(label('text'), block.text, canWrite, true) : nothing}
+    ${
+      edit && authorityEnabled
+        ? html`<button
+            type="button"
+            aria-pressed=${edit.selected}
+            ?disabled=${!edit.editable()}
+            title=${edit.authority && !edit.selected ? label('todoAuthorityLocked') : label('ganttAuthority')}
+            @click=${async () => {
+              if (await authorize()) edit.toggleAuthority();
+            }}
+          >
+            ${edit.selected ? label('todoAuthorityRelease') : label('ganttAuthority')}
+          </button>`
+        : nothing
+    }
+    ${block.text ? textField(label('text'), captureSyncText(block, canWrite, authorityEnabled ? writer : undefined), authorize, true, authorityEnabled) : nothing}
   </div>`;
 }
 
@@ -131,41 +232,62 @@ function databaseCell(
   data: DatabaseBlockDataSource,
   row: string,
   column: Column,
-  canWrite: CanWrite
+  canWrite: CanWrite,
+  authorize: Authorize,
+  writer: string,
+  enableAuthority: boolean
 ) {
   const { id, type, name } = column;
   const value = data.cellValueGet(row, id);
-  const writable = () =>
-    canWrite() &&
-    !data.readonly$.value &&
-    db.store.getModelById(row)?.parent?.id === db.id &&
-    db.props.columns.some(
-      current => current.id === id && current.type === type
-    );
-  const set = (next: unknown) => {
-    if (writable() && data.cellValueGet(row, id) === value)
-      data.cellValueChange(row, id, next);
-  };
-  const change = (e: Event) => {
-    const input = e.currentTarget as HTMLInputElement;
-    if (type === 'checkbox') return set(input.checked);
-    if (type === 'number') return set(input.value ? input.valueAsNumber : null);
-    if (type === 'date')
-      return set(
-        input.value ? new Date(input.value + 'T00:00:00').getTime() : null
-      );
-    if (type === 'rich-text') return set(new Text(input.value));
-    if (type === 'select') return set(input.value || null);
-    set(input.value);
+  const edit = captureDatabaseProperty(db, row, id, canWrite, writer, data);
+  const writable = edit.writable;
+  const authority = enableAuthority
+    ? captureDatabaseAuthority(db, row, id, writer, canWrite)
+    : undefined;
+  const control = authority
+    ? html`<span title=${label('ganttAuthority')}>
+        <input
+          type="checkbox"
+          aria-label=${label('ganttAuthority') + ' · ' + name}
+          .checked=${live(authority.selected)}
+          ?disabled=${!authority.writable()}
+          @change=${async (event: Event) => {
+            const input = event.currentTarget as HTMLInputElement;
+            if (
+              (!(await authorize()) || !authority.toggle()) &&
+              input.isConnected
+            )
+              input.checked = authority.selected;
+          }}
+        />
+        ${label('ganttAuthority')}
+      </span>`
+    : nothing;
+  const set = async (next: unknown) =>
+    writable() && (await authorize()) && edit.write(next);
+  const change = async (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    let next: unknown = input.value;
+    if (type === 'checkbox') next = input.checked;
+    else if (type === 'number') next = input.value ? input.valueAsNumber : null;
+    else if (type === 'progress') next = input.value ? input.valueAsNumber : 0;
+    else if (type === 'date')
+      next = input.value ? new Date(input.value + 'T00:00:00').getTime() : null;
+    else if (type === 'select') next = input.value || null;
+    if (!(await set(next)) && input.isConnected) {
+      // Never restore a value captured before read access might have been revoked.
+      if (input.type === 'checkbox') input.checked = false;
+      else input.value = '';
+    }
   };
   if (type === 'checkbox')
     return html`<input
-      aria-label=${name}
-      type="checkbox"
-      .checked=${live(!!value)}
-      ?disabled=${!writable()}
-      @change=${change}
-    />`;
+        aria-label=${name}
+        type="checkbox"
+        .checked=${live(!!value)}
+        ?disabled=${!writable()}
+        @change=${change}
+      />${control}`;
   if (type === 'select')
     return html`<select
       aria-label=${name}
@@ -179,16 +301,24 @@ function databaseCell(
     const choices = options(column);
     const selected = displayValue(column, value) || '—';
     if (!writable() || !choices.length) return html`<span>${selected}</span>`;
-    const toggle = (choice: string, event: Event) => {
-      if (!writable()) return;
-      // Apply only this tag to the current cell, including changes made
-      // in other views since the picker opened.
-      const current = data.cellValueGet(row, id);
-      if (!Array.isArray(current)) return;
-      const ids = new Set(current);
-      if ((event.currentTarget as HTMLInputElement).checked) ids.add(choice);
+    const toggle = async (choice: string, event: Event) => {
+      const checked = (event.currentTarget as HTMLInputElement).checked;
+      if (!writable() || !(await authorize())) return;
+      // Capture again after authorization: this operation applies just one
+      // tag, rather than replacing tags edited elsewhere since opening.
+      const latest = captureDatabaseProperty(
+        db,
+        row,
+        id,
+        canWrite,
+        writer,
+        data
+      );
+      if (!Array.isArray(latest.value)) return;
+      const ids = new Set(latest.value);
+      if (checked) ids.add(choice);
       else ids.delete(choice);
-      data.cellValueChange(row, id, [...ids]);
+      latest.write([...ids]);
     };
     return html`<details class="ld-tags">
       <summary aria-label=${name}>${selected}</summary>
@@ -204,30 +334,39 @@ function databaseCell(
       )}
     </details>`;
   }
-  if (type === 'rich-text' && value instanceof Text)
-    return textField(
-      name,
-      value,
-      () => writable() && data.cellValueGet(row, id) === value
-    );
-  if (['rich-text', 'number', 'date', 'text', 'link'].includes(type)) {
+  if (
+    ['rich-text', 'number', 'progress', 'date', 'text', 'link'].includes(type)
+  ) {
     const current = type === 'date' ? localDate(value) : String(value ?? '');
     return html`<input
-      aria-label=${name}
-      type=${type === 'rich-text' || type === 'link' ? 'text' : type}
-      step="any"
-      .value=${current}
-      ?readonly=${!writable()}
-      @change=${change}
-    />`;
+        aria-label=${name}
+        type=${type === 'rich-text' || type === 'link' ? 'text' : type === 'progress' ? 'number' : type}
+        step="any"
+        .value=${live(current)}
+        ?readonly=${!writable()}
+        @change=${change}
+      />${control}`;
   }
   return html`<span>${displayValue(column, value)}</span>`;
 }
 
+export type TitleSaveStatus = { attempted: boolean; failed: boolean };
+export type TitleDraft = {
+  db: DatabaseBlockModel;
+  expected: string;
+  value: string;
+};
 export function renderDatabase(
   db: DatabaseBlockModel,
   settings: LinkedProps,
-  canWrite: CanWrite
+  canWrite: CanWrite,
+  authorize: Authorize,
+  writer: string,
+  titleDrafts: Map<string, TitleDraft>,
+  titleSave: TitleSaveStatus,
+  persist: () => Promise<void>,
+  refresh: () => void,
+  enableAuthority: boolean
 ) {
   const data = new DatabaseBlockDataSource(db);
   const columns = db.props.columns.filter(
@@ -241,19 +380,65 @@ export function renderDatabase(
     ),
   }));
   const rows = filterRows(records, settings.filter, settings.order);
-  const writable = () => canWrite() && !data.readonly$.value;
+  const writable = () => canWrite() && !db.store.readonly;
   const title = (rowId: string) => {
-    const row = db.store.getModelById(rowId);
-    return row?.text
-      ? textField(
-          label('title'),
-          row.text,
-          () => writable() && row.parent?.id === db.id
-        )
-      : nothing;
+    const edit = captureDatabaseTitle(db, rowId, writable);
+    const existing = titleDrafts.get(rowId);
+    const draft = existing?.db === db ? existing : undefined;
+    const change = (event: Event) => {
+      const input = event.currentTarget as HTMLInputElement;
+      if (!edit.writable()) return;
+      const latest = titleDrafts.get(rowId);
+      if (latest?.db === db) {
+        latest.value = input.value;
+        return;
+      }
+      const pending = { db, expected: edit.value, value: input.value };
+      if (!titleDrafts.size) titleSave.failed = false;
+      titleSave.attempted = true;
+      titleDrafts.set(rowId, pending);
+      refresh();
+      void (async () => {
+        let saved = false;
+        try {
+          while (titleDrafts.get(rowId) === pending) {
+            if (!(await authorize()) || titleDrafts.get(rowId) !== pending)
+              return;
+            const current = captureDatabaseTitle(db, rowId, writable);
+            if (current.value !== pending.expected || !current.writable())
+              return;
+            const value = pending.value;
+            if (!current.write(value)) return;
+            pending.expected = value;
+            // The Yjs transaction updates other views immediately, but the
+            // worker storage write is asynchronous. Keep the draft visibly
+            // pending until actual local durability has been acknowledged.
+            await persist();
+            if (value === pending.value) {
+              saved = true;
+              return;
+            }
+          }
+        } finally {
+          if (titleDrafts.get(rowId) === pending) {
+            titleDrafts.delete(rowId);
+            if (!saved) titleSave.failed = true;
+            refresh();
+          }
+        }
+      })().catch(() => {
+        /* Source inaccessible: no delayed write. */
+      });
+    };
+    return html`<input
+      aria-label=${label('title')}
+      .value=${live(draft?.value ?? edit.value)}
+      ?readonly=${!edit.writable()}
+      @input=${change}
+    />`;
   };
-  const add = () => {
-    if (!writable()) return;
+  const add = async () => {
+    if (!writable() || !(await authorize()) || !writable()) return;
     data.rowAdd('end');
   };
   const content =
@@ -273,7 +458,7 @@ export function renderDatabase(
                 r =>
                   html`<tr>
                     <td>${title(r.id)}</td>
-                    ${columns.map(c => html`<td>${databaseCell(db, data, r.id, c, canWrite)}</td>`)}
+                    ${columns.map(c => html`<td>${databaseCell(db, data, r.id, c, canWrite, authorize, writer, enableAuthority)}</td>`)}
                   </tr>`
               )}
             </tbody>
@@ -287,11 +472,25 @@ export function renderDatabase(
             r => r.id,
             r => html`<article>
               <div class="ld-name">${title(r.id)}</div>
-              ${columns.map(c => html`<label><span>${c.name}</span>${databaseCell(db, data, r.id, c, canWrite)}</label>`)}
+              ${columns.map(c => html`<label><span>${c.name}</span>${databaseCell(db, data, r.id, c, canWrite, authorize, writer, enableAuthority)}</label>`)}
             </article>`
           )}
         </div>`;
+  const saveState = titleDrafts.size
+    ? 'saving'
+    : titleSave.failed
+      ? 'error'
+      : titleSave.attempted
+        ? 'saved'
+        : 'idle';
   return html`${content}
-  ${!rows.length ? html`<p>${label('noRows')}</p>` : nothing}
-  ${writable() && !settings.filter.trim() ? html`<button type="button" class="ld-add" @click=${add}>＋ ${label('add')}</button>` : nothing}`;
+    <span
+      class="ld-save-state"
+      role="status"
+      data-title-save-state=${saveState}
+    >
+      ${saveState === 'saving' ? label('titleSaving') : saveState === 'saved' ? label('titleSaved') : saveState === 'error' ? label('titleSaveFailed') : nothing}
+    </span>
+    ${!rows.length ? html`<p>${label('noRows')}</p>` : nothing}
+    ${writable() && !settings.filter.trim() ? html`<button type="button" class="ld-add" @click=${add}>＋ ${label('add')}</button>` : nothing}`;
 }

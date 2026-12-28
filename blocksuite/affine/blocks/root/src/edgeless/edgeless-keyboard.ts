@@ -529,7 +529,11 @@ export class EdgelessPageKeyboardManager extends PageKeyboardManager {
     }
 
     const selectedElements = edgeless.service.selection.selectedElements;
-    if (selectedElements.some(e => e.isLocked())) return;
+    if (
+      selectedElements.some(e => e.isLocked()) ||
+      !edgeless.service.crud.canDeleteElements(selectedElements)
+    )
+      return;
 
     if (isSingleMindMapNode(selectedElements)) {
       const node = selectedElements[0];

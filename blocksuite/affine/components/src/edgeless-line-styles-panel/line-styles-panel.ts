@@ -39,9 +39,18 @@ export class EdgelessLineStylesPanel extends WithDisposable(LitElement) {
     edgeless-line-width-panel {
       flex: 1;
     }
+    output {
+      display: flex;
+      align-items: center;
+      flex: 1;
+      white-space: nowrap;
+      font-size: 12px;
+      color: var(--affine-text-secondary-color);
+    }
   `;
 
   select(detail: LineDetailType) {
+    if (detail.type === 'size' && this.widthReadOnly) return;
     this.dispatchEvent(
       new CustomEvent('select', {
         detail,
@@ -55,14 +64,23 @@ export class EdgelessLineStylesPanel extends WithDisposable(LitElement) {
   override render() {
     const { lineSize, lineStyle, lineStyles } = this;
     return html`
-      <edgeless-line-width-panel
-        .disabled=${lineStyle === StrokeStyle.None}
-        .selectedSize=${lineSize}
-        @select=${(e: CustomEvent<LineWidth>) => {
-          e.stopPropagation();
-          this.select({ type: 'size', value: e.detail });
-        }}
-      ></edgeless-line-width-panel>
+      ${
+        this.widthReadOnly
+          ? html`<output
+              data-testid="linked-style-strokeWidth"
+              aria-label=${lineSize + ' px · ' + this.widthReadOnlyLabel}
+              title=${this.widthReadOnlyLabel}
+              >${lineSize} px · ${this.widthReadOnlyLabel}</output
+            >`
+          : html`<edgeless-line-width-panel
+              .disabled=${lineStyle === StrokeStyle.None}
+              .selectedSize=${lineSize}
+              @select=${(e: CustomEvent<LineWidth>) => {
+                e.stopPropagation();
+                this.select({ type: 'size', value: e.detail });
+              }}
+            ></edgeless-line-width-panel>`
+      }
 
       <editor-toolbar-separator></editor-toolbar-separator>
 
@@ -96,7 +114,13 @@ export class EdgelessLineStylesPanel extends WithDisposable(LitElement) {
   accessor lineStyle!: StrokeStyle;
 
   @property({ attribute: false })
-  accessor lineSize: LineWidth = LineWidth.Two;
+  accessor lineSize: number = LineWidth.Two;
+
+  @property({ attribute: false })
+  accessor widthReadOnly = false;
+
+  @property()
+  accessor widthReadOnlyLabel = 'Linked — edit source';
 
   @property({ attribute: false })
   accessor lineStyles: StrokeStyle[] = [

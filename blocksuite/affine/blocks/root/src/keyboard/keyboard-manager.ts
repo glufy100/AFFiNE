@@ -57,6 +57,12 @@ export class PageKeyboardManager {
       }
     });
 
+    if (
+      deletedBlocks.some(blockId =>
+        this._doc.checkMutation({ kind: 'delete', blockId })
+      )
+    )
+      return;
     this._doc.transact(() => {
       deletedBlocks.forEach(id => {
         const block = this._doc.getBlock(id);

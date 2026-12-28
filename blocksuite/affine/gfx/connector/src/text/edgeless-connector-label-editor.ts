@@ -33,6 +33,11 @@ export function mountConnectorLabelEditor(
   edgeless: BlockComponent,
   point?: IVec
 ) {
+  if (connector.liveLabel !== undefined) {
+    if (!edgeless.std.store.readonly && !connector.isLocked())
+      connector.editLiveLabel?.();
+    return;
+  }
   const mountElm = edgeless.querySelector('.edgeless-mount-point');
   if (!mountElm) {
     throw new BlockSuiteError(

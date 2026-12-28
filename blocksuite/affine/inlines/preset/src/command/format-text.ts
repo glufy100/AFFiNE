@@ -45,6 +45,7 @@ export const formatTextCommand: Command<{
         return [];
       });
 
+      if (selectedInlineEditors.some(editor => editor.isReadonly)) return;
       selectedInlineEditors.forEach(inlineEditor => {
         const inlineRange = inlineEditor.getInlineRange();
         if (!inlineRange) return;

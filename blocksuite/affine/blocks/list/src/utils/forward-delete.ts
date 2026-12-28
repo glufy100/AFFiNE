@@ -32,6 +32,8 @@ export function forwardDelete(std: BlockStdScope): true | undefined {
   // Has children in list
   const firstChild = model.firstChild();
   if (firstChild) {
+    if (doc.checkMutation({ kind: 'delete', blockId: firstChild.id }))
+      return true;
     model.props.text.join(firstChild.text as Text);
     const grandChildren = firstChild.children;
     if (grandChildren) {
@@ -49,6 +51,8 @@ export function forwardDelete(std: BlockStdScope): true | undefined {
   const nextSibling = doc.getNext(model);
   const nextText = nextSibling?.text;
   if (nextSibling && nextText) {
+    if (doc.checkMutation({ kind: 'delete', blockId: nextSibling.id }))
+      return true;
     model.props.text.join(nextText);
     if (nextSibling.children) {
       if (!parent) return;
@@ -63,6 +67,8 @@ export function forwardDelete(std: BlockStdScope): true | undefined {
   const nextBlock = getNextContentBlock(std.host, model);
   const nextBlockText = nextBlock?.text;
   if (nextBlock && nextBlockText) {
+    if (doc.checkMutation({ kind: 'delete', blockId: nextBlock.id }))
+      return true;
     model.props.text.join(nextBlock.text as Text);
     if (nextBlock.children) {
       const nextBlockParent = doc.getParent(nextBlock);

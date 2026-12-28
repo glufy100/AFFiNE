@@ -13,6 +13,12 @@ export const deleteSelectedModelsCommand: Command<{
     return;
   }
 
+  if (
+    models.some(model =>
+      ctx.std.store.checkMutation({ kind: 'delete', blockId: model.id })
+    )
+  )
+    return;
   models.forEach(model => {
     ctx.std.store.deleteBlock(model);
   });

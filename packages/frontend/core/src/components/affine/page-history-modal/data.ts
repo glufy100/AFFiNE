@@ -11,6 +11,11 @@ import { DebugLogger } from '@affine/debug';
 import type { ListHistoryQuery } from '@affine/graphql';
 import { listHistoryQuery, recoverDocMutation } from '@affine/graphql';
 import { i18nTime } from '@affine/i18n';
+import {
+  hasDatabaseDocumentAuthority,
+  hasNativeSourceDocumentAuthority,
+  hasTodoDocumentAuthority,
+} from '@blocksuite/affine/model';
 import type { Workspace } from '@blocksuite/affine/store';
 import { useService } from '@toeverything/infra';
 import { useEffect, useMemo, useState } from 'react';
@@ -257,6 +262,14 @@ export function revertUpdate(
   snapshotUpdate: Uint8Array,
   getMetadata: (key: string) => 'Text' | 'Map' | 'Array'
 ) {
+  if (
+    hasDatabaseDocumentAuthority(doc) ||
+    hasTodoDocumentAuthority(doc) ||
+    hasNativeSourceDocumentAuthority(doc)
+  )
+    throw new Error(
+      'Release the source-of-truth fields before restoring history.'
+    );
   const snapshotDoc = new YDoc();
   applyUpdate(snapshotDoc, snapshotUpdate);
 
@@ -306,6 +319,17 @@ export const useRestorePage = (docCollection: Workspace, pageId: string) => {
       if (!page) {
         return;
       }
+      const assertRestoreAllowed = () => {
+        if (
+          hasDatabaseDocumentAuthority(page.spaceDoc) ||
+          hasTodoDocumentAuthority(page.spaceDoc) ||
+          hasNativeSourceDocumentAuthority(page.spaceDoc)
+        )
+          throw new Error(
+            'Release the source-of-truth fields before restoring history.'
+          );
+      };
+      assertRestoreAllowed();
       const pageDocId = page.spaceDoc.guid;
       const before = encodeStateAsUpdate(page.spaceDoc);
       const prepared = new YDoc();
@@ -322,11 +346,13 @@ export const useRestorePage = (docCollection: Workspace, pageId: string) => {
 
         const compensation = encodeStateAsUpdate(prepared, beforeState);
         await workspaceService.workspace.engine.doc.waitForSynced(pageDocId);
+        assertRestoreAllowed();
         await recover({
           docId: pageDocId,
           timestamp: version,
           workspaceId: docCollection.id,
         });
+        assertRestoreAllowed();
         applyUpdate(page.spaceDoc, compensation);
         const title = page.meta?.title ?? '';
         if (getDocMeta(pageId)?.title !== title) {

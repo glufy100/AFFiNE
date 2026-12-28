@@ -23,7 +23,7 @@ export abstract class BaseCellRenderer<
   accessor cell!: Cell<RawValue, JsonValue, Data>;
 
   readonly$ = computed(() => {
-    return this.cell.property.readonly$.value;
+    return this.cell.readonly$.value;
   });
 
   value$ = computed(() => {

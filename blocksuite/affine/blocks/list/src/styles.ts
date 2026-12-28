@@ -15,6 +15,21 @@ export const listPrefix = css`
     margin-left: 2px;
   }
 
+  .affine-list-authority {
+    flex-shrink: 0;
+    align-self: center;
+    border: 1px solid var(--affine-border-color);
+    border-radius: 5px;
+    padding: 2px 5px;
+    background: var(--affine-background-primary-color);
+    color: var(--affine-text-secondary-color);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .affine-list-authority[aria-pressed='true'] {
+    color: var(--affine-primary-color);
+  }
+
   .affine-list-block__todo-prefix {
     display: flex;
     align-items: center;

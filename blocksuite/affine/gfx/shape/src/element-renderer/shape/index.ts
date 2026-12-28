@@ -58,12 +58,12 @@ export const shape: ElementRenderer<ShapeElementModel> = (
     true
   );
   const fillColor = renderer.getColorValue(
-    model.fillColor,
+    model.displayFillColor,
     DefaultTheme.shapeFillColor,
     true
   );
   const strokeColor = renderer.getColorValue(
-    model.strokeColor,
+    model.displayStrokeColor,
     DefaultTheme.shapeStrokeColor,
     true
   );

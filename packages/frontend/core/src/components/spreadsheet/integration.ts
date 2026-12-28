@@ -18,6 +18,8 @@ import {
 import type { ChartPlacementActions } from './chart-panel';
 import { sheetButton, sheetIconButton } from './controls';
 import { mountSpreadsheet } from './grid';
+import { openLiveCellEditor } from './live-shape-editor';
+import { linkedCell, liveCellAuthority, onProjection } from './live-values';
 import {
   calculateSheet,
   coordinates,
@@ -365,6 +367,15 @@ export function mountTableReferences(
   );
   action.title = I18n['com.affine.spreadsheet.link.edit']();
   let active: NativeTableCell | undefined;
+  function referenceView(cell: NativeTableCell) {
+    const td = cell.querySelector('td');
+    const blockId = root.dataset.blockId;
+    const rowId = td?.dataset.rowId;
+    const columnId = td?.dataset.columnId;
+    return blockId && rowId && columnId
+      ? 'table-reference:' + JSON.stringify([blockId, rowId, columnId])
+      : undefined;
+  }
 
   const picker = document.createElement('dialog');
   picker.className = 'spreadsheet-reference-picker';
@@ -393,6 +404,26 @@ export function mountTableReferences(
   function updateText(value: string) {
     const text =
       active?.isConnected && !active.readonly ? active.text : undefined;
+    const prior = text && referencedCell(text.toString());
+    const view = active && referenceView(active);
+    if (
+      prior &&
+      view &&
+      editor.doc.id &&
+      referencedCell(value) !== prior &&
+      liveCellAuthority(
+        map,
+        prior,
+        view,
+        linkedCell(map, prior) === undefined ? editor.doc.id : undefined
+      ).selected
+    ) {
+      input.setCustomValidity(
+        I18n['com.affine.spreadsheet.link.release-authority']()
+      );
+      input.reportValidity();
+      return;
+    }
     if (text) text.replace(0, text.length, value);
     picker.close();
     scheduleRefresh();
@@ -475,7 +506,32 @@ export function mountTableReferences(
         display.textContent = value || id;
       display.title = label;
       display.setAttribute('aria-label', value ? `${value}. ${label}` : label);
-      display.onclick = () => setSheetOpen(editor, true, id);
+      display.onclick = () => {
+        const view = referenceView(cell);
+        const sourceDocId =
+          linkedCell(map, id) === undefined ? editor.doc.id : undefined;
+        if (
+          !readonly &&
+          !cell.readonly &&
+          view &&
+          editor.doc.id &&
+          openLiveCellEditor(
+            map,
+            sourceDocId,
+            id,
+            () =>
+              root.contains(cell) &&
+              !cell.readonly &&
+              referenceView(cell) === view &&
+              !!cell.text &&
+              referencedCell(cell.text.toString()) === id,
+            view,
+            () => calculateSheet(map, 'raw')(id)
+          )
+        )
+          return;
+        setSheetOpen(editor, true, id);
+      };
     }
   }
 
@@ -516,12 +572,14 @@ export function mountTableReferences(
     if ([...event.keysChanged].some(key => coordinates(key))) scheduleRefresh();
   };
   map.observe(onCellChange);
+  const offProjection = onProjection(map, scheduleRefresh);
   refreshReferences();
 
   return () => {
     observer.disconnect();
     if (pending !== undefined) cancelAnimationFrame(pending);
     map.unobserve(onCellChange);
+    offProjection();
     root.removeEventListener('pointerover', setActive);
     root.removeEventListener('pointerdown', setActive);
     root.removeEventListener('focusin', setActive);

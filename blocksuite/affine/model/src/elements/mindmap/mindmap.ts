@@ -758,31 +758,27 @@ export class MindmapElementModel extends GfxGroupLikeElementModel<MindmapElement
   }
 
   removeChild(element: GfxModel) {
-    if (!this._nodeMap.has(element.id)) {
-      return;
+    if (!this._nodeMap.has(element.id)) return;
+    // Let the surface preflight and delete the whole subtree and incident
+    // connectors in one transaction before changing the tree membership.
+    this.surface.deleteElement(element.id);
+  }
+
+  override removeChildForDeletion(element: GfxModel) {
+    const root = this._nodeMap.get(element.id);
+    if (!root) return;
+    const stack = [root];
+    const visited = new Set<string>();
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || visited.has(node.id)) continue;
+      visited.add(node.id);
+      stack.push(...node.children);
     }
-
-    const surface = this.surface;
-    const removedDescendants: string[] = [];
-    const remove = (node: MindmapNode) => {
-      node.children?.forEach(child => {
-        remove(child);
-      });
-
-      this.children?.delete(node.id);
-      removedDescendants.push(node.id);
-    };
-
-    surface.store.transact(() => {
-      remove(this._nodeMap.get(element.id)!);
+    this.surface.store.transact(() => {
+      for (const id of visited) this.children.delete(id);
     });
-
-    queueMicrotask(() => {
-      removedDescendants.forEach(id => surface.deleteElement(id));
-    });
-
-    // This transaction may not end
-    // force to build the elements
+    // Membership and element deletion share the surface transaction.
     this.buildTree();
     this.requestLayout();
   }

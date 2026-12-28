@@ -54,6 +54,7 @@ export const formatBlockCommand: Command<{
         return [];
       });
 
+      if (selectedInlineEditors.some(editor => editor.isReadonly)) return;
       selectedInlineEditors.forEach(inlineEditor => {
         inlineEditor.formatText(
           {

@@ -311,12 +311,10 @@ export async function openFilesWith(
       input.remove();
       resolve(null);
     });
-    // Show the picker.
-    if ('showPicker' in HTMLInputElement.prototype) {
-      input.showPicker();
-    } else {
-      input.click();
-    }
+    // Activate the file input directly. WebKit can expose showPicker()
+    // without opening a file chooser for a hidden, dynamically created input.
+    // The native File System Access API is handled separately above.
+    input.click();
   });
 }
 

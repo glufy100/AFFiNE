@@ -1,7 +1,12 @@
 import { BehaviorSubject, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { type Access, observeSource, type SourceServices } from './source';
+import {
+  type Access,
+  authorizeSourceEdit,
+  observeSource,
+  type SourceServices,
+} from './source';
 
 function fixture() {
   const read = new BehaviorSubject<boolean | undefined>(undefined);
@@ -76,5 +81,53 @@ describe('linked block access', () => {
     expect(states.at(-1)?.status).toBe('ready');
     sub.unsubscribe();
     expect(release).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('linked write authorization', () => {
+  it('rejects revoked access or changed view during a pending permission reload', async () => {
+    const permissions = new BehaviorSubject(true);
+    const visible = new BehaviorSubject(['source', 'destination']);
+    const pending = Promise.withResolvers<boolean>();
+    let current = true;
+    const services = {
+      docs: { list: { nonTrashDocsIds$: visible } },
+      guard: {
+        can: () => pending.promise,
+        can$: () => permissions,
+      },
+    } as unknown as SourceServices;
+    const write = authorizeSourceEdit(
+      services,
+      ['source', 'destination'],
+      () => current
+    );
+    permissions.next(false);
+    pending.resolve(true);
+    expect(await write).toBe(false);
+    permissions.next(true);
+    const stale = authorizeSourceEdit(
+      services,
+      ['source', 'destination'],
+      () => current
+    );
+    current = false;
+    expect(await stale).toBe(false);
+    current = true;
+    expect(
+      await authorizeSourceEdit(
+        services,
+        ['source', 'destination'],
+        () => current
+      )
+    ).toBe(true);
+    visible.next(['destination']);
+    expect(
+      await authorizeSourceEdit(
+        services,
+        ['source', 'destination'],
+        () => current
+      )
+    ).toBe(false);
   });
 });

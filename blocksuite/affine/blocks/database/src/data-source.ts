@@ -4,6 +4,13 @@ import type {
   DatabaseBlockModel,
   ParagraphBlockModel,
 } from '@blocksuite/affine-model';
+import {
+  databaseAuthorityMapKey,
+  databaseCellWritable,
+  databaseDetailWriter,
+  hasDatabaseAuthority,
+  nativeDatabaseViewWriter,
+} from '@blocksuite/affine-model';
 import { getSelectedModelsCommand } from '@blocksuite/affine-shared/commands';
 import { FeatureFlagService } from '@blocksuite/affine-shared/services';
 import {
@@ -26,6 +33,7 @@ import { BlockSuiteError, ErrorCode } from '@blocksuite/global/exceptions';
 import type { EditorHost } from '@blocksuite/std';
 import { type BlockModel } from '@blocksuite/store';
 import { computed, type ReadonlySignal, signal } from '@preact/signals-core';
+import type { Doc } from 'yjs';
 
 import { getIcon } from './block-icons.js';
 import {
@@ -52,6 +60,21 @@ import {
   databaseBlockViews,
 } from './views/index.js';
 
+// One reactive policy revision per canonical Y.Doc. Reads don't create a map.
+const authorityRevisions = new WeakMap<Doc, ReadonlySignal<number>>();
+function databaseAuthorityRevision$(doc: Doc): ReadonlySignal<number> {
+  let revision = authorityRevisions.get(doc);
+  if (!revision) {
+    const state = signal(0);
+    revision = state;
+    authorityRevisions.set(doc, state);
+    doc.on('afterTransaction', transaction => {
+      const map = doc.share.get(databaseAuthorityMapKey);
+      if (map && transaction.changed.has(map)) state.value++;
+    });
+  }
+  return revision;
+}
 type SpacialProperty = {
   valueSet: (rowId: string, propertyId: string, value: unknown) => void;
   valueGet: (rowId: string, propertyId: string) => unknown;
@@ -235,13 +258,26 @@ export class DatabaseBlockDataSource extends DataSourceBase {
     }
   }
 
-  cellValueChange(rowId: string, propertyId: string, value: unknown): void {
+  // Native view readonly$ also contains an experimental mobile UI flag.
+  // Programmatic initialization and independently responsive linked views
+  // use the actual store permission, not that view feature gate.
+  cellValueChange(
+    rowId: string,
+    propertyId: string,
+    value: unknown,
+    writer = 'database'
+  ): boolean {
+    if (
+      this._model.store.readonly ||
+      !databaseCellWritable(this._model, rowId, propertyId, writer) ||
+      !this._model.yBlock.get('sys:children').toArray().includes(rowId)
+    )
+      return false;
     this._runCapture();
 
     const type = this.propertyTypeGet(propertyId);
-    if (type == null) {
-      return;
-    }
+    if (type == null) return false;
+    let changed = false;
     const update = this.propertyMetaGet(type)?.config.rawValue.setValue;
     const old = this.cellValueGet(rowId, propertyId);
     const updateFn =
@@ -256,13 +292,16 @@ export class DatabaseBlockDataSource extends DataSourceBase {
       newValue: value,
       setValue: newValue => {
         if (this._model.props.columns$.value.some(v => v.id === propertyId)) {
-          updateCell(this._model, rowId, {
-            columnId: propertyId,
-            value: newValue,
-          });
+          changed = updateCell(
+            this._model,
+            rowId,
+            { columnId: propertyId, value: newValue },
+            writer
+          );
         }
       },
     });
+    return changed;
   }
 
   cellValueGet(rowId: string, propertyId: string): unknown {
@@ -392,6 +431,7 @@ export class DatabaseBlockDataSource extends DataSourceBase {
   }
 
   propertyDataSet(propertyId: string, data: Record<string, unknown>): void {
+    if (hasDatabaseAuthority(this._model, { columnId: propertyId })) return;
     this._runCapture();
     this.updateProperty(propertyId, () => ({ data }));
   }
@@ -413,9 +453,11 @@ export class DatabaseBlockDataSource extends DataSourceBase {
   }
 
   propertyDelete(id: string): void {
-    if (this.isFixedProperty(id)) {
+    if (
+      this.isFixedProperty(id) ||
+      hasDatabaseAuthority(this._model, { columnId: id })
+    )
       return;
-    }
     this.doc.captureSync();
     const index = this._model.props.columns.findIndex(v => v.id === id);
     if (index < 0) return;
@@ -475,6 +517,47 @@ export class DatabaseBlockDataSource extends DataSourceBase {
     this.updateProperty(propertyId, () => ({ name }));
   }
 
+  override propertyCanDelete(propertyId: string) {
+    void databaseAuthorityRevision$(this._model.store.spaceDoc).value;
+    return (
+      super.propertyCanDelete(propertyId) &&
+      !hasDatabaseAuthority(this._model, { columnId: propertyId })
+    );
+  }
+
+  override propertyTypeCanSet(propertyId: string) {
+    void databaseAuthorityRevision$(this._model.store.spaceDoc).value;
+    return (
+      super.propertyTypeCanSet(propertyId) &&
+      !hasDatabaseAuthority(this._model, { columnId: propertyId })
+    );
+  }
+
+  get detailWriter() {
+    return databaseDetailWriter(this._model.store.id, this._model.id);
+  }
+
+  override cellWriterForView(viewId: string) {
+    return nativeDatabaseViewWriter(
+      this._model.store.id,
+      this._model.id,
+      viewId
+    );
+  }
+
+  override cellReadonlyGet(
+    rowId: string,
+    propertyId: string,
+    writer = 'database'
+  ): boolean {
+    // Track metadata changes even though the raw database value is unchanged.
+    void databaseAuthorityRevision$(this._model.store.spaceDoc).value;
+    return (
+      this._model.store.readonly ||
+      !databaseCellWritable(this._model, rowId, propertyId, writer)
+    );
+  }
+
   override propertyReadonlyGet(propertyId: string): boolean {
     if (propertyId === 'type') return true;
     return false;
@@ -492,7 +575,10 @@ export class DatabaseBlockDataSource extends DataSourceBase {
   }
 
   propertyTypeSet(propertyId: string, toType: string): void {
-    if (this.isFixedProperty(propertyId)) {
+    if (
+      this.isFixedProperty(propertyId) ||
+      hasDatabaseAuthority(this._model, { columnId: propertyId })
+    ) {
       return;
     }
     const meta = this.propertyMetaGet(toType);
@@ -543,6 +629,7 @@ export class DatabaseBlockDataSource extends DataSourceBase {
   }
 
   rowDelete(ids: string[]): void {
+    if (ids.some(rowId => hasDatabaseAuthority(this._model, { rowId }))) return;
     this.doc.captureSync();
     for (const id of ids) {
       const block = this.doc.getBlock(id);

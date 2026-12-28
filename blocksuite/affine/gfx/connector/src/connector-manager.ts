@@ -1266,8 +1266,11 @@ export class ConnectorPathGenerator extends PathGenerator {
     connector.path = relativePoints;
 
     // Updates Connector's Label position.
-    if (isConnectorWithLabel(connector)) {
-      const model = connector as ConnectorElementModel;
+    if (
+      connector instanceof ConnectorElementModel &&
+      connector.hasStoredLabel()
+    ) {
+      const model = connector;
       const [cx, cy] = model.getPointByOffsetDistance(
         model.labelOffset.distance
       );

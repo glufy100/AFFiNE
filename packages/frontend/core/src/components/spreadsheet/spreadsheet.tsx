@@ -11,6 +11,7 @@ import type { ChartPlacementActions } from './chart-panel';
 import { mountSpreadsheet, type SpreadsheetViewport } from './grid';
 import { mountCanvasIntegrations, mountTableReferences } from './integration';
 import { sheetIsOpen, type SheetMap, subscribeToSheet } from './model';
+import type { PinnedRelationContext } from './pinned-database-picker';
 
 export function useSpreadsheetMode(editor: Parameters<typeof sheetIsOpen>[0]) {
   const subscribe = useCallback(
@@ -77,6 +78,7 @@ export function SpreadsheetPanel({
   initialCell,
   viewportOwner,
   placement,
+  pinnedRelation,
 }: {
   editor: Editor;
   map: SheetMap;
@@ -84,6 +86,7 @@ export function SpreadsheetPanel({
   initialCell?: string;
   viewportOwner?: ViewportOwner;
   placement: ChartPlacementActions;
+  pinnedRelation?: PinnedRelationContext;
 }) {
   const {
     i18n: { language },
@@ -94,6 +97,7 @@ export function SpreadsheetPanel({
     if (!container.current) return;
     const dispose = mountSpreadsheet(container.current, map, readonly, {
       initialCell,
+      pinnedRelation,
       registerLibrary(show) {
         libraries.set(editor, show);
         return () => {
@@ -119,7 +123,16 @@ export function SpreadsheetPanel({
       unregister?.();
       dispose();
     };
-  }, [editor, map, readonly, initialCell, viewportOwner, placement, language]);
+  }, [
+    editor,
+    map,
+    readonly,
+    initialCell,
+    viewportOwner,
+    placement,
+    pinnedRelation,
+    language,
+  ]);
 
   return <div ref={container} className="spreadsheet-panel" />;
 }
@@ -153,7 +166,10 @@ export function SpreadsheetIntegrations({
     }
     function attach(block: BlockComponent) {
       const { id, flavour } = block.model;
-      if (mode === 'page' && flavour === 'affine:table') {
+      if (
+        (mode === 'page' || mode === 'edgeless') &&
+        flavour === 'affine:table'
+      ) {
         detach(id);
         mounted.set(id, mountTableReferences(block, editor, readonly));
       }

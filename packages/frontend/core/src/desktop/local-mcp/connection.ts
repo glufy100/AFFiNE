@@ -165,7 +165,20 @@ class Connection {
           (call.name === 'batch_canvas' ||
             call.name === 'batch_blocks' ||
             call.name === 'batch_spreadsheet' ||
-            call.name === 'bind_canvas_label') &&
+            call.name === 'bind_canvas_label' ||
+            call.name === 'bind_connector_property' ||
+            call.name === 'bind_shape_property' ||
+            call.name === 'change_database_representation' ||
+            call.name === 'recover_database_authority' ||
+            call.name === 'change_todo_representation' ||
+            call.name === 'change_native_source_lock' ||
+            call.name === 'change_pinned_database_cell' ||
+            call.name === 'recover_todo_authority' ||
+            call.name === 'place_canvas_group_instance' ||
+            call.name === 'change_canvas_group_member' ||
+            call.name === 'change_canvas_group_linked_cell' ||
+            call.name === 'create_report_template' ||
+            call.name === 'change_cell_representation') &&
           call.args.preview !== false
         )
       )

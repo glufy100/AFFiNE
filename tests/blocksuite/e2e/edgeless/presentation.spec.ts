@@ -35,7 +35,7 @@ test.describe('presentation', () => {
   test('should render note when enter presentation mode', async ({ page }) => {
     await edgelessCommonSetup(page);
     await createShapeElement(page, [100, 100], [200, 200], Shape.Square);
-    await createNote(page, [300, 100], 'hello');
+    const noteId = await createNote(page, [300, 100], 'hello');
 
     // Frame shape
     await setEdgelessTool(page, 'frame');
@@ -56,6 +56,15 @@ test.describe('presentation', () => {
     const edgelessNote = page.locator('affine-edgeless-note');
     await expect(edgelessNote).toBeVisible();
 
+    // Presentation is still the live editor, not a captured slide image.
+    await page.evaluate(noteId => {
+      const paragraph = window.doc.getBlock(noteId)?.model.children[0];
+      const text = paragraph?.text;
+      if (!text) throw new Error('Missing note paragraph');
+      text.insert(' live', text.length);
+    }, noteId);
+    await expect(edgelessNote).toContainText('hello live');
+
     const prevButton = locatorPresentationToolbarButton(page, 'previous');
     await prevButton.click();
     await expect(edgelessNote).toBeHidden();
@@ -63,6 +72,108 @@ test.describe('presentation', () => {
     await waitNextFrame(page, 300);
     await nextButton.click();
     await expect(edgelessNote).toBeVisible();
+  });
+
+  test('jumps between native slides and respects keyboard and reduced motion', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await edgelessCommonSetup(page);
+    await createFrame(page, [100, 100], [200, 200]);
+    await createFrame(page, [300, 100], [400, 200]);
+    await createFrame(page, [500, 100], [600, 200]);
+    await enterPresentationMode(page);
+    await waitNextFrame(page, 500);
+
+    // Count only presentation viewport animations, not toolbar animations.
+    await page.evaluate(() => {
+      const originalAnimate = Element.prototype.animate;
+      document.documentElement.dataset.slideAnimations = '0';
+      Element.prototype.animate = function (...args) {
+        if (this.matches('.affine-edgeless-viewport')) {
+          document.documentElement.dataset.slideAnimations = String(
+            Number(document.documentElement.dataset.slideAnimations) + 1
+          );
+        }
+        return originalAnimate.apply(this, args);
+      };
+    });
+    const animationCount = () =>
+      page.locator('html').getAttribute('data-slide-animations');
+    const current = page.locator('.edgeless-frame-navigator-title');
+    const jump = page.getByRole('combobox', { name: 'Jump to slide' });
+
+    await jump.selectOption({ label: '3 / 3' });
+    await expect(current).toHaveText('Frame 3');
+    expect(await animationCount()).toBe('0');
+
+    const previous = page.getByRole('button', { name: 'Previous slide' });
+    await previous.press('Enter');
+    await expect(current).toHaveText('Frame 2');
+
+    const settings = page.getByRole('button', {
+      name: 'Presentation settings',
+    });
+    await settings.click();
+    const transition = page.getByRole('combobox', { name: 'Slide transition' });
+    await transition.selectOption('fade');
+    await settings.click();
+    expect(
+      await page.evaluate(() =>
+        localStorage.getItem('blocksuite:presentation:fadeTransition')
+      )
+    ).toBe('true');
+
+    await jump.selectOption({ label: '1 / 3' });
+    await expect(current).toHaveText('Frame 1');
+    expect(await animationCount()).toBe('1');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const next = page.getByRole('button', { name: 'Next slide' });
+    await next.press('Enter');
+    await expect(current).toHaveText('Frame 2');
+    expect(await animationCount()).toBe('1');
+
+    // PageDown/Home use the same native frame order as the clickable controls.
+    await page.keyboard.press('PageDown');
+    await expect(current).toHaveText('Frame 3');
+    await page.keyboard.press('Home');
+    await expect(current).toHaveText('Frame 1');
+    await page.getByRole('button', { name: 'Stop presentation' }).click();
+    await assertEdgelessTool(page, 'default');
+  });
+
+  test('compact presentation exposes slide navigation without clipped controls', async ({
+    page,
+  }) => {
+    await edgelessCommonSetup(page);
+    await createFrame(page, [100, 100], [200, 200]);
+    await createFrame(page, [300, 100], [400, 200]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await enterPresentationMode(page);
+    await waitNextFrame(page, 500);
+
+    const jump = page.getByRole('combobox', { name: 'Jump to slide' });
+    const stop = page.getByRole('button', { name: 'Stop presentation' });
+    const settings = page.getByRole('button', {
+      name: 'Presentation settings',
+    });
+    for (const control of [jump, stop, settings]) {
+      await expect(control).toBeInViewport();
+      const box = await control.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+    }
+    await jump.selectOption({ label: '2 / 2' });
+    await expect(jump).toHaveValue(
+      (await jump.locator('option').nth(1).getAttribute('value')) ?? ''
+    );
+    await settings.click();
+    await expect(
+      page.getByRole('combobox', { name: 'Slide transition' })
+    ).toBeVisible();
+    await stop.click();
+    await assertEdgelessTool(page, 'default');
   });
 
   test('should exit presentation mode when press escape', async ({ page }) => {

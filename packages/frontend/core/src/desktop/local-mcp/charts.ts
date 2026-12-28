@@ -149,6 +149,7 @@ export function listCharts(store: Store, offset?: number, select?: string) {
           placement: 'spreadsheet',
           source: entry.chart,
           points: snapshot.points,
+          ...(snapshot.incomplete && { incomplete: true }),
           snapshot: select ? snapshot : undefined,
         };
       }
@@ -179,6 +180,7 @@ export function listCharts(store: Store, offset?: number, select?: string) {
         source:
           mode === 'own' ? ownChart : mode === 'sheet' ? linked : tableChart,
         points: snapshot?.points,
+        ...(snapshot?.incomplete && { incomplete: true }),
         snapshot: select ? snapshot : undefined,
       };
     }),

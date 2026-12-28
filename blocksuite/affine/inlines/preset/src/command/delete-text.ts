@@ -30,7 +30,15 @@ export const deleteTextCommand: Command<{
   } else {
     fromText = fromElement.model.text;
   }
-  if (!fromText) return;
+  if (
+    !fromText ||
+    ctx.std.store.checkMutation({
+      kind: 'update',
+      blockId: from.blockId,
+      properties: ['text'],
+    })
+  )
+    return;
   if (!to) {
     fromText.delete(from.index, from.length);
     ctx.std.selection.setGroup('note', [
@@ -52,6 +60,14 @@ export const deleteTextCommand: Command<{
   const toText = toElement.model.text;
   if (!toText) return;
 
+  if (
+    selectedElements.some(
+      el =>
+        el.model.id !== fromElement.model.id &&
+        ctx.std.store.checkMutation({ kind: 'delete', blockId: el.model.id })
+    )
+  )
+    return;
   fromText.delete(from.index, from.length);
   toText.delete(0, to.length);
 

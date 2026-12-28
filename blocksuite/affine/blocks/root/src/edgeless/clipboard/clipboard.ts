@@ -187,6 +187,12 @@ export class EdgelessClipboardController extends PageClipboard {
     const event = _context.get('clipboardState').event;
     event.preventDefault();
 
+    if (
+      !surfaceSelections[0]?.editing &&
+      !this.crud.canDeleteElements(selectedElements)
+    )
+      return;
+
     await this._onCopy(_context, surfaceSelections);
 
     if (surfaceSelections[0]?.editing) {

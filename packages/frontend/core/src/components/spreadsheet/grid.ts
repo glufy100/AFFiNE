@@ -18,7 +18,19 @@ import { applyCellStyle, isCellStyleKey } from './format';
 import { mountFormatToolbar } from './format-toolbar';
 import { mountFormulaCompletion } from './formula-completion';
 import { createGridWindow } from './grid-window';
-import { linkedCell, onProjection } from './live-values';
+import {
+  canonicalCellWritable,
+  canWriteLiveCell,
+  captureLiveCell,
+  cellAuthority,
+  linkedCell,
+  links,
+  liveCellAuthority,
+  onProjection,
+  setSourceExclusive,
+  toggleLiveCellAuthority,
+  writeLiveCell,
+} from './live-values';
 import {
   address,
   calculateSheet,
@@ -27,6 +39,10 @@ import {
   type SheetMap,
   sheetRows,
 } from './model';
+import {
+  mountPinnedDatabasePicker,
+  type PinnedRelationContext,
+} from './pinned-database-picker';
 import { bindSheetHistory, editSheet } from './sheet-history';
 import {
   canWrite,
@@ -88,6 +104,7 @@ export function mountSpreadsheet(
   options: ChartPlacementActions & {
     compact?: { grip: HTMLElement; actions: HTMLElement[] };
     initialCell?: string;
+    pinnedRelation?: PinnedRelationContext;
     savedViewport?: SpreadsheetViewport;
     registerLibrary?: (show: () => void) => () => void;
     onViewportChange?: (state: SpreadsheetViewport) => void;
@@ -161,6 +178,26 @@ export function mountSpreadsheet(
     actions.append(insert);
   }
 
+  const relationPicker =
+    !options.compact && !readonly && options.pinnedRelation
+      ? mountPinnedDatabasePicker(map, options.pinnedRelation)
+      : undefined;
+  if (relationPicker) {
+    const relation = element(
+      'button',
+      'spreadsheet-action',
+      I18n['com.affine.spreadsheet.pinnedRelation']()
+    );
+    relation.type = 'button';
+    relation.onclick = () => {
+      if (finish(true) === false) return;
+      relationPicker.open(
+        extent ? rangeOf(normalized(selection, extent)) : currentAddress()
+      );
+    };
+    actions.append(relation);
+  }
+
   const formula = element('form', 'spreadsheet-formula');
   const selectedAddress = element('input', 'spreadsheet-address');
   selectedAddress.value = 'A1';
@@ -195,6 +232,13 @@ export function mountSpreadsheet(
   );
   checkboxAction.type = 'button';
   checkboxAction.setAttribute('aria-pressed', 'false');
+  const authorityAction = element(
+    'button',
+    'spreadsheet-action',
+    I18n['com.affine.spreadsheet.source-exclusive']()
+  );
+  authorityAction.type = 'button';
+  authorityAction.setAttribute('aria-pressed', 'false');
 
   const mergeAction = element('button', 'spreadsheet-action');
   mergeAction.type = 'button';
@@ -224,6 +268,8 @@ export function mountSpreadsheet(
   let formulaEdited = false;
   let formulaOriginal = '',
     cellOriginal = '';
+  let formulaDraft: (() => boolean) | undefined;
+  let cellDraft: (() => boolean) | undefined;
   let editing: HTMLInputElement | null = null;
   let editingAddress: string | null = null;
   let disposeCompletion: (() => void) | undefined;
@@ -231,12 +277,63 @@ export function mountSpreadsheet(
   const currentAddress = () => address(selection.row, selection.column);
   const currentCell = () => cells.get(currentAddress());
   const raw = (key: string) => linkedCell(map, key) ?? map.get(key) ?? '';
+  const isLinked = (key: string) => {
+    const p = coordinates(key);
+    return (
+      linkedCell(map, key) !== undefined ||
+      (!!p &&
+        links(map).some(link => {
+          const area = region(link.range);
+          return area && contains(area, p);
+        }))
+    );
+  };
+  const view = options.compact ? 'canvas-grid' : 'sheet';
+  function captureDraft(key: string) {
+    const linked = isLinked(key);
+    const source = linked && captureLiveCell(map, key, view);
+    return () => isLinked(key) === linked && (!source || source());
+  }
+  function canEdit(key: string) {
+    return (
+      !readonly &&
+      (isLinked(key)
+        ? canWriteLiveCell(map, key, undefined, view)
+        : canonicalCellWritable(map, key, view))
+    );
+  }
+  authorityAction.onclick = () => {
+    const cell = currentAddress();
+    if (readonly) return;
+    if (isLinked(cell)) {
+      void toggleLiveCellAuthority(map, cell, view)
+        .then(saved => {
+          if (!saved)
+            status.textContent = I18n['com.affine.spreadsheet.linked-cell']();
+          refreshCheckboxAction();
+        })
+        .catch(() => {
+          status.textContent = I18n['com.affine.spreadsheet.linked-cell']();
+        });
+    } else {
+      editSheet(map, () =>
+        setSourceExclusive(map, cell, cellAuthority(map, cell) !== view, view)
+      );
+      refreshCheckboxAction();
+    }
+    currentCell()?.focus({ preventScroll: true });
+  };
 
   const formatting = readonly
     ? null
     : mountFormatToolbar(map, currentAddress, currentCell, viewport);
   const stopHistory = formatting
-    ? bindSheetHistory(map, [surface, controls, formatting.toolbar])
+    ? bindSheetHistory(
+        map,
+        [surface, controls, formatting.toolbar],
+        () =>
+          ![...map].some(([k, v]) => k.startsWith('authority:') && v !== view)
+      )
     : undefined;
   function selectedCells() {
     if (!extent) return filtered.has(selection.row) ? [] : [currentAddress()];
@@ -269,7 +366,7 @@ export function mountSpreadsheet(
     const remove = sheetCheckboxState(map, currentAddress()) !== undefined;
     const changes: string[] = [];
     for (const id of ids) {
-      if (linkedCell(map, id) !== undefined) {
+      if (isLinked(id) || !canEdit(id)) {
         status.textContent = I18n['com.affine.spreadsheet.linked-cell']();
         return;
       }
@@ -295,8 +392,8 @@ export function mountSpreadsheet(
     }
     editSheet(map, () => {
       for (const id of changes) {
-        if (clear) clearSheetCell(map, id);
-        else toggleSheetCheckbox(map, id);
+        if (clear) clearSheetCell(map, id, view);
+        else toggleSheetCheckbox(map, id, true, view);
       }
     });
     status.textContent = '';
@@ -311,7 +408,18 @@ export function mountSpreadsheet(
         I18n['com.affine.spreadsheet.checkbox.name']()
       );
       checkboxAction.textContent = '☑';
-      formula.append(checkboxAction, mergeAction, clearFilters);
+      authorityAction.textContent = '◎';
+      authorityAction.setAttribute(
+        'aria-label',
+        I18n['com.affine.spreadsheet.source-exclusive']()
+      );
+      authorityAction.title = I18n['com.affine.spreadsheet.source-exclusive']();
+      formula.append(
+        checkboxAction,
+        mergeAction,
+        clearFilters,
+        authorityAction
+      );
     }
     formula.append(...options.compact.actions);
   } else {
@@ -321,7 +429,12 @@ export function mountSpreadsheet(
         'M6 3.5h12a2.5 2.5 0 0 1 2.5 2.5v12a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 18V6A2.5 2.5 0 0 1 6 3.5ZM8 12l3 3 5-6'
       );
       actionIcon(clearFilters, 'M3 5h18l-7 8v6l-4 2v-8zM3 2l18 20');
-      actions.append(checkboxAction, mergeAction, clearFilters);
+      actions.append(
+        checkboxAction,
+        mergeAction,
+        clearFilters,
+        authorityAction
+      );
     }
     if (!readonly) surface.append(controls);
   }
@@ -339,9 +452,15 @@ export function mountSpreadsheet(
     : mountCanvasCharts(stage, chartViewport, map, readonly, options, 'sheet');
 
   function refreshCheckboxAction() {
-    const linked = linkedCell(map, currentAddress()) !== undefined;
-    checkboxAction.disabled = readonly || linked;
-    formulaInput.readOnly = readonly || linked;
+    const key = currentAddress();
+    const linked = isLinked(key);
+    const authority = linked
+      ? liveCellAuthority(map, key, view)
+      : { selected: cellAuthority(map, key) === view, editable: true };
+    checkboxAction.disabled = readonly || linked || !canEdit(key);
+    formulaInput.readOnly = !canEdit(key);
+    authorityAction.disabled = readonly || !authority.editable;
+    authorityAction.setAttribute('aria-pressed', String(authority.selected));
     const checkbox = sheetCheckboxState(map, currentAddress()) !== undefined;
     checkboxAction.setAttribute('aria-pressed', String(checkbox));
     const label = checkbox
@@ -409,6 +528,7 @@ export function mountSpreadsheet(
       };
       cell.replaceChildren(input);
     }
+    input.disabled = !canEdit(id);
     input.checked = checked;
     cell.title = checked
       ? I18n['com.affine.spreadsheet.checkbox.checked']()
@@ -463,22 +583,43 @@ export function mountSpreadsheet(
     formatting?.refresh();
   }
 
-  function write(key: string, value: string, expected?: string) {
+  function write(
+    key: string,
+    value: string,
+    expected?: string,
+    draft?: () => boolean
+  ) {
     if (readonly) return false;
-    const message =
-      linkedCell(map, key) !== undefined
-        ? I18n['com.affine.spreadsheet.linked-cell']()
-        : expected !== undefined && expected !== raw(key)
-          ? I18n['com.affine.spreadsheet.cell-changed']()
-          : !canWrite(rules, key, value)
-            ? I18n['com.affine.spreadsheet.invalid-value']()
-            : '';
+    const message = !canEdit(key)
+      ? I18n['com.affine.spreadsheet.linked-cell']()
+      : (draft && !draft()) || (expected !== undefined && expected !== raw(key))
+        ? I18n['com.affine.spreadsheet.cell-changed']()
+        : !canWrite(rules, key, value)
+          ? I18n['com.affine.spreadsheet.invalid-value']()
+          : '';
     status.textContent = message;
     if (message) {
       formulaInput.value = raw(key);
       return false;
     }
-    editSheet(map, () => setSheetCell(map, key, value));
+    if (isLinked(key)) {
+      // Keep the destination untouched. A permission or source revision
+      // change while the async write is pending rejects the edit.
+      const original = expected ?? raw(key);
+      void writeLiveCell(map, key, value, original, undefined, draft, view)
+        .then(saved => {
+          if (!saved) {
+            status.textContent = I18n['com.affine.spreadsheet.linked-cell']();
+            refresh();
+          }
+        })
+        .catch(() => {
+          status.textContent = I18n['com.affine.spreadsheet.linked-cell']();
+          refresh();
+        });
+      return true;
+    }
+    editSheet(map, () => setSheetCell(map, key, value, view));
     return true;
   }
 
@@ -608,14 +749,14 @@ export function mountSpreadsheet(
     disposeCompletion?.();
     disposeCompletion = undefined;
     input.remove();
-    const saved = !save || write(key, value, cellOriginal);
+    const saved = !save || write(key, value, cellOriginal, cellDraft);
     refresh();
     return saved;
   }
 
   function start(initial?: string) {
     if (readonly || editing) return;
-    if (linkedCell(map, currentAddress()) !== undefined) {
+    if (!canEdit(currentAddress())) {
       status.textContent = I18n['com.affine.spreadsheet.linked-cell']();
       return;
     }
@@ -626,6 +767,7 @@ export function mountSpreadsheet(
     editingAddress = currentAddress();
     const input = element('input', 'spreadsheet-cell-entry');
     cellOriginal = raw(editingAddress);
+    cellDraft = captureDraft(editingAddress);
     input.value = initial ?? cellOriginal;
     input.setAttribute(
       'aria-label',
@@ -681,7 +823,12 @@ export function mountSpreadsheet(
     }
     const saved =
       !formulaEdited ||
-      write(currentAddress(), formulaInput.value, formulaOriginal);
+      write(
+        currentAddress(),
+        formulaInput.value,
+        formulaOriginal,
+        formulaDraft
+      );
     formulaEdited = false;
     if (saved) move(0, 1);
   };
@@ -716,12 +863,20 @@ export function mountSpreadsheet(
     }
   };
   formulaInput.oninput = () => {
-    if (!formulaEdited) formulaOriginal = raw(currentAddress());
+    if (!formulaEdited) {
+      formulaOriginal = raw(currentAddress());
+      formulaDraft = captureDraft(currentAddress());
+    }
     formulaEdited = true;
   };
   formulaInput.onblur = () => {
     if (formulaEdited)
-      write(currentAddress(), formulaInput.value, formulaOriginal);
+      write(
+        currentAddress(),
+        formulaInput.value,
+        formulaOriginal,
+        formulaDraft
+      );
     formulaEdited = false;
   };
   formulaInput.onfocus = () => {
@@ -893,14 +1048,14 @@ export function mountSpreadsheet(
     });
     event.preventDefault();
     for (const [key, value] of writes) {
-      if (linkedCell(map, key) !== undefined || !canWrite(rules, key, value)) {
+      if (isLinked(key) || !canEdit(key) || !canWrite(rules, key, value)) {
         status.textContent =
           I18n['com.affine.spreadsheet.invalid-value']() + ' ' + key;
         return;
       }
     }
     const paste = () => {
-      for (const [key, value] of writes) setSheetCell(map, key, value);
+      for (const [key, value] of writes) setSheetCell(map, key, value, view);
     };
     editSheet(map, paste);
   };
@@ -916,7 +1071,12 @@ export function mountSpreadsheet(
     const keys = [...event.keysChanged];
     const changedCells = keys.some(key => coordinates(key));
     if (changedCells) calculate = calculateSheet(map, 'display');
-    if (changedCells || keys.some(isSheetCheckboxKey)) refresh();
+    if (
+      changedCells ||
+      keys.some(isSheetCheckboxKey) ||
+      keys.some(k => k.startsWith('authority:'))
+    )
+      refresh();
     if (
       keys.some(k => /^(merge|size|rule):/.test(k)) ||
       (changedCells && rules.some(r => r.kind === 'filter'))
@@ -926,6 +1086,17 @@ export function mountSpreadsheet(
       refreshFormats();
   };
   const offProjection = onProjection(map, () => {
+    // Discard linked drafts as soon as editing access disappears.
+    if (editingAddress && isLinked(editingAddress) && !canEdit(editingAddress))
+      finish(false);
+    if (
+      formulaEdited &&
+      isLinked(currentAddress()) &&
+      !canEdit(currentAddress())
+    ) {
+      formulaEdited = false;
+      formulaInput.value = raw(currentAddress());
+    }
     calculate = calculateSheet(map, 'display');
     if (rules.some(rule => rule.kind === 'filter')) updateLayout();
     refresh();
@@ -953,7 +1124,12 @@ export function mountSpreadsheet(
     viewport.removeEventListener('scroll', saveViewport);
     if (editing) finish(true);
     if (formulaEdited)
-      write(currentAddress(), formulaInput.value, formulaOriginal);
+      write(
+        currentAddress(),
+        formulaInput.value,
+        formulaOriginal,
+        formulaDraft
+      );
     window.removeEventListener('pointerup', endDrag);
     window.removeEventListener('pointercancel', endDrag);
     stopHistory?.();
@@ -963,6 +1139,7 @@ export function mountSpreadsheet(
     disposeCharts?.();
     gridWindow.dispose();
     chartDialog?.dispose();
+    relationPicker?.dispose();
     formatting?.dispose();
     disposeFormula?.();
     host.replaceChildren();

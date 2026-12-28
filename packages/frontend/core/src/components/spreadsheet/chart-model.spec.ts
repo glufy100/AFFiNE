@@ -16,15 +16,15 @@ import { cellStyle, setCellStyle } from './format';
 import { sheetCalculator, sheetMap } from './model';
 
 describe('spreadsheet charts and formats', () => {
-  it('keeps values editable directly on the chart without resolving cell addresses', () => {
+  it('keeps values editable directly on the chart without resolving cell addresses', async () => {
     let chart = newOwnChart();
     const data = ownChartData(chart, update => {
       chart = update(chart);
       return true;
     });
-    data.rows[0].cells[0].write?.('A2');
-    data.rows[0].cells[1].write?.('12,5');
-    data.rows[1].cells[1].write?.('=B2');
+    await data.rows[0].cells[0].write?.('A2');
+    await data.rows[0].cells[1].write?.('12,5');
+    await data.rows[1].cells[1].write?.('=B2');
     data.add?.();
     expect(chart.rows).toHaveLength(4);
     expect(ownChartSnapshot(chart).points).toEqual([

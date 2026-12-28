@@ -65,6 +65,16 @@ test('a sheet chart stays editable in a note and on the canvas after reload', as
   await page.reload();
   await expect(note.getByRole('group', plot)).toContainText('Janvier · 11');
   await note.getByRole('tab', { name: 'Data' }).click();
+  // A derived value must not be overwritten indirectly through a chart.
+  await expect(note.getByRole('textbox', { name: 'Value · B2' })).toHaveCount(
+    0
+  );
+  await sheetButton.click();
+  await sheet.locator('[data-address="B2"]').click();
+  await field.fill('11');
+  await field.press('Enter');
+  await noteButton.click();
+  await note.getByRole('tab', { name: 'Data' }).click();
   const source = note.getByRole('textbox', { name: 'Value · B2' });
   await source.fill('12');
   await source.press('Enter');

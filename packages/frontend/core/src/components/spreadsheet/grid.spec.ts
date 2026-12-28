@@ -14,6 +14,7 @@ import { chartsIn } from './chart-model';
 import { mountChartDialog } from './chart-panel';
 import { NotesChartView } from './chart-view';
 import { mountSpreadsheet } from './grid';
+import { setSourceExclusive } from './live-values';
 import { sheetMap } from './model';
 
 vi.unstubAllGlobals();
@@ -58,6 +59,34 @@ describe('spreadsheet grid', () => {
       )?.readOnly
     ).toBe(true);
     cleanup();
+    host.remove();
+  });
+  it('selects a source of truth and disables a non-authoritative original grid', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const map = sheetMap({ doc: { yDoc: new Doc() } });
+    map.set('A1', '10');
+    const dispose = mountSpreadsheet(host, map, false);
+    const button = Array.from(host.querySelectorAll('button')).find(
+      button => button.textContent === 'Source of truth'
+    )!;
+    const input = host.querySelector<HTMLInputElement>(
+      'input[aria-label="Value or formula"]'
+    )!;
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    button.click();
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(map.get('authority:A1')).toBe('sheet');
+    expect(input.readOnly).toBe(false);
+    setSourceExclusive(map, 'A1', true, 'another-view');
+    expect(input.readOnly).toBe(true);
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    button.click();
+    expect(input.readOnly).toBe(false);
+    expect(map.get('authority:A1')).toBe('sheet');
+    button.click();
+    expect(map.has('authority:A1')).toBe(false);
+    dispose();
     host.remove();
   });
   it('restores a saved selection unless an explicit cell was requested', () => {
@@ -225,6 +254,27 @@ describe('spreadsheet grid', () => {
       source.value = '5';
       source.dispatchEvent(new Event('change', { bubbles: true }));
       expect(map.get('B1')).toBe('5');
+      const lock = () =>
+        shadow().querySelector<HTMLButtonElement>(
+          '[aria-label="Source of truth · Value · B1"]'
+        )!;
+      expect(lock().getAttribute('aria-pressed')).toBe('false');
+      lock().click();
+      await vi.waitFor(() =>
+        expect(lock().getAttribute('aria-pressed')).toBe('true')
+      );
+      expect(map.get('authority:B1')).toBe('chart:sheet:' + key);
+      setSheetCell(map, 'B1', '99');
+      expect(map.get('B1')).toBe('5');
+      const chartSource = shadow().querySelector<HTMLInputElement>(
+        '[aria-label="Value · B1"]'
+      )!;
+      chartSource.value = '6';
+      chartSource.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(map.get('B1')).toBe('6');
+      lock().click();
+      await vi.waitFor(() => expect(map.has('authority:B1')).toBe(false));
+      setSheetCell(map, 'B1', '5');
       tabs[0].click();
       await view().updateComplete;
       expect(svg()?.textContent).toContain('Fév · 10');

@@ -1,6 +1,11 @@
 import { DisposableGroup } from '@blocksuite/global/disposable';
 import { BlockSuiteError, ErrorCode } from '@blocksuite/global/exceptions';
-import type { BaseTextAttributes, DeltaInsert } from '@blocksuite/store';
+import {
+  assertTextMutationAllowed,
+  type BaseTextAttributes,
+  checkTextMutation,
+  type DeltaInsert,
+} from '@blocksuite/store';
 import { type Signal, signal } from '@preact/signals-core';
 import { nothing, render, type TemplateResult } from 'lit';
 import { Subject } from 'rxjs';
@@ -124,7 +129,7 @@ export class InlineEditor<
 
   private _isReadonly = false;
   get isReadonly() {
-    return this._isReadonly;
+    return this._isReadonly || !!checkTextMutation(this.yText);
   }
 
   private _mounted = false;
@@ -291,6 +296,7 @@ export class InlineEditor<
       );
     }
 
+    assertTextMutationAllowed(this.yText);
     doc.transact(fn, withoutTransact ? null : doc.clientID);
   }
 }

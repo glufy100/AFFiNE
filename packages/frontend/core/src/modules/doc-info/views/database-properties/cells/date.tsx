@@ -4,6 +4,7 @@ import { useLiveData } from '@toeverything/infra';
 import dayjs from 'dayjs';
 
 import type { DatabaseCellRendererProps } from '../../../types';
+import { useScalarAuthority } from './authority';
 
 const toInternalDateString = (date: unknown) => {
   if (typeof date !== 'string' && typeof date !== 'number') {
@@ -22,6 +23,7 @@ export const DateCell = ({
   dataSource,
   onChange,
 }: DatabaseCellRendererProps) => {
+  const authority = useScalarAuthority({ cell, rowId, dataSource, onChange });
   const value = useLiveData(
     cell.value$ as LiveData<number | string | undefined>
   );
@@ -29,12 +31,18 @@ export const DateCell = ({
   return (
     <DateValue
       value={date}
+      readonly={authority.readonly}
       onChange={v => {
-        dataSource.cellValueChange(
-          rowId,
-          cell.property.id,
-          fromInternalDateString(v)
-        );
+        if (!authority.canWrite()) return;
+        if (
+          !dataSource.cellValueChange(
+            rowId,
+            cell.property.id,
+            fromInternalDateString(v),
+            authority.writer
+          )
+        )
+          return;
         onChange?.(fromInternalDateString(v));
       }}
     />

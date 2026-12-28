@@ -136,6 +136,17 @@ export class GroupElementModel extends GfxGroupLikeElementModel<GroupElementProp
   @local()
   accessor showTitle: boolean = true;
 
+  // This projection is authorized and local; title remains the original
+  // authored Y.Text, including when a source cannot be read.
+  @local()
+  accessor liveLabel: string | undefined = undefined;
+
+  editLiveLabel?: () => void;
+
+  get displayTitle() {
+    return this.liveLabel ?? this.title.toString();
+  }
+
   @field()
   accessor title: Y.Text = new Y.Text();
 }

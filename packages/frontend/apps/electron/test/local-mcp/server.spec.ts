@@ -50,6 +50,527 @@ describe('local MCP', () => {
     ).toBeUndefined();
   });
 
+  it('exposes document change checkpoints with read access and requires both write grants for report templates', () => {
+    expect(parseCall('list_document_changes', {}, read)?.permission).toBe(
+      'read'
+    );
+    expect(
+      parseCall(
+        'list_document_changes',
+        {
+          checkpoint: {
+            workspaceId: 'w',
+            entries: [{ docId: 'd', revision: 'r' }],
+          },
+        },
+        read
+      )?.call.name
+    ).toBe('list_document_changes');
+    const args = { title: 'TP Réseau', preview: true };
+    expect(parseCall('create_report_template', args, read)).toBeUndefined();
+    expect(parseCall('create_report_template', args, create)).toBeUndefined();
+    expect(
+      parseCall('create_report_template', args, { ...create, edit: true })
+        ?.requiredGrants
+    ).toEqual(['create', 'edit']);
+    expect(
+      parseCall(
+        'create_report_template',
+        { ...args, expectedPlan: 'invalid' },
+        { ...create, edit: true }
+      )
+    ).toBeUndefined();
+    const view = {
+      docId: 'd',
+      sourceDocId: 's',
+      layout: 'gantt',
+      ganttFields: { start: 'B', duration: 'C', progress: '' },
+    };
+    expect(parseCall('create_view', view, create)?.call.args).toEqual(view);
+  });
+
+  it('authorizes read inspection independently and rejects spoofed writer IDs in representation edits', () => {
+    const args = {
+      docId: 'D',
+      representation: { kind: 'spreadsheet', cell: 'A1', view: 'sheet' },
+    };
+    expect(
+      parseCall('inspect_cell_representation', args, read)?.permission
+    ).toBe('read');
+    const write = { ...args, action: 'select_authority' };
+    expect(
+      parseCall('change_cell_representation', write, read)
+    ).toBeUndefined();
+    const edit = { ...read, edit: true };
+    expect(
+      parseCall('change_cell_representation', write, edit)?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'inspect_cell_representation',
+        {
+          docId: 'D',
+          representation: { kind: 'connector', elementId: 'edge' },
+        },
+        read
+      )?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'change_cell_representation',
+        { ...write, representation: { kind: 'connector', elementId: 'edge' } },
+        edit
+      )?.permission
+    ).toBe('edit');
+    const typed = {
+      docId: 'D',
+      elementId: 'edge',
+      property: 'strokeWidth',
+      action: 'link',
+      sourceDocId: 'S',
+      cell: 'A1',
+    };
+    expect(parseCall('bind_connector_property', typed, read)).toBeUndefined();
+    expect(parseCall('bind_connector_property', typed, edit)?.permission).toBe(
+      'edit'
+    );
+    expect(
+      parseCall(
+        'bind_connector_property',
+        { ...typed, property: 'rotate' },
+        edit
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_cell_representation',
+        {
+          ...write,
+          representation: {
+            kind: 'connector',
+            elementId: 'edge',
+            property: 'stroke',
+          },
+        },
+        edit
+      )?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_cell_representation',
+        {
+          ...write,
+          representation: {
+            kind: 'shape',
+            elementId: 'edge',
+            property: 'stroke',
+          },
+        },
+        edit
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_cell_representation',
+        { ...write, writer: 'sheet' },
+        edit
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_cell_representation',
+        {
+          ...write,
+          representation: { ...write.representation, writer: 'sheet' },
+        },
+        edit
+      )
+    ).toBeUndefined();
+  });
+
+  it('guards local database scalar and shape binding schemas against writer/source impersonation', () => {
+    const scalar = {
+      docId: 'D',
+      representation: { kind: 'native-view', databaseId: 'DB', viewId: 'V' },
+      rowId: 'R',
+      columnId: 'C',
+    };
+    const edit = { ...read, edit: true };
+    expect(
+      parseCall('inspect_database_representation', scalar, read)?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'change_database_representation',
+        { ...scalar, action: 'write', value: 3 },
+        read
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_database_representation',
+        { ...scalar, action: 'write', value: 3 },
+        edit
+      )?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_database_representation',
+        {
+          ...scalar,
+          representation: { ...scalar.representation, writer: 'fake' },
+          action: 'select_authority',
+        },
+        edit
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_database_representation',
+        { ...scalar, action: 'write', value: '3' },
+        edit
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'recover_database_authority',
+        { docId: 'D', databaseId: 'DB', rowId: 'R', columnId: 'C' },
+        edit
+      )?.permission
+    ).toBe('edit');
+    const style = {
+      docId: 'D',
+      elementId: 'S',
+      property: 'fillColor',
+      action: 'link',
+      sourceDocId: 'D',
+      cell: 'A1',
+    };
+    expect(parseCall('bind_shape_property', style, read)).toBeUndefined();
+    expect(parseCall('bind_shape_property', style, edit)?.permission).toBe(
+      'edit'
+    );
+    expect(
+      parseCall('bind_shape_property', { ...style, property: 'stroke' }, edit)
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'inspect_cell_representation',
+        {
+          docId: 'D',
+          representation: {
+            kind: 'shape',
+            elementId: 'S',
+            property: 'strokeWidth',
+          },
+        },
+        read
+      )?.permission
+    ).toBe('read');
+  });
+
+  it('exposes synchronized group inspection to read grants and placement to creation grants', () => {
+    const args = {
+      docId: 'D',
+      sourceDocId: 'S',
+      groupId: 'G',
+      bounds: { x: 0, y: 0, width: 300, height: 200 },
+    };
+    expect(
+      parseCall('inspect_canvas_group', { docId: 'S', groupId: 'G' }, read)
+        ?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'inspect_canvas_group_instance',
+        { docId: 'D', blockId: 'I' },
+        read
+      )?.permission
+    ).toBe('read');
+    expect(
+      parseCall('place_canvas_group_instance', args, read)
+    ).toBeUndefined();
+    expect(
+      parseCall('place_canvas_group_instance', args, { ...read, create: true })
+    ).toBeUndefined();
+    expect(
+      parseCall('place_canvas_group_instance', args, {
+        ...read,
+        create: true,
+        edit: true,
+      })
+    ).toMatchObject({
+      permission: 'create',
+      requiredGrants: ['create', 'edit'],
+    });
+    expect(
+      parseCall(
+        'place_canvas_group_instance',
+        { ...args, sourceWorkspaceId: 'foreign' },
+        { ...read, create: true, edit: true }
+      )
+    ).toBeUndefined();
+  });
+
+  it('hides local-only authorities in synced discovery and validates real todo/group/pinned relation schemas', () => {
+    const all = { create: true, edit: true, delete: true };
+    const names = describeTools(all, true).map(t => t.name);
+    for (const name of [
+      'inspect_todo_representation',
+      'change_todo_representation',
+      'list_todo_authorities',
+      'recover_todo_authority',
+      'inspect_database_representation',
+      'change_database_representation',
+      'list_database_authorities',
+      'recover_database_authority',
+      'inspect_native_source_lock',
+      'change_native_source_lock',
+      'list_native_source_locks',
+      'inspect_pinned_database_cell',
+      'change_pinned_database_cell',
+    ])
+      expect(names).not.toContain(name);
+    const task = {
+      docId: 'D',
+      representation: { kind: 'linked', blockId: 'L' },
+    };
+    expect(
+      parseCall('inspect_todo_representation', task, read)?.permission
+    ).toBe('read');
+    expect(
+      parseCall('inspect_todo_representation', task, read, true)
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_todo_representation',
+        { ...task, action: 'write', checked: true },
+        all
+      )?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_todo_representation',
+        { ...task, action: 'write', checked: 'yes' },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_todo_representation',
+        {
+          ...task,
+          representation: { ...task.representation, writer: 'fake' },
+          action: 'select_authority',
+        },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'inspect_cell_representation',
+        { docId: 'D', representation: { kind: 'group', elementId: 'G' } },
+        read
+      )?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'batch_spreadsheet',
+        {
+          docId: 'D',
+          operations: [
+            {
+              kind: 'link',
+              range: 'A1:A3',
+              sourceDocId: 'D',
+              databaseId: 'DB',
+              rowIds: ['R1', 'R2'],
+              columns: ['C'],
+            },
+          ],
+        },
+        all
+      )?.permission
+    ).toBe('edit');
+  });
+
+  it('validates native source-only fields, pinned scalar and frame representations without accepting arbitrary writer or text payload', () => {
+    const all = { create: true, edit: true, delete: true };
+    const lock = {
+      docId: 'D',
+      representation: { kind: 'native', blockId: 'B' },
+      field: { kind: 'cell', rowId: 'R', columnId: 'C' },
+    };
+    expect(
+      parseCall('inspect_native_source_lock', lock, read)?.permission
+    ).toBe('read');
+    expect(
+      parseCall('inspect_native_source_lock', lock, read, true)
+    ).toBeUndefined();
+    expect(
+      parseCall('change_native_source_lock', { ...lock, locked: true }, all)
+        ?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_native_source_lock',
+        { ...lock, locked: true, text: 'unapproved' },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_native_source_lock',
+        {
+          ...lock,
+          representation: { ...lock.representation, writer: 'fake' },
+          locked: true,
+        },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_native_source_lock',
+        {
+          ...lock,
+          owner: 'representation',
+          locked: true,
+        },
+        all
+      )?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_native_source_lock',
+        {
+          ...lock,
+          owner: 'arbitrary-doc',
+          locked: true,
+        },
+        all
+      )
+    ).toBeUndefined();
+    const cell = { docId: 'D', cell: 'a2' };
+    expect(
+      parseCall('inspect_pinned_database_cell', cell, read)?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'change_pinned_database_cell',
+        { ...cell, action: 'write', value: 12 },
+        all
+      )?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_pinned_database_cell',
+        { ...cell, action: 'write', value: '12' },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_pinned_database_cell',
+        { ...cell, action: 'write', value: 12, sourceDocId: 'fake' },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'inspect_cell_representation',
+        { docId: 'D', representation: { kind: 'frame', elementId: 'F' } },
+        read
+      )?.permission
+    ).toBe('read');
+  });
+
+  it('exposes explicit member and triple-revision shared binding tools without accepting a writer or arbitrary source', () => {
+    const all = { create: true, edit: true, delete: true };
+    const member = { docId: 'D', blockId: 'I', memberId: 'S' };
+    expect(
+      parseCall('list_canvas_group_members', { docId: 'D', blockId: 'I' }, read)
+        ?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'change_canvas_group_member',
+        { ...member, change: { field: 'strokeWidth', value: 4 } },
+        read
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_canvas_group_member',
+        { ...member, change: { field: 'strokeWidth', value: 4 } },
+        all
+      )?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_canvas_group_member',
+        { ...member, change: { field: 'rotate', value: 5 } },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'inspect_canvas_group_linked_cell',
+        { ...member, field: 'label' },
+        read
+      )?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'change_canvas_group_linked_cell',
+        { ...member, field: 'label', value: 'Router' },
+        all
+      )?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_canvas_group_linked_cell',
+        { ...member, field: 'label', value: 'Router', writer: 'fake' },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_canvas_group_linked_cell',
+        { ...member, field: 'label', value: 'Router', sourceDocId: 'fake' },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'inspect_pinned_database_cell',
+        { docId: 'D', cell: 'A2', view: 'chart-block:C' },
+        read
+      )?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'inspect_pinned_database_cell',
+        { docId: 'D', cell: 'A2', view: 'chart:canvas:chart:K' },
+        read
+      )?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'inspect_pinned_database_cell',
+        { docId: 'D', cell: 'A2', view: 'schedule:D:B' },
+        read
+      )?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'inspect_pinned_database_cell',
+        { docId: 'D', cell: 'A2', view: 'arbitrary' },
+        read
+      )
+    ).toBeUndefined();
+  });
+
   it('keeps creation, editing and deletion independent in discovery and execution', () => {
     const grants = { create: true, edit: true, delete: true };
     const catalog = describeTools(grants);

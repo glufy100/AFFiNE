@@ -2,6 +2,7 @@ import { toast } from '@blocksuite/affine-components/toast';
 import {
   DEFAULT_NOTE_HEIGHT,
   GroupElementModel,
+  hasBoundGroupTitle,
   NoteBlockModel,
   NoteBlockSchema,
   NoteDisplayMode,
@@ -17,12 +18,31 @@ import { Bound } from '@blocksuite/global/gfx';
 import {
   EditIcon,
   InsertIntoPageIcon,
+  LinkIcon,
   UngroupIcon,
 } from '@blocksuite/icons/lit';
-import { BlockFlavourIdentifier } from '@blocksuite/std';
+import {
+  BlockFlavourIdentifier,
+  type BlockStdScope,
+  ConfigExtensionFactory,
+} from '@blocksuite/std';
+import { html } from 'lit';
 
 import { ungroupCommand } from '../command';
 import { mountGroupTitleEditor } from '../text/text';
+
+export const groupTitleDataBinding = ConfigExtensionFactory<{
+  label(): string;
+  valueLabel(): string;
+  open(std: BlockStdScope, group: GroupElementModel): void;
+}>('group-title-data-binding');
+
+function activateDataAction(event: KeyboardEvent, action: () => void) {
+  if (event.isComposing || (event.key !== 'Enter' && event.key !== ' ')) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (!event.repeat) action();
+}
 
 export const groupToolbarConfig = {
   actions: [
@@ -71,7 +91,15 @@ export const groupToolbarConfig = {
       id: 'b.rename',
       tooltip: 'Rename',
       icon: EditIcon(),
-      when: ctx => ctx.getSurfaceModelsByType(GroupElementModel).length === 1,
+      when(ctx) {
+        const models = ctx.getSurfaceModelsByType(GroupElementModel);
+        return (
+          models.length === 1 &&
+          !ctx.store.readonly &&
+          !models[0].isLocked() &&
+          !hasBoundGroupTitle(ctx.store.spaceDoc, models[0].id)
+        );
+      },
       run(ctx) {
         const model = ctx.getCurrentModelByType(GroupElementModel);
         if (!model) return;
@@ -80,6 +108,61 @@ export const groupToolbarConfig = {
         if (!rootBlock) return;
 
         mountGroupTitleEditor(model, rootBlock);
+      },
+    },
+    {
+      id: 'b.link-title',
+      when(ctx) {
+        const models = ctx.getSurfaceModelsByType(GroupElementModel);
+        return (
+          !ctx.store.readonly &&
+          !!ctx.std.getOptional(groupTitleDataBinding.identifier) &&
+          models.length === 1 &&
+          !models[0].isLocked()
+        );
+      },
+      content(ctx) {
+        const binding = ctx.std.getOptional(groupTitleDataBinding.identifier);
+        const group = ctx.getCurrentModelByType(GroupElementModel);
+        if (!binding || !group) return null;
+        const label = binding.label();
+        const action = () => binding.open(ctx.std, group);
+        return html`<edgeless-tool-icon-button
+          .tooltip=${label}
+          aria-label=${label}
+          tabindex="0"
+          @click=${action}
+          @keydown=${(e: KeyboardEvent) => activateDataAction(e, action)}
+          >${LinkIcon()}</edgeless-tool-icon-button
+        >`;
+      },
+    },
+    {
+      id: 'b.edit-linked-title',
+      when(ctx) {
+        const models = ctx.getSurfaceModelsByType(GroupElementModel);
+        return (
+          !ctx.store.readonly &&
+          !!ctx.std.getOptional(groupTitleDataBinding.identifier) &&
+          models.length === 1 &&
+          !models[0].isLocked() &&
+          !!models[0].editLiveLabel
+        );
+      },
+      content(ctx) {
+        const binding = ctx.std.getOptional(groupTitleDataBinding.identifier);
+        const group = ctx.getCurrentModelByType(GroupElementModel);
+        if (!binding || !group) return null;
+        const label = binding.valueLabel();
+        const action = () => group.editLiveLabel?.();
+        return html`<edgeless-tool-icon-button
+          .tooltip=${label}
+          aria-label=${label}
+          tabindex="0"
+          @click=${action}
+          @keydown=${(e: KeyboardEvent) => activateDataAction(e, action)}
+          >${EditIcon()}</edgeless-tool-icon-button
+        >`;
       },
     },
     {

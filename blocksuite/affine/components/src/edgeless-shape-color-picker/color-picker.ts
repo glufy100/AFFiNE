@@ -2,7 +2,6 @@ import {
   type Color,
   type ColorScheme,
   DefaultTheme,
-  type LineWidth,
   type Palette,
   resolveColor,
   type ShapeProps,
@@ -73,6 +72,7 @@ export class EdgelessShapeColorPicker extends WithDisposable(
 
   readonly #pickFillColor = (e: ColorEvent) => {
     e.stopPropagation();
+    if (this.payload.fillReadOnly) return;
     this.dispatchEvent(
       new CustomEvent<PickColorEvent>('pickFillColor', {
         detail: {
@@ -88,6 +88,7 @@ export class EdgelessShapeColorPicker extends WithDisposable(
 
   readonly #pickStrokeColor = (e: ColorEvent) => {
     e.stopPropagation();
+    if (this.payload.strokeReadOnly) return;
     this.dispatchEvent(
       new CustomEvent<PickColorEvent>('pickStrokeColor', {
         detail: {
@@ -139,6 +140,12 @@ export class EdgelessShapeColorPicker extends WithDisposable(
   }
 
   #switchToCustomWith(type: ColorType) {
+    if (
+      type === 'fillColor'
+        ? this.payload.fillReadOnly
+        : this.payload.strokeReadOnly
+    )
+      return;
     batch(() => {
       this.tabType$.value = 'custom';
       this.colorType$.value = type;
@@ -187,12 +194,21 @@ export class EdgelessShapeColorPicker extends WithDisposable(
         originalStrokeColor,
         theme,
         enableCustomColor,
+        fillReadOnly,
+        strokeReadOnly,
+        widthReadOnly,
+        readOnlyLabel = 'Linked — edit source',
       },
     } = this;
 
+    const shownTab =
+      (colorType === 'fillColor' && fillReadOnly) ||
+      (colorType === 'strokeColor' && strokeReadOnly)
+        ? 'normal'
+        : tabType;
     return html`
       <editor-menu-button
-        .contentPadding="${tabType === 'normal' ? '8px' : '0px'}"
+        .contentPadding="${shownTab === 'normal' ? '8px' : '0px'}"
         @click=${stopPropagation}
         .button=${html`
           <editor-icon-button aria-label="Color" .tooltip="${'Color'}">
@@ -203,7 +219,7 @@ export class EdgelessShapeColorPicker extends WithDisposable(
         `}
       >
         <div class="pickers" data-orientation="vertical">
-          ${choose(tabType, [
+          ${choose(shownTab, [
             [
               'normal',
               () => {
@@ -228,41 +244,59 @@ export class EdgelessShapeColorPicker extends WithDisposable(
                     item => item.type,
                     ({ label, type, value, onPick, hollowCircle }) => html`
                       <div class="picker-label">${label}</div>
-                      <edgeless-color-panel
-                        aria-label="${label}"
-                        role="listbox"
-                        .hasTransparent=${false}
-                        .hollowCircle=${hollowCircle}
-                        .value=${value}
-                        .theme=${theme}
-                        .palettes=${palettes}
-                        @select=${onPick}
-                      >
-                        ${when(enableCustomColor, () => {
-                          const isCustomColor = this.#calcCustomButtonState(
-                            value,
-                            theme
-                          );
-                          const styleInfo = this.#calcCustomButtonStyle(
-                            value,
-                            isCustomColor
-                          );
-                          return html`
-                            <edgeless-color-custom-button
-                              slot="custom"
-                              style=${styleMap(styleInfo)}
-                              ?active=${isCustomColor}
-                              @click=${() => this.#switchToCustomWith(type)}
-                            ></edgeless-color-custom-button>
-                          `;
-                        })}
-                      </edgeless-color-panel>
+                      ${
+                        (type === 'fillColor' ? fillReadOnly : strokeReadOnly)
+                          ? html`<output
+                              data-testid=${'linked-style-' + type}
+                              aria-label=${label + ': ' + value + ' · ' + readOnlyLabel}
+                              class="picker"
+                            >
+                              <edgeless-color-button
+                                .color=${value}
+                                .theme=${theme}
+                                style="pointer-events:none"
+                                .hollowCircle=${hollowCircle}
+                              ></edgeless-color-button>
+                              ${readOnlyLabel}
+                            </output>`
+                          : html`
+                              <edgeless-color-panel
+                                aria-label="${label}"
+                                role="listbox"
+                                .hasTransparent=${false}
+                                .hollowCircle=${hollowCircle}
+                                .value=${value}
+                                .theme=${theme}
+                                .palettes=${palettes}
+                                @select=${onPick}
+                              >
+                                ${when(enableCustomColor, () => {
+                                  const isCustomColor =
+                                    this.#calcCustomButtonState(value, theme);
+                                  const styleInfo = this.#calcCustomButtonStyle(
+                                    value,
+                                    isCustomColor
+                                  );
+                                  return html`
+                                    <edgeless-color-custom-button
+                                      slot="custom"
+                                      style=${styleMap(styleInfo)}
+                                      ?active=${isCustomColor}
+                                      @click=${() => this.#switchToCustomWith(type)}
+                                    ></edgeless-color-custom-button>
+                                  `;
+                                })}
+                              </edgeless-color-panel>
+                            `
+                      }
                     `
                   )}
                   <div class="picker-label">Border style</div>
                   <edgeless-line-styles-panel
                     class="picker"
                     .lineSize=${strokeWidth}
+                    .widthReadOnly=${!!widthReadOnly}
+                    .widthReadOnlyLabel=${readOnlyLabel}
                     .lineStyle=${strokeStyle}
                     @select=${this.#pickStrokeStyle}
                   ></edgeless-line-styles-panel>
@@ -302,12 +336,16 @@ export class EdgelessShapeColorPicker extends WithDisposable(
   accessor payload!: {
     fillColor: string;
     strokeColor: string;
-    strokeWidth: LineWidth;
+    strokeWidth: number;
     strokeStyle: StrokeStyle;
     originalFillColor: Color;
     originalStrokeColor: Color;
     theme: ColorScheme;
     enableCustomColor: boolean;
+    fillReadOnly?: boolean;
+    strokeReadOnly?: boolean;
+    widthReadOnly?: boolean;
+    readOnlyLabel?: string;
   };
 
   @property({ attribute: false })

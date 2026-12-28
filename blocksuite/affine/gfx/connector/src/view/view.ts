@@ -110,7 +110,15 @@ export class ConnectorElementView extends GfxElementModelView<ConnectorElementMo
         const distance = connectorModel.getOffsetDistanceByPoint(center);
         newBound.center = center;
 
-        connectorModel.labelXYWH = newBound.toXYWH();
+        // Linked labels only persist the author's position along the path,
+        // not the dimensions of the projected label (even on a drag).
+        if (connectorModel.liveLabel === undefined)
+          connectorModel.labelXYWH = newBound.toXYWH();
+        else if (connectorModel.labelXYWH) {
+          const fallback = Bound.fromXYWH(connectorModel.labelXYWH);
+          fallback.center = center;
+          connectorModel.labelXYWH = fallback.toXYWH();
+        }
         connectorModel.labelOffset = {
           distance,
         };
@@ -125,7 +133,15 @@ export class ConnectorElementView extends GfxElementModelView<ConnectorElementMo
       });
     };
     const updateLabelElement = () => {
-      if (!this.model.labelXYWH || !this.model.text) {
+      const bounds = this.model.displayLabelXYWH;
+      // Static empty labels keep their editor handle during text entry.
+      const labelPresent =
+        this.model.liveLabel !== undefined || !!this.model.text;
+      if (
+        !bounds ||
+        !labelPresent ||
+        (this.model.liveLabel === undefined && !this.model.labelDisplay)
+      ) {
         // Clean up existing label element if conditions are no longer met
         if (curLabelElement) {
           this.surface.deleteLocalElement(curLabelElement);
@@ -136,7 +152,7 @@ export class ConnectorElementView extends GfxElementModelView<ConnectorElementMo
 
       const labelElement =
         curLabelElement || new LocalShapeElementModel(this.surface);
-      labelElement.xywh = serializeXYWH(...this.model.labelXYWH);
+      labelElement.xywh = serializeXYWH(...bounds);
       labelElement.index = generateKeyBetween(this.model.index, null);
 
       if (!curLabelElement) {
@@ -161,7 +177,11 @@ export class ConnectorElementView extends GfxElementModelView<ConnectorElementMo
         if (
           payload.key === 'labelXYWH' ||
           payload.key === 'text' ||
-          payload.key === 'index'
+          payload.key === 'index' ||
+          payload.key === 'labelDisplay' ||
+          payload.key === 'liveLabel' ||
+          (this.model.liveLabel !== undefined &&
+            ['path', 'xywh', 'labelOffset'].includes(payload.key))
         ) {
           updateLabelElement();
         }

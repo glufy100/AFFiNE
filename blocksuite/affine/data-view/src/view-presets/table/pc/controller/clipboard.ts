@@ -30,6 +30,8 @@ export class TableClipboardController implements ReactiveController {
     const jsonResult: JsonAreaData = area.map(row =>
       row.cells.map(cell => cell.stringValue$.value ?? '')
     );
+    if (isCut && area.some(row => row.cells.some(cell => cell.readonly$.value)))
+      return;
     if (isCut) {
       const deleteRows: string[] = [];
       for (const row of area) {
@@ -298,6 +300,19 @@ function pasteToCells(
   const srcRowLength = rows.length;
   const srcColumnLength = rows[0]?.length ?? 0;
   const targetRange = getTargetRangeFromSelection(selection, rows);
+  // Validate the whole target before changing any cell.
+  for (let i = 0; i < targetRange.row.length; i++) {
+    for (let j = 0; j < targetRange.column.length; j++) {
+      const target = table.selectionController.getCellContainer(
+        selection.groupKey,
+        targetRange.row.start + i,
+        targetRange.column.start + j
+      );
+      const cell = target?.cell$.value;
+      if (cell && cell.readonly$.value) return;
+    }
+  }
+
   for (let i = 0; i < targetRange.row.length; i++) {
     for (let j = 0; j < targetRange.column.length; j++) {
       const rowIndex = targetRange.row.start + i;

@@ -1,4 +1,11 @@
-import type { DocMode } from '@blocksuite/affine/model';
+import { notify } from '@affine/component';
+import { I18n } from '@affine/i18n';
+import {
+  type DocMode,
+  hasDatabaseDocumentAuthority,
+  hasNativeSourceDocumentAuthority,
+  hasTodoDocumentAuthority,
+} from '@blocksuite/affine/model';
 import type { DocMeta } from '@blocksuite/affine/store';
 import {
   Store,
@@ -11,15 +18,21 @@ import { nanoid } from 'nanoid';
 import { distinctUntilChanged, map, Observable, switchMap } from 'rxjs';
 import { Array as YArray, Doc as YDoc, Map as YMap, transact } from 'yjs';
 
+import type { GuardService } from '../../permissions/services/guard';
 import type { WorkspaceService } from '../../workspace';
 import type { DocPropertiesStore } from './doc-properties';
 
 export class DocsStore extends Store {
   constructor(
     private readonly workspaceService: WorkspaceService,
-    private readonly docPropertiesStore: DocPropertiesStore
+    private readonly docPropertiesStore: DocPropertiesStore,
+    private readonly guard: GuardService
   ) {
     super();
+  }
+
+  get localDatabaseAuthorityEnabled() {
+    return this.workspaceService.workspace.flavour === 'local';
   }
 
   getBlockSuiteDoc(id: string) {
@@ -317,11 +330,56 @@ export class DocsStore extends Store {
     this.workspaceService.workspace.docCollection.meta.setDocMeta(id, meta);
   }
 
+  private async assertDocLifecycleAllowed(
+    id: string,
+    lifecycle: 'trash' | 'delete'
+  ) {
+    const workspace = this.workspaceService.workspace;
+    const permission = lifecycle === 'trash' ? 'Doc_Trash' : 'Doc_Delete';
+    if (
+      !(await this.guard.can('Doc_Read', id)) ||
+      !(await this.guard.can(permission, id))
+    )
+      throw new Error('Document access unavailable');
+    const source = workspace.docCollection.getDoc(id);
+    if (!source) throw new Error('Document unavailable');
+    const stop = workspace.engine.doc.addPriority(id, 10);
+    try {
+      await workspace.engine.doc.waitForDocLoaded(
+        id,
+        AbortSignal.timeout(15000)
+      );
+      if (
+        !(await this.guard.can('Doc_Read', id)) ||
+        !(await this.guard.can(permission, id)) ||
+        workspace.docCollection.getDoc(id) !== source
+      )
+        throw new Error('Document access unavailable');
+      if (
+        hasDatabaseDocumentAuthority(source.spaceDoc) ||
+        hasTodoDocumentAuthority(source.spaceDoc) ||
+        hasNativeSourceDocumentAuthority(source.spaceDoc)
+      ) {
+        const message = hasNativeSourceDocumentAuthority(source.spaceDoc)
+          ? I18n['com.affine.linked-data.nativeSourceLifecycle']()
+          : hasTodoDocumentAuthority(source.spaceDoc)
+            ? I18n['com.affine.linked-data.todoAuthorityLifecycle']()
+            : I18n['com.affine.spreadsheet.database-release-before-delete']();
+        notify.error({ title: message });
+        throw new Error(message);
+      }
+    } finally {
+      stop();
+    }
+  }
+
   async applyDocLifecycle(
     id: string,
     lifecycle: 'trash' | 'restore' | 'delete'
   ) {
     const workspace = this.workspaceService.workspace;
+    if (lifecycle !== 'restore' && this.localDatabaseAuthorityEnabled)
+      await this.assertDocLifecycleAllowed(id, lifecycle);
     if (!workspace.engine.usesWorkspaceState) {
       if (lifecycle === 'delete') {
         const previous = workspace.docCollection.doc.getMap('spaces').get(id);
@@ -366,6 +424,13 @@ export class DocsStore extends Store {
     return this.docPropertiesStore.watchDocProperties(id).pipe(
       map(config => config?.primaryMode),
       distinctUntilChanged((p, c) => p === c)
+    );
+  }
+
+  waitForLocalDocumentWrite(id: string) {
+    return this.workspaceService.workspace.engine.doc.waitForUpdated(
+      id,
+      AbortSignal.timeout(15000)
     );
   }
 

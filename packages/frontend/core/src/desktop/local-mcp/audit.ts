@@ -4,9 +4,12 @@ import {
   validChartRanges,
 } from '@affine/core/components/spreadsheet/chart-model';
 import {
+  canvasLabelBindings,
   chartReference,
+  connectorStyleBindings,
   links,
   projections,
+  shapeStyleBindings,
 } from '@affine/core/components/spreadsheet/live-values';
 import {
   calculateSheet,
@@ -20,6 +23,7 @@ import {
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
   ConnectorElementModel,
+  FrameBlockModel,
   GroupElementModel,
 } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
@@ -67,7 +71,69 @@ export function auditDocument(store: Store) {
           action: 'Inspect the linked range and permissions.',
         }
   );
+  const surface = getSurfaceBlock(store);
   if (map) {
+    const bindings = canvasLabelBindings(map);
+    const styles = connectorStyleBindings(map);
+    const shapeStyles = shapeStyleBindings(map);
+    for (const [key] of map) {
+      if (
+        key.startsWith('connector-style:') ||
+        key.startsWith('shape-style:')
+      ) {
+        const kind = key.startsWith('shape-style:') ? 'shape' : 'connector';
+        const binding = (kind === 'shape' ? shapeStyles : styles).get(key);
+        if (!binding)
+          findings.push({
+            code: 'INVALID_STYLE_BINDING',
+            severity: 'error',
+            message: 'Malformed or excessive canvas style binding.',
+            action: 'Review the canvas property binding.',
+          });
+        else if (surface?.getElementById(binding.elementId)?.type !== kind)
+          findings.push({
+            code: 'ORPHAN_STYLE_BINDING',
+            severity: 'warning',
+            elementId: binding.elementId,
+            message: 'Bound canvas property has no matching element.',
+            action: 'Review source authority before cleaning up.',
+          });
+        continue;
+      }
+      const kind = key.startsWith('shape-label:')
+        ? 'shape'
+        : key.startsWith('connector-label:')
+          ? 'connector'
+          : key.startsWith('group-label:')
+            ? 'group'
+            : key.startsWith('frame-label:')
+              ? 'frame'
+              : undefined;
+      if (!kind) continue;
+      const elementId = key.slice((kind + '-label:').length);
+      const binding = bindings.get(elementId);
+      if (!binding || binding.kind !== kind)
+        findings.push({
+          code: 'INVALID_LABEL_BINDING',
+          severity: 'error',
+          elementId,
+          message: 'Malformed or excessive canvas label binding.',
+          action: 'Review the label binding and source of truth.',
+        });
+      else if (
+        kind === 'frame'
+          ? !(store.getModelById(elementId) instanceof FrameBlockModel)
+          : surface?.getElementById(elementId)?.type !== kind
+      )
+        findings.push({
+          code: 'ORPHAN_LABEL_BINDING',
+          severity: 'warning',
+          elementId,
+          message: 'Bound canvas label has no matching element.',
+          action:
+            'Restore the element or review its source authority before cleaning up.',
+        });
+    }
     const validLinks = new Set<string>();
     for (const link of links(map)) {
       validLinks.add('link:' + link.range);
@@ -195,7 +261,6 @@ export function auditDocument(store: Store) {
     }
     offset = page.nextOffset;
   }
-  const surface = getSurfaceBlock(store);
   for (const el of surface?.elementModels ?? []) {
     if (el instanceof GroupElementModel) {
       for (const id of el.children.keys()) {

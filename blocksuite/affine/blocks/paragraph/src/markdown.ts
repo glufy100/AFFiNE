@@ -36,6 +36,7 @@ export const ParagraphMarkdownExtension =
         !matchModels(model, [ParagraphBlockModel]) &&
         matchModels(model, [ListBlockModel])
       ) {
+        if (store.checkMutation({ kind: 'delete', blockId: model.id })) return;
         const parent = store.getParent(model);
         if (!parent) return;
         const index = parent.children.indexOf(model);

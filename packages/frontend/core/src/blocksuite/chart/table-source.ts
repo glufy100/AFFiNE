@@ -26,6 +26,12 @@ import type {
   ChartDataCell,
   ChartDataView,
 } from '../../components/spreadsheet/chart-view';
+import {
+  captureDatabaseAuthority,
+  captureDatabaseProperty,
+  captureDatabaseTitle,
+} from '../linked-data/database-write';
+import { captureSyncCell } from '../linked-data/sync-write';
 
 export type TableChartOptions = {
   sourceId: string;
@@ -226,7 +232,13 @@ export function defaultTableChart(
 
 export function tableChartData(
   store: Store,
-  options: TableChartOptions
+  options: TableChartOptions,
+  placement?: {
+    writer: string;
+    authorityEnabled?: boolean;
+    current: () => boolean;
+    authorize: () => Promise<boolean>;
+  }
 ): ChartDataView | undefined {
   const source = chartSource(store, options.sourceId, options.header);
   const model = store.getModelById(options.sourceId);
@@ -234,29 +246,21 @@ export function tableChartData(
   const { columns, read, choices: choicesByColumn } = source;
   const modelId = model.id;
   const current = () =>
-    !store.readonly && store.getModelById(model.id) === model;
+    !store.readonly &&
+    store.getModelById(model.id) === model &&
+    (placement?.current() ?? true);
   if (model.flavour === 'affine:table') {
     const table = model as TableBlockModel;
     const cell = (row: string, column: string): ChartDataCell => {
+      const edit = captureSyncCell(table, row, column, current);
       return {
-        value: read(row, column),
-        write: store.readonly
-          ? undefined
-          : value => {
-              if (
-                !current() ||
-                !table.props.rows[row] ||
-                !table.props.columns[column]
-              )
-                return false;
-              const entry = table.props.cells[`${row}:${column}`];
-              if (entry) entry.text.replace(0, entry.text.length, value);
-              else
-                table.props.cells[`${row}:${column}`] = {
-                  text: new Text(value),
-                };
-              return true;
-            },
+        value: edit.value,
+        write: edit.writable()
+          ? placement
+            ? async value =>
+                (await placement.authorize()) && edit.write(edit.value, value)
+            : value => edit.write(edit.value, value)
+          : undefined,
       };
     };
     return {
@@ -266,19 +270,29 @@ export function tableChartData(
         name: String(index + (options.header ? 2 : 1)),
         cells: columns.map(column => cell(row, column.id)),
       })),
-      add: store.readonly
+      add: !current()
         ? undefined
         : () => {
-            if (current()) {
-              const manager = new TableDataManager(table);
-              manager.addRow(manager.rows$.value.length - 1);
-            }
+            const add = () => {
+              if (current()) {
+                const manager = new TableDataManager(table);
+                manager.addRow(manager.rows$.value.length - 1);
+              }
+            };
+            if (placement)
+              void placement
+                .authorize()
+                .then(allowed => {
+                  if (allowed) add();
+                })
+                .catch(() => {});
+            else add();
           },
     };
   }
   const database = model as DatabaseBlockModel;
   const data = new DatabaseBlockDataSource(database);
-  const readonly = data.readonly$.value;
+  const readonly = store.readonly;
   const byId = new Map(
     database.props.columns.map(column => [column.id, column])
   );
@@ -289,35 +303,54 @@ export function tableChartData(
     const child = children.get(row);
     const isCurrent = () =>
       current() &&
-      !data.readonly$.value &&
+      !store.readonly &&
       Boolean(child && store.getParent(child)?.id === modelId);
-    if (columnId === primary)
+    if (columnId === primary) {
+      const edit = captureDatabaseTitle(database, row, isCurrent);
       return {
         value,
-        write: next => {
-          if (!isCurrent() || !child?.text) return false;
-          child.text.replace(0, child.text.length, next);
-          return true;
-        },
+        write: edit.writable() ? next => edit.write(next) : undefined,
       };
+    }
     const kind = byId.get(columnId)?.type;
-    const update = (next: unknown) => {
-      if (
-        !isCurrent() ||
-        !database.props.columns.some(
-          column => column.id === columnId && column.type === kind
+    const edit = captureDatabaseProperty(
+      database,
+      row,
+      columnId,
+      isCurrent,
+      placement?.writer ?? 'chart-database',
+      data
+    );
+    const capture = placement?.authorityEnabled
+      ? captureDatabaseAuthority(
+          database,
+          row,
+          columnId,
+          placement.writer,
+          isCurrent
         )
-      )
-        return false;
-      data.cellValueChange(row, columnId, next);
-      return true;
-    };
+      : undefined;
+    const authority =
+      placement && capture?.writable()
+        ? {
+            selected: capture.selected,
+            toggle: async () =>
+              (await placement.authorize()) && capture.toggle(),
+          }
+        : undefined;
+    if (!edit.writable()) return { value, authority };
+    const update = placement
+      ? async (next: unknown) =>
+          (await placement.authorize()) && edit.write(next)
+      : (next: unknown) => edit.write(next);
     switch (kind) {
       case 'number':
+      case 'progress':
         return {
           value,
+          authority,
           write: next => {
-            if (!next.trim()) return update(null);
+            if (!next.trim()) return update(kind === 'progress' ? 0 : null);
             const numeric = chartNumber(next);
             return numeric !== undefined && update(numeric);
           },
@@ -325,12 +358,14 @@ export function tableChartData(
       case 'checkbox':
         return {
           value: String(value === I18n['com.affine.spreadsheet.yes']()),
+          authority,
           type: 'checkbox',
           write: next => update(next === 'true'),
         };
       case 'date':
         return {
           value,
+          authority,
           type: 'date',
           write: next => {
             if (!next) return update(null);
@@ -354,13 +389,7 @@ export function tableChartData(
       case 'rich-text':
         return {
           value,
-          write: next => {
-            if (!isCurrent()) return false;
-            const raw = database.props.cells[row]?.[columnId]?.value;
-            if (raw instanceof Text) raw.replace(0, raw.length, next);
-            else return update(new Text(next));
-            return true;
-          },
+          write: next => update(next),
         };
       default:
         return { value };
@@ -376,7 +405,7 @@ export function tableChartData(
     add: readonly
       ? undefined
       : () => {
-          if (current() && !data.readonly$.value) data.rowAdd('end');
+          if (current() && !store.readonly) data.rowAdd('end');
         },
   };
 }

@@ -4,6 +4,7 @@ import {
 } from '@blocksuite/affine-ext-loader';
 
 import { EdgelessSurfaceBlockAdapterExtensions } from './adapters';
+import { CanvasBindingPolicyExtension } from './binding-policy';
 import { SurfaceBlockSchemaExtension } from './surface-model';
 
 export class SurfaceStoreExtension extends StoreExtensionProvider {
@@ -12,6 +13,7 @@ export class SurfaceStoreExtension extends StoreExtensionProvider {
   override setup(context: StoreExtensionContext) {
     super.setup(context);
     context.register(SurfaceBlockSchemaExtension);
+    context.register(CanvasBindingPolicyExtension);
     context.register(EdgelessSurfaceBlockAdapterExtensions);
   }
 }

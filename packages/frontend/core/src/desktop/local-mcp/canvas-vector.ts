@@ -40,6 +40,8 @@ import {
   connectorCrossingPaths,
   ConnectorElementModel,
   ConnectorMode,
+  FrameBlockModel,
+  GroupElementModel,
   NoteDisplayMode,
   PointStyle,
   ShapeElementModel,
@@ -251,6 +253,29 @@ export function vectorDiagram(
     box: Box
   ): number {
     const { x, y, width, height } = box;
+    if (block.flavour === 'affine:component-instance') {
+      // Detached export does not acquire the canonical group. This
+      // deliberately never rasterizes a cached private source projection.
+      append(parent, 'rect', {
+        ...box,
+        fill: '#f8fafc',
+        stroke: '#94a3b8',
+        rx: 5,
+      });
+      append(
+        parent,
+        'text',
+        {
+          x: x + 12,
+          y: y + Math.min(height - 2, 24),
+          fill: ink,
+          'font-size': 12,
+        },
+        'Linked component (reference)'
+      );
+      warnings.push({ elementId: block.id, code: 'COMPONENT_REFERENCE_ONLY' });
+      return height;
+    }
     if (block.flavour === linkedDataFlavour) {
       const view = block as LinkedDataModel;
       const { source } = view.props;
@@ -466,7 +491,9 @@ export function vectorDiagram(
         frameLayer,
         'text',
         { x, y: y - 9, 'font-size': 15, fill: ink },
-        String(props.title ?? '')
+        block instanceof FrameBlockModel
+          ? block.displayTitle
+          : String(props.title ?? '')
       );
       continue;
     }
@@ -532,6 +559,32 @@ export function vectorDiagram(
     }
   }
   for (const el of surface.elementModels) {
+    if (el instanceof GroupElementModel) {
+      const title = el.displayTitle;
+      const { x, y, w } = el;
+      if (title && [x, y, w].every(Number.isFinite)) {
+        const width = Math.min(480, Math.max(80, w));
+        const labelBox = { x, y: y - 24, width, height: 24 };
+        if (visible(labelBox)) {
+          include(x, y - 24);
+          include(x + width, y);
+          append(
+            shapes,
+            'text',
+            {
+              x,
+              y: y - 6,
+              'font-size': 14,
+              'font-weight': 600,
+              fill: ink,
+              'data-element-id': el.id,
+            },
+            title.slice(0, Math.floor(width / 7))
+          );
+        }
+      }
+      continue;
+    }
     if (el.type === 'connector' || el.type === 'group') continue;
     const box = { x: el.x, y: el.y, width: el.w, height: el.h };
     const { x, y, width: w, height: h } = box;
@@ -566,15 +619,16 @@ export function vectorDiagram(
       });
       continue;
     }
-    if (el.type === 'shape') {
+    if (el instanceof ShapeElementModel) {
       const style = {
-        fill:
-          get('filled') === false ? 'none' : color(get('fillColor'), '#f1f5fb'),
+        fill: !el.displayFilled
+          ? 'none'
+          : color(el.displayFillColor, '#f1f5fb'),
         stroke:
           get('strokeStyle') === 'none'
             ? 'none'
-            : color(get('strokeColor'), '#495565'),
-        'stroke-width': Number(get('strokeWidth') ?? 2),
+            : color(el.displayStrokeColor, '#495565'),
+        'stroke-width': el.displayStrokeWidth,
         'stroke-dasharray': get('strokeStyle') === 'dash' ? '8 5' : 'none',
       };
       const shape = get('shapeType');
@@ -646,20 +700,23 @@ export function vectorDiagram(
       warnings.push({ elementId: el.id, code: 'MISSING_ENDPOINT' });
       continue;
     }
+    const label =
+      el.liveLabel !== undefined || el.labelDisplay ? el.displayLabelText : '';
+    const [labelWidth, labelHeight] = label ? el.labelSize : [0, 0];
     const curve =
       el.mode === ConnectorMode.Curve ? getBezierParameters(path) : null;
     const points = (curve ?? path).map(p => [p[0], p[1]]);
     const last = points.length - 1;
-    const len = el.arrowSize ?? el.strokeWidth * 7.5;
+    const len = el.arrowSize ?? el.displayStrokeWidth * 7.5;
     for (const [x, y] of points) include(x, y);
     if (crop) {
       // A viewBox clips pixels only. Drop unrelated paths and their text from
       // the file itself, including on very wide diagrams.
       const pad = Math.max(
         2 * len,
-        el.strokeWidth,
-        el.labelXYWH?.[2] ?? 0,
-        el.labelXYWH?.[3] ?? 0
+        el.displayStrokeWidth,
+        labelWidth,
+        labelHeight
       );
       if (
         points.every(([x]) => x + pad < crop.x) ||
@@ -669,12 +726,12 @@ export function vectorDiagram(
       )
         continue;
     }
-    const stroke = color(el.stroke, '#475569');
+    const stroke = color(el.displayStroke, '#475569');
     const group = append(edges, 'g', { 'data-element-id': el.id });
     const style = {
       stroke,
       fill: 'none',
-      'stroke-width': el.strokeWidth,
+      'stroke-width': el.displayStrokeWidth,
       'stroke-linejoin': 'round',
     };
     append(group, 'path', {
@@ -692,7 +749,7 @@ export function vectorDiagram(
             points.slice(1).join(' '),
       ...style,
       'stroke-dasharray': el.dotted
-        ? `1 ${Math.max(4, el.strokeWidth * 2)}`
+        ? `1 ${Math.max(4, el.displayStrokeWidth * 2)}`
         : el.strokeStyle === 'dash'
           ? '12 12'
           : 'none',
@@ -726,15 +783,15 @@ export function vectorDiagram(
           ].join(' '),
         });
     }
-    if (!el.labelDisplay || !el.text?.length) continue;
+    if (!label) continue;
     const distance = el.labelOffset?.distance ?? 0.5;
     const center = curve
       ? getBezierPoint(curve, distance)
       : Polyline.pointAt(path, distance);
     if (!center) continue;
     const [cx, cy] = center;
-    const width = el.labelXYWH?.[2] ?? 80,
-      height = el.labelXYWH?.[3] ?? 24;
+    const width = labelWidth,
+      height = labelHeight;
     if (!visible({ x: cx - width / 2, y: cy - height / 2, width, height }))
       continue;
     include(cx - width / 2, cy - height / 2);
@@ -747,19 +804,29 @@ export function vectorDiagram(
       rx: 4,
       fill: '#fff',
     });
-    append(
-      group,
-      'text',
-      {
-        x: cx,
-        y: cy,
-        fill: ink,
-        'text-anchor': 'middle',
-        'dominant-baseline': 'central',
-        'font-size': 16,
-      },
-      el.text.toString()
-    );
+    const wrapped =
+      el.liveLabel !== undefined
+        ? lines(label, 16, Math.max(1, width - 12))
+        : [label];
+    const maxLines = Math.max(1, Math.floor((height - 8) / 18));
+    const shown = wrapped.slice(0, maxLines);
+    if (wrapped.length > shown.length)
+      shown[shown.length - 1] =
+        (shown[shown.length - 1] ?? '').slice(0, -1) + '…';
+    for (const [index, text] of shown.entries())
+      append(
+        group,
+        'text',
+        {
+          x: cx,
+          y: cy + (index - (shown.length - 1) / 2) * 18,
+          fill: ink,
+          'text-anchor': 'middle',
+          'dominant-baseline': 'central',
+          'font-size': 16,
+        },
+        text
+      );
   }
   if (store.spaceDoc.share.has(spreadsheetKey)) {
     const map = spreadsheetMap(store.spaceDoc);

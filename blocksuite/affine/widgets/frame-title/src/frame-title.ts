@@ -220,14 +220,21 @@ export class AffineFrameTitle extends SignalWatcher(
     this._zoom = gfx.viewport.zoom;
 
     const updateTitle = () => {
-      this._frameTitle = this.model.props.title.toString().trim();
+      this._frameTitle = this.model.displayTitle
+        .replace(/[\r\n]+/g, ' ')
+        .trim();
     };
     _disposables.add(() => {
       this.model.props.title.yText.unobserve(updateTitle);
     });
     this.model.props.title.yText.observe(updateTitle);
+    _disposables.add(
+      this.model.propsUpdated.subscribe(({ key }) => {
+        if (key === 'liveLabel' || key === 'title') updateTitle();
+      })
+    );
 
-    this._frameTitle = this.model.props.title.toString().trim();
+    this._frameTitle = this.model.displayTitle.replace(/[\r\n]+/g, ' ').trim();
     this._xywh = this.model.xywh;
   }
 

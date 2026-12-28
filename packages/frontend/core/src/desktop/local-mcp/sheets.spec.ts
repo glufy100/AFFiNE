@@ -6,6 +6,7 @@ import type { Store } from '@blocksuite/affine/store';
 import { describe, expect, it } from 'vitest';
 import { Doc } from 'yjs';
 
+import { setSourceExclusive } from '../../components/spreadsheet/live-values';
 import type { Args } from './access';
 import { sheetTool } from './sheets';
 
@@ -49,6 +50,31 @@ describe('local MCP spreadsheet', () => {
     ).toThrow('boolean');
     expect(() => write([edit, { cell: 'XFE1', value: 4 }])).toThrow('address');
     expect(spreadsheetMap(spaceDoc).toJSON()).toEqual({ A1: '1', B1: 'old' });
+  });
+
+  it('refuses canonical MCP edits and CSV imports when a different view owns the cell', () => {
+    const { spaceDoc, write, read, importCsv } = fixture();
+    write([
+      { cell: 'A1', value: 'original' },
+      { cell: 'B1', value: 'other' },
+    ]);
+    const map = spreadsheetMap(spaceDoc);
+    setSourceExclusive(map, 'A1', true, 'shape:authoritative');
+    expect(read('A1')).toMatchObject({
+      cells: [{ authority: 'other' }],
+    });
+    expect(() =>
+      write([
+        { cell: 'B1', value: 'new' },
+        { cell: 'A1', value: 'no' },
+      ])
+    ).toThrow('source of truth');
+    expect(() => importCsv('no;other', 'A1')).toThrow('source of truth');
+    expect(map.get('A1')).toBe('original');
+    expect(map.get('B1')).toBe('other');
+    setSourceExclusive(map, 'A1', true, 'sheet');
+    expect(() => write([{ cell: 'A1', value: 'yes' }])).not.toThrow();
+    expect(map.get('A1')).toBe('yes');
   });
 
   it('uses the editor formula engine, checkbox format and CSV quoting', () => {

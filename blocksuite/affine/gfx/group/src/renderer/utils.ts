@@ -16,7 +16,7 @@ import {
 } from './consts';
 
 export function titleRenderParams(group: GroupElementModel, zoom: number) {
-  let text = group.title.toString().trim();
+  let text = group.displayTitle.replace(/[\r\n]+/g, ' ').trim();
   const font = getGroupTitleFont(zoom);
   const lineWidth = getLineWidth(text, font);
   const lineHeight = getLineHeight(

@@ -1,4 +1,13 @@
 import {
+  canvasLabelBindings,
+  connectorStyleBindings,
+  shapeStyleBindings,
+} from '@affine/core/components/spreadsheet/live-values';
+import {
+  spreadsheetKey,
+  spreadsheetMap,
+} from '@affine/core/modules/doc/spreadsheet-storage';
+import {
   ConnectorElementModel,
   GroupElementModel,
   ShapeElementModel,
@@ -28,6 +37,9 @@ export function exportCanvasComponent(
   const surface = surfaceOf(store);
   const selected = new Set<string>();
   const warnings: string[] = [];
+  const bindings = store.spaceDoc.share.has(spreadsheetKey)
+    ? canvasLabelBindings(spreadsheetMap(store.spaceDoc))
+    : new Map();
   for (const id of args.elementIds) {
     const model = surface.getElementById(id);
     if (!model)
@@ -56,6 +68,24 @@ export function exportCanvasComponent(
       selectedShapes.has(e.source.id) &&
       selectedShapes.has(e.target.id)
   );
+  if (
+    store.spaceDoc.share.has(spreadsheetKey) &&
+    [...connectorStyleBindings(spreadsheetMap(store.spaceDoc)).values()].some(
+      binding => links.some(link => link.id === binding.elementId)
+    )
+  )
+    warnings.push(
+      'Live connector styles were reduced to authored styles; references and projected values were omitted.'
+    );
+  if (
+    store.spaceDoc.share.has(spreadsheetKey) &&
+    [...shapeStyleBindings(spreadsheetMap(store.spaceDoc)).values()].some(
+      binding => shapes.some(shape => shape.id === binding.elementId)
+    )
+  )
+    warnings.push(
+      'Live shape styles were reduced to authored styles; references and projected values were omitted.'
+    );
   for (const id of selected) {
     const e = surface.getElementById(id);
     if (
@@ -64,6 +94,15 @@ export function exportCanvasComponent(
     )
       warnings.push('A non-shape member or external connector was omitted.');
   }
+  if (
+    [...selected, ...shapes.map(e => e.id), ...links.map(e => e.id)].some(id =>
+      bindings.has(id)
+    ) ||
+    args.elementIds.some(id => bindings.has(id))
+  )
+    warnings.push(
+      'Live canvas labels were reduced to their static fallback; references and projected values were omitted.'
+    );
   if (shapes.length + links.length > 150)
     throw new McpError('Component exceeds batch limit.', 'CANVAS_LIMIT');
   const sourceX = Math.min(...shapes.map(e => e.x)),

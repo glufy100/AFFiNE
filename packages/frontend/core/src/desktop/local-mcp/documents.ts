@@ -1,11 +1,10 @@
-import { shapeLabelBindings } from '@affine/core/components/spreadsheet/live-values';
 import { hasSpreadsheetCells } from '@affine/core/components/spreadsheet/model';
 import {
   spreadsheetKey,
   spreadsheetMap,
 } from '@affine/core/modules/doc/spreadsheet-storage';
 import type { LocalMcpCall } from '@affine/electron-api';
-import { SHAPE_PRESETS, ShapeElementModel } from '@blocksuite/affine/model';
+import { SHAPE_PRESETS } from '@blocksuite/affine/model';
 import { type Store, Text } from '@blocksuite/affine/store';
 
 import {
@@ -13,12 +12,11 @@ import {
   assertReadableNow,
   assertVisible,
   McpError,
-  previewOnly,
   withPage,
 } from './access';
 import { batchDocuments } from './batch-documents';
 import { editNote, walk } from './blocks';
-import { canvasTool, surfaceOf } from './canvas';
+import { canvasTool } from './canvas';
 import { exportCanvasComponent, parseDrawioCanvas } from './canvas-component';
 import {
   chartTool,
@@ -176,69 +174,117 @@ async function dispatch(access: Access, call: LocalMcpCall) {
   const { docs, guard, session } = access;
   access.check();
   switch (call.name) {
-    case 'bind_canvas_label': {
-      const args = call.args;
-      const link = args.action === 'link';
-      if (link && (!args.sourceDocId || !args.cell))
-        throw new McpError('Provide a source page and cell.', 'INVALID_SOURCE');
-      const source = args.sourceDocId;
-      if (link && source) {
-        assertVisible(access, source);
-        if (!(await access.guard.can('Doc_Read', source)))
-          throw new McpError('Source unavailable.', 'SOURCE_INACCESSIBLE');
-      }
-      return withPage(
+    case 'list_canvas_group_members':
+      return (await import('./group-member')).listCanvasGroupMembers(
         access,
-        args.docId,
-        store => {
-          const preview = previewOnly(store, args);
-          const shape = surfaceOf(store).getElementById(args.elementId);
-          if (!(shape instanceof ShapeElementModel) || shape.isLocked())
-            throw new McpError('Select an unlocked shape.', 'INVALID_TARGET');
-          if (link && source) {
-            assertVisible(access, source);
-            if (!access.guard.can$('Doc_Read', source).value)
-              throw new McpError('Source unavailable.', 'SOURCE_INACCESSIBLE');
-          }
-          const current = store.spaceDoc.share.has(spreadsheetKey)
-            ? spreadsheetMap(store.spaceDoc)
-            : undefined;
-          const key = 'shape-label:' + shape.id;
-          if (
-            link &&
-            current &&
-            !current.has(key) &&
-            shapeLabelBindings(current).size >= 100
-          )
-            throw new McpError('Too many linked shape labels.', 'CANVAS_LIMIT');
-          const binding = link
-            ? {
-                sourceDocId: source,
-                cell: args.cell,
-                prefix: args.prefix,
-                suffix: args.suffix,
-              }
-            : null;
-          if (!preview)
-            store.spaceDoc.transact(() => {
-              if (binding)
-                spreadsheetMap(store.spaceDoc).set(
-                  key,
-                  JSON.stringify(binding)
-                );
-              else current?.delete(key);
-            });
-          return {
-            docId: args.docId,
-            elementId: shape.id,
-            preview,
-            revision: revisionOf(store.spaceDoc),
-            binding,
-          };
-        },
-        true
+        call.args
       );
-    }
+    case 'change_canvas_group_member':
+      return (await import('./group-member')).changeCanvasGroupMember(
+        access,
+        call.args
+      );
+    case 'inspect_canvas_group_linked_cell':
+      return (await import('./group-member')).inspectCanvasGroupLinkedCell(
+        access,
+        call.args
+      );
+    case 'change_canvas_group_linked_cell':
+      return (await import('./group-member')).changeCanvasGroupLinkedCell(
+        access,
+        call.args
+      );
+    case 'inspect_canvas_group':
+      return (await import('./group-instance')).inspectCanvasGroup(
+        access,
+        call.args
+      );
+    case 'inspect_canvas_group_instance':
+      return (await import('./group-instance')).inspectCanvasGroupInstance(
+        access,
+        call.args
+      );
+    case 'place_canvas_group_instance':
+      return (await import('./group-instance')).placeCanvasGroupInstance(
+        access,
+        call.args
+      );
+    case 'inspect_native_source_lock':
+      return (await import('./native-source-lock')).inspectNativeSourceLock(
+        access,
+        call.args
+      );
+    case 'change_native_source_lock':
+      return (await import('./native-source-lock')).changeNativeSourceLock(
+        access,
+        call.args
+      );
+    case 'list_native_source_locks':
+      return (await import('./native-source-lock')).listNativeSourceLocks(
+        access,
+        call.args
+      );
+    case 'inspect_pinned_database_cell':
+      return (await import('./pinned-database-cell')).inspectPinnedDatabaseCell(
+        access,
+        call.args
+      );
+    case 'change_pinned_database_cell':
+      return (await import('./pinned-database-cell')).changePinnedDatabaseCell(
+        access,
+        call.args
+      );
+    case 'inspect_todo_representation':
+      return (await import('./todo-representation')).inspectTodoRepresentation(
+        access,
+        call.args
+      );
+    case 'change_todo_representation':
+      return (await import('./todo-representation')).changeTodoRepresentation(
+        access,
+        call.args
+      );
+    case 'list_todo_authorities':
+      return (await import('./todo-representation')).listTodoAuthorities(
+        access,
+        call.args
+      );
+    case 'recover_todo_authority':
+      return (await import('./todo-representation')).recoverTodoAuthority(
+        access,
+        call.args
+      );
+    case 'inspect_database_representation':
+      return (
+        await import('./database-representation')
+      ).inspectDatabaseRepresentation(access, call.args);
+    case 'change_database_representation':
+      return (
+        await import('./database-representation')
+      ).changeDatabaseRepresentation(access, call.args);
+    case 'list_database_authorities':
+      return (
+        await import('./database-representation')
+      ).listDatabaseAuthorities(access, call.args);
+    case 'recover_database_authority':
+      return (
+        await import('./database-representation')
+      ).recoverDatabaseAuthority(access, call.args);
+    case 'bind_shape_property':
+      return (await import('./connector-style-binding')).bindShapeProperty(
+        access,
+        call.args
+      );
+    case 'bind_connector_property':
+      return (await import('./connector-style-binding')).bindConnectorProperty(
+        access,
+        call.args
+      );
+    case 'bind_canvas_label':
+      return (await import('./shape-binding')).bindCanvasLabel(
+        access,
+        call.args
+      );
     case 'list_canvas_presets': {
       const q = call.args.query?.toLowerCase() ?? '';
       return {
@@ -263,6 +309,26 @@ async function dispatch(access: Access, call: LocalMcpCall) {
       throw new McpError('Use the local MCP transport for discovery.');
     case 'list_history':
       return { results: session?.entries ?? [] };
+    case 'list_document_changes':
+      return (await import('./document-changes')).listDocumentChanges(
+        access,
+        call.args
+      );
+    case 'create_report_template':
+      return (await import('./report-template')).createReportTemplate(
+        access,
+        call.args
+      );
+    case 'inspect_cell_representation':
+      return (await import('./cell-representation')).inspectCellRepresentation(
+        access,
+        call.args
+      );
+    case 'change_cell_representation':
+      return (await import('./cell-representation')).changeCellRepresentation(
+        access,
+        call
+      );
     case 'batch_documents':
       return batchDocuments(access, call);
     case 'undo_change': {

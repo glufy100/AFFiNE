@@ -24,8 +24,13 @@ export class AffineKeyboardToolbarWidget extends WidgetComponent<RootBlockModel>
 
   private _initialInputMode: string = '';
 
-  get keyboard(): VirtualKeyboardProviderWithAction & { fallback?: boolean } {
-    const provider = this.std.get(VirtualKeyboardProvider);
+  get keyboard():
+    | (VirtualKeyboardProviderWithAction & { fallback?: boolean })
+    | undefined {
+    // The mobile user agent can also be running the desktop web edition
+    // (which deliberately has no native virtual-keyboard capability).
+    const provider = this.std.getOptional(VirtualKeyboardProvider);
+    if (!provider) return;
     if (isVirtualKeyboardProviderWithAction(provider)) return provider;
 
     return {
@@ -61,6 +66,11 @@ export class AffineKeyboardToolbarWidget extends WidgetComponent<RootBlockModel>
   override connectedCallback(): void {
     super.connectedCallback();
 
+    // A host without the optional capability cannot show a keyboard toolbar.
+    // Do not install fallback input-mode handlers in that environment.
+    const keyboard = this.keyboard;
+    if (!keyboard) return;
+
     this.disposables.add(
       effect(() => {
         this._show$.value = this.std.event.active$.value;
@@ -68,7 +78,7 @@ export class AffineKeyboardToolbarWidget extends WidgetComponent<RootBlockModel>
     );
 
     const rootComponent = this.block?.rootComponent;
-    if (rootComponent && this.keyboard.fallback) {
+    if (rootComponent && keyboard.fallback) {
       this._initialInputMode = rootComponent.inputMode;
       this.disposables.add(() => {
         rootComponent.inputMode = this._initialInputMode;
@@ -107,11 +117,13 @@ export class AffineKeyboardToolbarWidget extends WidgetComponent<RootBlockModel>
     if (!this._show$.value) return nothing;
 
     if (!this.block?.rootComponent) return nothing;
+    const keyboard = this.keyboard;
+    if (!keyboard) return nothing;
 
     return html`<blocksuite-portal
       .shadowDom=${false}
       .template=${html`<affine-keyboard-toolbar
-        .keyboard=${this.keyboard}
+        .keyboard=${keyboard}
         .config=${this.config}
         .rootComponent=${this.block.rootComponent}
       ></affine-keyboard-toolbar>`}

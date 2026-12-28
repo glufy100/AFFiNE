@@ -6,13 +6,14 @@ import {
 import type { Editor } from '@affine/core/modules/editor';
 import { I18n } from '@affine/i18n';
 import {
+  address,
   coordinates,
   sheetCalculator as calculate,
 } from '@affine/reader/spreadsheet';
 import type { Doc as YDoc, Map as YMap } from 'yjs';
 
 import { formulaLibrary, formulaNames } from './formula-functions';
-import { projections } from './live-values';
+import { links, projections } from './live-values';
 export {
   address,
   columnName,
@@ -25,7 +26,7 @@ export { defaultViewKey };
 
 export type SheetMap = YMap<string>;
 
-type SpreadsheetEditor = { doc: { yDoc: YDoc } };
+type SpreadsheetEditor = { doc: { yDoc: YDoc; id?: string } };
 
 // The default view belongs to the document. Selection and scroll position
 // belong to each editor, so two open tabs can show different parts of a sheet.
@@ -151,6 +152,27 @@ export function calculateSheet(
   includeLinks = true
 ) {
   const view = includeLinks ? projections(map) : undefined;
+  const referenceErrorCells = new Set(view?.referenceErrors);
+  // A pinned relation may exist without an authorized mounted source
+  // (closed editor, source denied, or an intentionally one-hop calculation).
+  // Its unprojected cells are unavailable, never silently empty/raw values.
+  let remaining = 50000;
+  for (const link of links(map)) {
+    if (!Object.hasOwn(link, 'rowIds')) continue;
+    const [first, last = first, ...rest] = link.range.toUpperCase().split(':');
+    const a = coordinates(first),
+      b = coordinates(last);
+    if (!a || !b || rest.length || a.row > b.row || a.column > b.column)
+      continue;
+    const size = (b.row - a.row + 1) * (b.column - a.column + 1);
+    if (size > remaining) continue;
+    remaining -= size;
+    for (let row = a.row; row <= b.row; row++)
+      for (let column = a.column; column <= b.column; column++) {
+        const cell = address(row, column);
+        if (!view?.cells.has(cell)) referenceErrorCells.add(cell);
+      }
+  }
   const calc = sheetCalculator(
     cell => {
       const value = view?.cells.get(cell);
@@ -160,18 +182,27 @@ export function calculateSheet(
         : value;
     },
     () =>
-      view?.cells.size
-        ? new Set([...map.keys(), ...view.cells.keys()])
+      view?.cells.size || referenceErrorCells.size
+        ? new Set([
+            ...map.keys(),
+            ...(view?.cells.keys() ?? []),
+            ...referenceErrorCells,
+          ])
         : map.keys(),
-    format
+    format,
+    cell => referenceErrorCells.has(cell)
   );
-  return Object.assign(calc, { source: (id: string) => view?.sources.get(id) });
+  return Object.assign(calc, {
+    source: (id: string) => view?.sources.get(id),
+    referenceErrorCells,
+  });
 }
 
 export function sheetCalculator(
   read: (cell: string) => string | undefined,
   populatedKeys?: () => Iterable<string>,
-  format: 'display' | 'raw' = 'raw'
+  format: 'display' | 'raw' = 'raw',
+  referenceError?: (cell: string) => boolean
 ) {
   return calculate(
     read,
@@ -184,6 +215,7 @@ export function sheetCalculator(
               : I18n['com.affine.spreadsheet.result.false'](),
           error: code => formulaErrors[code](),
         }
-      : undefined
+      : undefined,
+    referenceError
   );
 }

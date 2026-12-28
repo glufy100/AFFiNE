@@ -256,9 +256,20 @@ export function mountCanvasCharts(
     const node = document.createElement('section');
     node.className = 'spreadsheet-canvas-card spreadsheet-canvas-chart';
     node.dataset.chartKey = key;
-    node.contentEditable = 'false';
+    // The edgeless background already is a non-editable island. An explicit
+    // contenteditable=false ancestor around a shadow-root input prevents
+    // Chromium from dispatching text edits in that island. Preserve the
+    // explicit boundary when the actual layer is editable (or in Tableur).
+    if (view === 'sheet' || layer.isContentEditable)
+      node.contentEditable = 'false';
     const content = document.createElement('affine-chart-view');
     content.toggleAttribute('floating', true);
+    if (view === 'canvas') {
+      for (const element of [node, content]) {
+        element.style.userSelect = 'text';
+        element.style.setProperty('-webkit-user-select', 'text');
+      }
+    }
     node.append(content);
     const card: ChartCard = { node, content };
 
@@ -382,6 +393,12 @@ export function mountCanvasCharts(
       'dblclick',
       'keydown',
       'keyup',
+      'beforeinput',
+      'textInput',
+      'copy',
+      'cut',
+      'paste',
+      'wheel',
       'touchstart',
       'touchmove',
       'touchend',
@@ -405,7 +422,16 @@ export function mountCanvasCharts(
       card.content.chart = {
         snapshot,
         referenceName: I18n['com.affine.spreadsheet.cell'](),
-        readData: () => sheetChartData(map, key, chart, readonly),
+        readData: () =>
+          sheetChartData(
+            map,
+            key,
+            chart,
+            readonly,
+            () => !readonly && map.has(key) && !!readPlacement(map, key, view),
+            'chart:' + view + ':' + key
+          ),
+
         settings:
           edit && !chartReference(map, key) && chart.kind === 'range'
             ? section => edit.show(key, chart.options, undefined, section)

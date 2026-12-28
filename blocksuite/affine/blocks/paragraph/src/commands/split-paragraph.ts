@@ -26,6 +26,14 @@ export const splitParagraphCommand: Command<
   const model = store.getBlock(blockId)?.model;
   if (!model || !matchModels(model, [ParagraphBlockModel])) return;
 
+  if (
+    store.checkMutation({
+      kind: 'update',
+      blockId: model.id,
+      properties: ['text'],
+    })
+  )
+    return;
   const inlineEditor = getInlineEditorByModel(std, model);
   const range = inlineEditor?.getInlineRange();
   if (!range) return;

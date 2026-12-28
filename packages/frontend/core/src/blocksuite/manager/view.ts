@@ -1,5 +1,6 @@
 import type { ReactToLit } from '@affine/component';
 import { ChartViewExtension } from '@affine/core/blocksuite/chart/view';
+import { ComponentInstanceViewExtension } from '@affine/core/blocksuite/group-instance/view';
 import { LinkedDataViewExtension } from '@affine/core/blocksuite/linked-data/view';
 import { AIViewExtension } from '@affine/core/blocksuite/view-extensions/ai';
 import { CloudViewExtension } from '@affine/core/blocksuite/view-extensions/cloud';
@@ -91,6 +92,7 @@ class ViewProvider {
       ...getInternalViewExtensions(),
       LinkedDataViewExtension,
       ChartViewExtension,
+      ComponentInstanceViewExtension,
 
       AffineThemeViewExtension,
       AffineEditorViewExtension,

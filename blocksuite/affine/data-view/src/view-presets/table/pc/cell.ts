@@ -70,7 +70,9 @@ export class TableViewCellContainer extends SignalWatcher(
     if (selectionView) {
       const selection = selectionView.selection;
       const shouldEnterEditMode =
-        editing && this.cell?.beforeEnterEditMode() !== false;
+        editing &&
+        !this.cell$.value.readonly$.value &&
+        this.cell?.beforeEnterEditMode() !== false;
       if (selection && this.isSelected(selection) && shouldEnterEditMode) {
         selectionView.selection = TableViewAreaSelection.create({
           groupKey: this.groupKey,
@@ -109,7 +111,7 @@ export class TableViewCellContainer extends SignalWatcher(
     super.connectedCallback();
     this._disposables.addFromEvent(this, 'click', () => {
       if (!this.isEditing$.value) {
-        this.selectCurrentCell(!this.column.readonly$.value);
+        this.selectCurrentCell(!this.cell$.value.readonly$.value);
       }
     });
   }

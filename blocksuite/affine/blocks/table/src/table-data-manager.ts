@@ -1,4 +1,8 @@
-import type { TableBlockModel, TableCell } from '@blocksuite/affine-model';
+import {
+  hasNativeSourceCellLock,
+  type TableBlockModel,
+  type TableCell,
+} from '@blocksuite/affine-model';
 import { generateFractionalIndexingKeyBetween } from '@blocksuite/affine-shared/utils';
 import { nanoid, Text } from '@blocksuite/store';
 import { computed, type ReadonlySignal, signal } from '@preact/signals-core';
@@ -107,6 +111,14 @@ export class TableDataManager {
     } else {
       const rows = this.rows$.value;
       const rowCount = rows.length;
+      if (
+        rows
+          .slice(rowCount + count, rowCount)
+          .some(row =>
+            hasNativeSourceCellLock(this.model, { rowId: row.rowId })
+          )
+      )
+        return;
       this.model.store.transact(() => {
         rows.slice(rowCount + count, rowCount).forEach(row => {
           this.deleteRow(row.rowId);
@@ -128,6 +140,14 @@ export class TableDataManager {
     } else {
       const columns = this.columns$.value;
       const columnCount = columns.length;
+      if (
+        columns
+          .slice(columnCount + count, columnCount)
+          .some(column =>
+            hasNativeSourceCellLock(this.model, { columnId: column.columnId })
+          )
+      )
+        return;
       this.model.store.transact(() => {
         columns.slice(columnCount + count, columnCount).forEach(column => {
           this.deleteColumn(column.columnId);
@@ -165,6 +185,7 @@ export class TableDataManager {
   }
 
   deleteRow(rowId: string) {
+    if (hasNativeSourceCellLock(this.model, { rowId })) return;
     this.model.store.transact(() => {
       Object.keys(this.model.props.rows).forEach(id => {
         if (id === rowId) {
@@ -180,6 +201,7 @@ export class TableDataManager {
   }
 
   deleteColumn(columnId: string) {
+    if (hasNativeSourceCellLock(this.model, { columnId })) return;
     this.model.store.transact(() => {
       Object.keys(this.model.props.columns).forEach(id => {
         if (id === columnId) {

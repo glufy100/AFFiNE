@@ -9,6 +9,7 @@ export { DocsService } from './services/docs';
 import type { Framework } from '@toeverything/infra';
 
 import { WorkspaceDBService } from '../db/services/db';
+import { GuardService } from '../permissions/services/guard';
 import { WorkspaceScope } from '../workspace/scopes/workspace';
 import { WorkspaceService } from '../workspace/services/workspace';
 import { Doc } from './entities/doc';
@@ -32,7 +33,7 @@ export function configureDocModule(framework: Framework) {
       [DocCreateMiddleware],
     ])
     .store(DocPropertiesStore, [WorkspaceService, WorkspaceDBService])
-    .store(DocsStore, [WorkspaceService, DocPropertiesStore])
+    .store(DocsStore, [WorkspaceService, DocPropertiesStore, GuardService])
     .entity(DocRecord, [DocsStore, DocPropertiesStore])
     .entity(DocRecordList, [DocsStore])
     .scope(DocScope)

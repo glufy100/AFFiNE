@@ -6,6 +6,12 @@ export function mergeToCodeModel(models: BlockModel[]) {
     return null;
   }
   const doc = models[0].store;
+  if (
+    models.some(model =>
+      doc.checkMutation({ kind: 'delete', blockId: model.id })
+    )
+  )
+    return null;
 
   const parent = doc.getParent(models[0]);
   if (!parent) {

@@ -8,6 +8,7 @@ import {
   SettingsPanelIcon,
 } from '@blocksuite/icons/lit';
 import { css, html, LitElement, nothing } from 'lit';
+import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
 
 import {
@@ -22,7 +23,9 @@ export type ChartDataCell = {
   value: string;
   type?: 'text' | 'date' | 'checkbox';
   choices?: { value: string; label: string }[];
-  write?: (value: string) => boolean;
+  write?: (value: string) => boolean | Promise<boolean>;
+  draft?: () => boolean;
+  authority?: { selected: boolean; toggle: () => boolean | Promise<boolean> };
 };
 
 export type ChartDataView = {
@@ -52,6 +55,12 @@ export class NotesChartView extends LitElement {
   declare chart?: ChartViewModel;
   private tab: 'chart' | 'data' = 'chart';
   private page = 0;
+  private activeDraft?: {
+    key: string;
+    field: HTMLInputElement;
+    cell: ChartDataCell;
+    text: string;
+  };
   private inserting = false;
   private insertionError = '';
   private readonly hiddenGroups = new Set<string>();
@@ -132,6 +141,23 @@ export class NotesChartView extends LitElement {
       background: var(--affine-background-secondary-color, #edf2fb);
       font-weight: 600;
     }
+    .authority-cell {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .authority-cell > input:not([type='checkbox']) {
+      flex: 1;
+      min-width: 0;
+    }
+    .authority-cell > button {
+      padding: 2px 4px;
+      color: var(--affine-text-secondary-color, #666);
+    }
+    .authority-cell > button[aria-pressed='true'] {
+      color: var(--affine-primary-color, #2168d4);
+      background: var(--affine-background-secondary-color, #edf2fb);
+    }
     .chart,
     .data {
       flex: 1;
@@ -193,6 +219,10 @@ export class NotesChartView extends LitElement {
     .data {
       overflow: auto;
       padding: 0 4px 5px;
+    }
+    .data :is(input, select) {
+      -webkit-user-select: text;
+      user-select: text;
     }
     table {
       width: 100%;
@@ -261,6 +291,7 @@ export class NotesChartView extends LitElement {
   }
 
   private select(tab: 'chart' | 'data') {
+    this.activeDraft = undefined;
     this.tab = tab;
     this.requestUpdate();
   }
@@ -281,19 +312,62 @@ export class NotesChartView extends LitElement {
     this.renderRoot.querySelector<HTMLElement>('#tab-' + tab)?.focus();
   }
 
-  private updateValue(event: Event, cell: ChartDataCell) {
+  private async updateValue(event: Event, cell: ChartDataCell) {
     const field = event.currentTarget as HTMLInputElement | HTMLSelectElement;
     const checkbox =
       field instanceof HTMLInputElement && field.type === 'checkbox';
     const value = checkbox ? String(field.checked) : field.value;
-    if (!cell.write?.(value)) {
+    const result = cell.write?.(value);
+    if (result instanceof Promise) {
+      try {
+        if (await result) return;
+      } catch {
+        // The binding was revoked or the source was closed.
+      }
+      // Do not restore a captured source value after async access changes.
+      if (checkbox) field.checked = false;
+      else field.value = '';
+      this.requestUpdate();
+      return;
+    }
+    if (!result) {
       if (checkbox) field.checked = cell.value === 'true';
       else field.value = cell.value;
     }
   }
 
-  private renderCell(cell: ChartDataCell, label: string) {
-    if (!cell.write) return cell.value;
+  private renderCell(cell: ChartDataCell, label: string, key: string) {
+    const value = this.renderValue(cell, label, key);
+    const authority = cell.authority;
+    if (!authority) return value;
+    const title =
+      I18n['com.affine.spreadsheet.source-exclusive']() + ' · ' + label;
+    return html`<div class="authority-cell">
+      ${value}
+      <button
+        type="button"
+        title=${title}
+        aria-label=${title}
+        aria-pressed=${String(authority.selected)}
+        @click=${async () => {
+          try {
+            await authority.toggle();
+          } catch {
+            /* The source was closed or editing is no longer permitted. */
+          }
+          this.requestUpdate();
+        }}
+      >
+        ${authority.selected ? '●' : '○'}
+      </button>
+    </div>`;
+  }
+
+  private renderValue(cell: ChartDataCell, label: string, key: string) {
+    if (!cell.write) {
+      if (this.activeDraft?.key === key) this.activeDraft = undefined;
+      return cell.value;
+    }
     const change = (event: Event) => this.updateValue(event, cell);
     if (cell.choices)
       return html`<select aria-label=${label} @change=${change}>
@@ -307,11 +381,42 @@ export class NotesChartView extends LitElement {
         .checked=${cell.value === 'true'}
         @change=${change}
       />`;
+    const active = this.activeDraft;
+    const draft =
+      active?.key === key && active.field.isConnected ? active : undefined;
     return html`<input
       type=${cell.type ?? 'text'}
       aria-label=${label}
-      .value=${cell.value}
-      @change=${change}
+      .value=${cell.draft ? live(draft?.cell.draft?.() ? draft.text : cell.value) : cell.value}
+      @focus=${(event: Event) => {
+        if (cell.draft && event.currentTarget instanceof HTMLInputElement) {
+          this.activeDraft = {
+            key,
+            field: event.currentTarget,
+            cell,
+            text: event.currentTarget.value,
+          };
+        }
+      }}
+      @input=${(event: Event) => {
+        const current = this.activeDraft;
+        if (current && event.currentTarget === current.field)
+          current.text = current.field.value;
+      }}
+      @change=${(event: Event) => {
+        const current = this.activeDraft;
+        if (current && event.currentTarget === current.field) {
+          this.activeDraft = undefined;
+          return this.updateValue(event, current.cell);
+        }
+        return change(event);
+      }}
+      @blur=${(event: Event) => {
+        if (this.activeDraft?.field === event.currentTarget) {
+          this.activeDraft = undefined;
+          this.requestUpdate();
+        }
+      }}
       @keydown=${(event: KeyboardEvent) => {
         if (
           event.key === 'Enter' &&
@@ -438,7 +543,7 @@ export class NotesChartView extends LitElement {
                         >${chart.snapshot?.title || I18n['com.affine.spreadsheet.chart.name']()}</strong
                       >
                       <span
-                        >${chart.snapshot ? I18n['com.affine.spreadsheet.chart.empty']() : I18n['com.affine.spreadsheet.chart.choose-source-hint']()}</span
+                        >${chart.snapshot?.incomplete ? I18n['com.affine.spreadsheet.pinned-incomplete']() : chart.snapshot ? I18n['com.affine.spreadsheet.chart.empty']() : I18n['com.affine.spreadsheet.chart.choose-source-hint']()}</span
                       >
                       ${chart.snapshot ? html`<button type="button" @click=${() => this.select('data')}>${I18n['com.affine.spreadsheet.chart.show-data']()}</button>` : chart.extras ? html`<button type="button" @click=${chart.extras}>${I18n['com.affine.spreadsheet.chart.choose-source']()}</button>` : nothing}
                     </div>`
@@ -469,7 +574,7 @@ export class NotesChartView extends LitElement {
                             row => row.id,
                             row => html`<tr>
                               <th scope="row">${row.name}</th>
-                              ${row.cells.map((cell, index) => html`<td>${this.renderCell(cell, `${data.columns[index]} · ${row.name}`)}</td>`)}
+                              ${row.cells.map((cell, index) => html`<td>${this.renderCell(cell, `${data.columns[index]} · ${row.name}`, JSON.stringify([row.id, index]))}</td>`)}
                             </tr>`
                           )}
                         </tbody>

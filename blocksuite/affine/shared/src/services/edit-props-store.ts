@@ -46,6 +46,7 @@ const LocalPropsSchema = z.object({
   ]),
   presentBlackBackground: z.boolean(),
   presentFillScreen: z.boolean(),
+  presentFadeTransition: z.boolean(),
   presentHideToolbar: z.boolean(),
   presentNoFrameToastShown: z.boolean(),
 
@@ -155,6 +156,8 @@ export class EditPropsStore extends LifeCycleWatcher {
         return 'blocksuite:presentation:blackBackground';
       case 'presentFillScreen':
         return 'blocksuite:presentation:fillScreen';
+      case 'presentFadeTransition':
+        return 'blocksuite:presentation:fadeTransition';
       case 'presentHideToolbar':
         return 'blocksuite:presentation:hideToolbar';
       case 'presentNoFrameToastShown':

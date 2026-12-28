@@ -13,9 +13,11 @@ import {
   type ConnectorElementProps,
   type ConnectorLabelProps,
   ConnectorMode,
+  type ConnectorStyleField,
   DEFAULT_FRONT_ENDPOINT_STYLE,
   DEFAULT_REAR_ENDPOINT_STYLE,
   DefaultTheme,
+  hasBoundCanvasStyle,
   LineWidth,
   PointStyle,
   resolveColor,
@@ -28,10 +30,7 @@ import {
   type ToolbarModuleConfig,
   ToolbarModuleExtension,
 } from '@blocksuite/affine-shared/services';
-import {
-  getMostCommonResolvedValue,
-  getMostCommonValue,
-} from '@blocksuite/affine-shared/utils';
+import { getMostCommonValue } from '@blocksuite/affine-shared/utils';
 import type { MenuItem } from '@blocksuite/affine-widget-edgeless-toolbar';
 import {
   getRootBlock,
@@ -44,18 +43,24 @@ import {
   ConnectorCIcon,
   ConnectorEIcon,
   ConnectorLIcon,
+  EditIcon,
   EndPointArrowIcon,
   EndPointCircleIcon,
   EndPointDiamondIcon,
   EndPointTriangleIcon,
   FlipDirectionIcon,
+  LinkIcon,
   StartPointArrowIcon,
   StartPointCircleIcon,
   StartPointDiamondIcon,
   StartPointIcon,
   StartPointTriangleIcon,
 } from '@blocksuite/icons/lit';
-import { BlockFlavourIdentifier } from '@blocksuite/std';
+import {
+  BlockFlavourIdentifier,
+  type BlockStdScope,
+  ConfigExtensionFactory,
+} from '@blocksuite/std';
 import { html } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 
@@ -136,6 +141,18 @@ function activateRouteControl(event: KeyboardEvent) {
     event.currentTarget.click();
 }
 
+export const connectorDataBinding = ConfigExtensionFactory<{
+  label(): string;
+  valueLabel(): string;
+  open(
+    std: BlockStdScope,
+    connector: ConnectorElementModel,
+    field?: ConnectorStyleField
+  ): void;
+  styleLabel(field: ConnectorStyleField, edit: boolean): string;
+  styleReadOnlyLabel?(): string;
+}>('connector-data-binding');
+
 export const connectorToolbarConfig = {
   actions: [
     {
@@ -143,6 +160,16 @@ export const connectorToolbarConfig = {
       content(ctx) {
         const models = ctx.getSurfaceModelsByType(ConnectorElementModel);
         if (!models.length) return null;
+        const isBound = (field: ConnectorStyleField) =>
+          models.some(model =>
+            hasBoundCanvasStyle(ctx.store.spaceDoc, 'connector', model.id, [
+              field,
+            ])
+          );
+        const readOnlyLabel =
+          ctx.std
+            .getOptional(connectorDataBinding.identifier)
+            ?.styleReadOnlyLabel?.() ?? 'Linked — edit source';
 
         const enableCustomColor = ctx.features.getFlag('enable_color_picker');
         const theme = ctx.theme.edgeless$.value;
@@ -150,15 +177,24 @@ export const connectorToolbarConfig = {
         const field = 'stroke';
         const firstModel = models[0];
         const strokeWidth =
-          getMostCommonValue(models, 'strokeWidth') ?? LineWidth.Four;
+          getMostCommonValue(models, 'displayStrokeWidth') ?? LineWidth.Four;
         const strokeStyle =
           getMostCommonValue(models, 'strokeStyle') ?? StrokeStyle.Solid;
         const stroke =
-          getMostCommonResolvedValue(models, field, stroke =>
-            resolveColor(stroke, theme)
+          getMostCommonValue(
+            models.map(model => ({
+              stroke: resolveColor(model.displayStroke, theme),
+            })),
+            'stroke'
           ) ?? resolveColor(DefaultTheme.connectorColor, theme);
 
         const onPickColor = (e: PickColorEvent) => {
+          // Recheck the raw binding even for a picker already open when a
+          // link arrived. Do not commit a stale color stash through pop().
+          if (isBound(field)) {
+            models.forEach(model => model.discardStash(field));
+            return;
+          }
           switch (e.type) {
             case 'pick':
               {
@@ -192,6 +228,7 @@ export const connectorToolbarConfig = {
           const { type, value } = e.detail;
 
           if (type === 'size') {
+            if (isBound('strokeWidth')) return;
             updateModelsWith(ctx, models, 'strokeWidth', value);
             return;
           }
@@ -209,6 +246,8 @@ export const connectorToolbarConfig = {
             .hollowCircle=${true}
             .originalColor=${firstModel.stroke}
             .enableCustomColor=${enableCustomColor}
+            .colorReadOnly=${isBound(field)}
+            .colorReadOnlyLabel=${readOnlyLabel}
           >
             <edgeless-line-styles-panel
               slot="other"
@@ -219,6 +258,8 @@ export const connectorToolbarConfig = {
               })}
               @select=${onPickStrokeStyle}
               .lineSize=${strokeWidth}
+              .widthReadOnly=${isBound('strokeWidth')}
+              .widthReadOnlyLabel=${readOnlyLabel}
               .lineStyle=${strokeStyle}
             ></edgeless-line-styles-panel>
             <editor-toolbar-separator
@@ -416,7 +457,11 @@ export const connectorToolbarConfig = {
       icon: AddTextIcon(),
       when(ctx) {
         const models = ctx.getSurfaceModelsByType(ConnectorElementModel);
-        return models.length === 1 && !models[0].text;
+        return (
+          models.length === 1 &&
+          models[0].liveLabel === undefined &&
+          !models[0].text
+        );
       },
       run(ctx) {
         const model = ctx.getCurrentModelByType(ConnectorElementModel);
@@ -431,6 +476,118 @@ export const connectorToolbarConfig = {
         mountConnectorLabelEditor(model, rootBlock);
       },
     },
+    {
+      id: 'g.link-data',
+      when(ctx) {
+        const models = ctx.getSurfaceModelsByType(ConnectorElementModel);
+        return (
+          !ctx.std.store.readonly &&
+          !!ctx.std.getOptional(connectorDataBinding.identifier) &&
+          models.length === 1 &&
+          !models[0].isLocked()
+        );
+      },
+      content(ctx) {
+        const binding = ctx.std.getOptional(connectorDataBinding.identifier);
+        const model = ctx.getCurrentModelByType(ConnectorElementModel);
+        if (!binding || !model) return null;
+        return html`<edgeless-tool-icon-button
+          .tooltip=${binding.label()}
+          aria-label=${binding.label()}
+          tabindex="0"
+          @keydown=${activateRouteControl}
+          @click=${() => binding.open(ctx.std, model)}
+        >
+          ${LinkIcon()}
+        </edgeless-tool-icon-button>`;
+      },
+    },
+    {
+      id: 'g.edit-linked-value',
+      when(ctx) {
+        const models = ctx.getSurfaceModelsByType(ConnectorElementModel);
+        return (
+          !ctx.std.store.readonly &&
+          !!ctx.std.getOptional(connectorDataBinding.identifier) &&
+          models.length === 1 &&
+          !models[0].isLocked() &&
+          !!models[0].editLiveLabel
+        );
+      },
+      content(ctx) {
+        const binding = ctx.std.getOptional(connectorDataBinding.identifier);
+        const model = ctx.getCurrentModelByType(ConnectorElementModel);
+        if (!binding || !model) return null;
+        return html`<edgeless-tool-icon-button
+          .tooltip=${binding.valueLabel()}
+          aria-label=${binding.valueLabel()}
+          tabindex="0"
+          @keydown=${activateRouteControl}
+          @click=${() => model.editLiveLabel?.()}
+        >
+          ${EditIcon()}
+        </edgeless-tool-icon-button>`;
+      },
+    },
+    ...(['strokeWidth', 'stroke'] as const).flatMap(field => [
+      {
+        id: 'g.link-style-' + field,
+        when(ctx: ToolbarContext) {
+          const models = ctx.getSurfaceModelsByType(ConnectorElementModel);
+          return (
+            !ctx.store.readonly &&
+            !!ctx.std.getOptional(connectorDataBinding.identifier) &&
+            models.length === 1 &&
+            !models[0].isLocked()
+          );
+        },
+        content(ctx: ToolbarContext) {
+          const binding = ctx.std.getOptional(connectorDataBinding.identifier);
+          const model = ctx.getCurrentModelByType(ConnectorElementModel);
+          if (!binding || !model) return null;
+          const label = binding.styleLabel(field, false);
+          return html`<edgeless-tool-icon-button
+            .tooltip=${label}
+            aria-label=${label}
+            tabindex="0"
+            @keydown=${activateRouteControl}
+            @click=${() => binding.open(ctx.std, model, field)}
+          >
+            ${LinkIcon()}
+          </edgeless-tool-icon-button>`;
+        },
+      },
+      {
+        id: 'g.edit-style-' + field,
+        when(ctx: ToolbarContext) {
+          const models = ctx.getSurfaceModelsByType(ConnectorElementModel);
+          return (
+            !ctx.store.readonly &&
+            !!ctx.std.getOptional(connectorDataBinding.identifier) &&
+            models.length === 1 &&
+            !models[0].isLocked() &&
+            !!(field === 'strokeWidth'
+              ? models[0].editLiveStrokeWidth
+              : models[0].editLiveStroke)
+          );
+        },
+        content(ctx: ToolbarContext) {
+          const binding = ctx.std.getOptional(connectorDataBinding.identifier);
+          const model = ctx.getCurrentModelByType(ConnectorElementModel);
+          if (!binding || !model) return null;
+          const label = binding.styleLabel(field, true);
+          return html`<edgeless-tool-icon-button
+            .tooltip=${label}
+            aria-label=${label}
+            tabindex="0"
+            @keydown=${activateRouteControl}
+            @click=${() => (field === 'strokeWidth' ? model.editLiveStrokeWidth : model.editLiveStroke)?.()}
+          >
+            ${EditIcon()}
+          </edgeless-tool-icon-button>`;
+        },
+      },
+    ]),
     // id: `g.text`
     ...createTextActions(
       ConnectorElementModel,
@@ -440,8 +597,9 @@ export const connectorToolbarConfig = {
 
         const labelStyle = { ...model.labelStyle, ...props };
 
-        // No need to adjust element bounds
-        if (props['textAlign']) {
+        // Never normalize persisted geometry from a projected source value.
+        // Text alignment and all linked-label styles need only style updates.
+        if (model.liveLabel !== undefined || props['textAlign']) {
           ctx.std
             .get(EdgelessCRUDIdentifier)
             .updateElement(model.id, { labelStyle });

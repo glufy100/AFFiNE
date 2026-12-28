@@ -125,7 +125,7 @@ function applyBorderStyles(
 ) {
   element.style.border =
     model.strokeStyle !== 'none'
-      ? `${model.strokeWidth * zoom}px ${model.strokeStyle === 'dash' ? 'dashed' : 'solid'} ${strokeColor}`
+      ? `${model.displayStrokeWidth * zoom}px ${model.strokeStyle === 'dash' ? 'dashed' : 'solid'} ${strokeColor}`
       : 'none';
 }
 
@@ -177,12 +177,12 @@ export const shapeDomRenderer = (
   const retained = getRetainedShapeDom(element);
 
   const fillColor = renderer.getColorValue(
-    model.fillColor,
+    model.displayFillColor,
     DefaultTheme.shapeFillColor,
     true
   );
   const strokeColor = renderer.getColorValue(
-    model.strokeColor,
+    model.displayStrokeColor,
     DefaultTheme.shapeStrokeColor,
     true
   );
@@ -200,7 +200,7 @@ export const shapeDomRenderer = (
     element.style.backgroundColor = 'transparent'; // Host element is transparent
     const { polygon, svg } = getOrCreateSvg(retained, element);
 
-    const strokeW = model.strokeWidth;
+    const strokeW = model.displayStrokeWidth;
 
     let svgPoints = '';
     if (model.shapeType === 'diamond') {
@@ -208,14 +208,14 @@ export const shapeDomRenderer = (
       svgPoints = SVGShapeBuilder.diamond(
         unscaledWidth,
         unscaledHeight,
-        strokeW
+        Math.min(strokeW, Math.max(0, Math.min(unscaledWidth, unscaledHeight)))
       );
     } else {
       // triangle - generate triangle points using shared utility
       svgPoints = SVGShapeBuilder.triangle(
         unscaledWidth,
         unscaledHeight,
-        strokeW
+        Math.min(strokeW, Math.max(0, Math.min(unscaledWidth, unscaledHeight)))
       );
     }
 
@@ -228,7 +228,7 @@ export const shapeDomRenderer = (
         ? '12, 12'
         : 'none';
     // Determine fill color
-    const finalFillColor = model.filled ? fillColor : 'transparent';
+    const finalFillColor = model.displayFilled ? fillColor : 'transparent';
 
     svg.setAttribute('viewBox', `0 0 ${unscaledWidth} ${unscaledHeight}`);
     polygon.setAttribute('points', svgPoints);
@@ -243,7 +243,9 @@ export const shapeDomRenderer = (
   } else {
     // Standard rendering for other shapes (e.g., rect, ellipse)
     removeSvg(retained);
-    element.style.backgroundColor = model.filled ? fillColor : 'transparent';
+    element.style.backgroundColor = model.displayFilled
+      ? fillColor
+      : 'transparent';
     applyBorderStyles(model, element, strokeColor, zoom); // Uses standard CSS border
   }
 
