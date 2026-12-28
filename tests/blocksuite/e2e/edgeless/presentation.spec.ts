@@ -135,6 +135,30 @@ test.describe('presentation', () => {
     const nextButton = locatorPresentationToolbarButton(page, 'next');
 
     await expect(currentFrame).toHaveText('Frame 3');
+    // Reordering must update the visible slide, not only its title.
+    const targetId = await frameItems.nth(0).getAttribute('id');
+    expect(targetId).not.toBeNull();
+    await expect
+      .poll(() =>
+        page.evaluate(id => {
+          const root = document.querySelector('affine-edgeless-root');
+          const gfx = root?.gfx;
+          const frame = id ? gfx?.getElementById(id) : null;
+          if (
+            !frame ||
+            !gfx ||
+            !('xywh' in frame) ||
+            typeof frame.xywh !== 'string'
+          )
+            return Infinity;
+          const [x, y, w, h] = JSON.parse(frame.xywh);
+          return Math.hypot(
+            gfx.viewport.centerX - x - w / 2,
+            gfx.viewport.centerY - y - h / 2
+          );
+        }, targetId)
+      )
+      .toBeLessThan(1);
     await nextButton.click();
     await expect(currentFrame).toHaveText('Frame 4');
     await nextButton.click();

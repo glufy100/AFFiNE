@@ -31,7 +31,10 @@ const dragToFavourites = async (
     'navigation-panel-favorite-category-divider'
   );
   if (type === 'collection') {
-    await dragItem.dragTo(favourites);
+    // Creating a collection changes the navigation geometry. Let Playwright
+    // settle the source first to avoid dragging the item under a stale point.
+    await dragItem.hover();
+    await dragTo(page, dragItem, favourites, 'center', true);
   } else {
     await dragTo(page, dragItem, favourites);
   }

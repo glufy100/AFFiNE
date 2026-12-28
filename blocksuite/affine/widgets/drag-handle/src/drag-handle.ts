@@ -11,7 +11,11 @@ import {
 import { DisposableGroup } from '@blocksuite/global/disposable';
 import type { IVec, Point, Rect } from '@blocksuite/global/gfx';
 import { type BlockComponent, WidgetComponent } from '@blocksuite/std';
-import type { GfxModel } from '@blocksuite/std/gfx';
+import {
+  GfxBlockElementModel,
+  type GfxModel,
+  GfxPrimitiveElementModel,
+} from '@blocksuite/std/gfx';
 import { computed, type ReadonlySignal, signal } from '@preact/signals-core';
 import { html, nothing } from 'lit';
 import { query, state } from 'lit/decorators.js';
@@ -111,7 +115,12 @@ export class AffineDragHandleWidget extends WidgetComponent<RootBlockModel> {
 
     const crud = this.std.get(EdgelessCRUDIdentifier);
     const edgelessElement = crud.getElementById(this.anchorBlockId.value);
-    return edgelessElement;
+    // The block drag handle can point to an inline note child while the
+    // graphics handle is still being hidden. Only graphics models have bounds.
+    return edgelessElement instanceof GfxBlockElementModel ||
+      edgelessElement instanceof GfxPrimitiveElementModel
+      ? edgelessElement
+      : null;
   });
 
   // Single block: drag handle should show on the vertical middle of the first line of element

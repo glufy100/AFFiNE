@@ -1,6 +1,6 @@
 import { RefNodeSlotsProvider } from '@blocksuite/affine/inlines/reference';
 import {
-  CommunityCanvasTextFonts,
+  AffineCanvasTextFonts,
   DocModeProvider,
   EditorSettingExtension,
   FeatureFlagService,
@@ -17,13 +17,32 @@ import {
   mockParseDocUrlService,
 } from '../../_common/mock-services';
 
+// Reuse the application's checked-in font fixtures so browser tests do not
+// depend on network availability or third-party font versions.
+const fontAssets = import.meta.glob<string>('@playground-fonts/*.woff2', {
+  eager: true,
+  import: 'default',
+  query: '?url',
+});
+const fontUrls = new Map(
+  Object.entries(fontAssets).map(([file, url]) => [file.split('/').pop(), url])
+);
+const playgroundFonts = AffineCanvasTextFonts.map(config => {
+  const name = config.url.split('/').pop();
+  const url = fontUrls.get(name);
+  if (!url) {
+    throw new Error(`Missing playground font fixture: ${name}`);
+  }
+  return { ...config, url };
+});
+
 const viewManager = getTestViewManager();
 
 export function getTestCommonExtensions(
   editor: TestAffineEditorContainer
 ): ExtensionType[] {
   return [
-    FontConfigExtension(CommunityCanvasTextFonts),
+    FontConfigExtension(playgroundFonts),
     EditorSettingExtension({
       setting$: mockEditorSetting(),
     }),
