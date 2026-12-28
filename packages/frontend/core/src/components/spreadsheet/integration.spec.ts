@@ -293,6 +293,30 @@ describe('spreadsheet integrations', () => {
     expect(card()?.style.transform).toBe('translate(0px, 0px) scale(2)');
     const chartView = () => card()!.querySelector('affine-chart-view')!;
     await chartView().updateComplete;
+    expect(card()?.hasAttribute('contenteditable')).toBe(false);
+    expect(card()?.style.userSelect).toBe('text');
+    expect(chartView().style.userSelect).toBe('text');
+    const bubbled = vi.fn();
+    canvas.addEventListener('beforeinput', bubbled);
+    const dataTab =
+      chartView().shadowRoot!.querySelector<HTMLButtonElement>('#tab-data')!;
+    dataTab.click();
+    await chartView().updateComplete;
+    const dataInput = chartView().shadowRoot!.querySelector<HTMLInputElement>(
+      'input[aria-label="Value · XFD1048576"]'
+    )!;
+    expect(dataInput).toBeTruthy();
+    const inputEvent = new Event('beforeinput', {
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    expect(dataInput.dispatchEvent(inputEvent)).toBe(true);
+    expect(bubbled).not.toHaveBeenCalled();
+    chartView()
+      .shadowRoot!.querySelector<HTMLButtonElement>('#tab-chart')!
+      .click();
+    await chartView().updateComplete;
     expect(
       chartView().shadowRoot?.querySelector('svg[role="group"]')?.textContent
     ).toContain('XFD1048576 · 6');

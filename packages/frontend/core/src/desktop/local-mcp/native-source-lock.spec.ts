@@ -3,7 +3,11 @@ import 'fake-indexeddb/auto';
 
 import { initDocFromProps } from '@affine/core/blocksuite/initialization';
 import { getStoreManager } from '@affine/core/blocksuite/manager/store';
-import { nativeSourceLocked } from '@blocksuite/affine/model';
+import {
+  assignNativeSourceWriter,
+  nativeSourceLocked,
+  nativeSourceWriter,
+} from '@blocksuite/affine/model';
 import { Text } from '@blocksuite/affine/store';
 import { TestWorkspace } from '@blocksuite/affine/store/test';
 import { expect, it, vi } from 'vitest';
@@ -149,6 +153,32 @@ it('locks actual native or linked text/table identity without exposing text, ver
   ).rejects.toMatchObject({ code: 'INVALID_TARGET' });
   await apply({ ...native, locked: false });
   expect(nativeSourceLocked(model, native.field)).toBe(false);
+  // Alias writer metadata is private even on the original document.
+  const owner = JSON.stringify(['private-doc', 'private-view']);
+  expect(
+    assignNativeSourceWriter(
+      model,
+      native.field,
+      model.text.yText,
+      undefined,
+      owner
+    )
+  ).toBe(true);
+  const aliasLock = await inspectNativeSourceLock(access, native);
+  expect(aliasLock).toMatchObject({
+    authority: 'linked-source',
+    writable: false,
+    canRelease: true,
+  });
+  expect(JSON.stringify(aliasLock)).not.toContain('private-doc');
+  expect(
+    JSON.stringify(await listNativeSourceLocks(access, { docId: source.id }))
+  ).not.toContain('private-doc');
+  await expect(
+    changeNativeSourceLock(access, { ...linked, locked: false })
+  ).rejects.toMatchObject({ code: 'BLOCK_LOCKED' });
+  await apply({ ...native, locked: false });
+  expect(nativeSourceWriter(model, native.field)).toBeUndefined();
   denied.add('Doc_Read:' + source.id);
   await expect(inspectNativeSourceLock(access, linked)).rejects.toMatchObject({
     code: 'DOCUMENT_UNAVAILABLE',

@@ -5,11 +5,13 @@ import { getStoreManager } from '@affine/core/blocksuite/manager/store';
 import { TableDataManager } from '@blocksuite/affine/blocks/table';
 import {
   assignNativeSourceLock,
+  assignNativeSourceWriter,
   assignTodoAuthority,
   hasNativeSourceDocumentAuthority,
   hasTodoDocumentAuthority,
   type ListBlockModel,
   nativeSourceLocked,
+  nativeSourceWriter,
   nativeTodoWriter,
   type TableBlockModel,
   todoCheckedAuthority,
@@ -548,5 +550,60 @@ describe('projected live drafts', () => {
     await old;
     expect(input.value).toBe('new source');
     expect(write).not.toHaveBeenCalled();
+  });
+});
+
+describe('plain paragraph delegated authority foundation', () => {
+  it('guards exact text identity, updates, native commands and alias CAS while permitting owner recovery', () => {
+    const { store, note } = fixture();
+    const id = store.addBlock(
+      'affine:paragraph',
+      { text: new Text('Original') },
+      note
+    );
+    const neighborId = store.addBlock(
+      'affine:paragraph',
+      { text: new Text('Neighbor') },
+      note
+    );
+    const block = store.getModelById(id)!;
+    const neighbor = store.getModelById(neighborId)!;
+    const writer = JSON.stringify(['destination', 'linked']);
+    const otherWriter = JSON.stringify(['destination', 'other']);
+    const edit = captureSyncText(block, () => true, writer);
+    const other = captureSyncText(block, () => true, otherWriter);
+    expect(edit.aliasEligible).toBe(true);
+    expect(edit.toggleAliasLock()).toBe(true);
+    expect(nativeSourceWriter(block, { kind: 'text' })).toBe(writer);
+    expect(other.write('Original', 'wrong')).toBe(false);
+    expect(() => block.text!.insert('!', 0)).toThrow();
+    expect(() => block.text!.replace(0, 8, 'bad')).toThrow();
+    expect(() => block.text!.split(8)).toThrow();
+    expect(() => block.text!.format(0, 8, { bold: true })).toThrow();
+    expect(() =>
+      store.updateBlock(block, { text: new Text('replacement') })
+    ).toThrow();
+    expect(store.checkMutation({ kind: 'delete', blockId: note })).toBeTruthy();
+    expect(
+      store.checkMutation({ kind: 'add', parentId: id, children: [] })
+    ).toBeTruthy();
+    expect(store.checkMutation({ kind: 'history' })).toBeTruthy();
+    expect(neighbor.text!.toString()).toBe('Neighbor');
+    expect(edit.write('Original', 'New')).toBe(true);
+    expect(edit.write('Original', 'Stale')).toBe(false);
+    expect(
+      captureSyncText(block, () => false, writer).write('New', 'Denied')
+    ).toBe(false);
+    expect(
+      assignNativeSourceWriter(
+        block,
+        { kind: 'text' },
+        block.text!.yText,
+        writer,
+        undefined
+      )
+    ).toBe(true);
+    block.text!.insert('!', 3);
+    expect(block.text!.toString()).toBe('New!');
   });
 });

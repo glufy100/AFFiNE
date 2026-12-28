@@ -36,7 +36,9 @@ export type GroupBindingMember = {
   id: string;
   kind: 'shape' | 'connector';
 };
-type Reference = ShapeLabelBinding & {
+export type GroupCellReference = ShapeLabelBinding & {
+  member: GroupBindingMember;
+  raw: string;
   key: string;
   field: CanvasStyleField | 'label';
 };
@@ -50,7 +52,7 @@ export function collectGroupBindings(
   store: Store,
   members: readonly GroupBindingMember[]
 ) {
-  const refs: Reference[] = [];
+  const refs: GroupCellReference[] = [];
   let unavailable = 0;
   if (!store.spaceDoc.share.has(spreadsheetKey)) return { refs, unavailable };
   const map = spreadsheetMap(store.spaceDoc);
@@ -70,6 +72,7 @@ export function collectGroupBindings(
             : parseStyleBindingValue(raw, id, field)
           : undefined;
       if (
+        typeof raw !== 'string' ||
         !binding ||
         binding.sourceDocId.length > 256 ||
         !coordinates(binding.cell) ||
@@ -80,7 +83,7 @@ export function collectGroupBindings(
         continue;
       }
       sources.add(binding.sourceDocId);
-      refs.push({ ...binding, key, field });
+      refs.push({ ...binding, key, field, raw, member: { id, kind } });
     }
   }
   return { refs, unavailable };
@@ -183,6 +186,40 @@ export class GroupLiveSources {
   close() {
     for (const [id, lease] of this.leases) this.release(id, lease);
     this.scope = undefined;
+  }
+
+  editableSheet(id: string) {
+    const scope = this.scope;
+    if (!scope) return;
+    const { services, store } = scope;
+    const lease = this.leases.get(id);
+    const access = lease?.access;
+    const source =
+      id === store.id
+        ? store
+        : access?.status === 'ready' && access.editable
+          ? access.store
+          : undefined;
+    if (
+      !source ||
+      source.readonly ||
+      source.id !== id ||
+      source.workspace.id !== store.workspace.id
+    )
+      return;
+    const current = () =>
+      this.scope === scope &&
+      !source.readonly &&
+      services.docs.list.nonTrashDocsIds$.value.includes(id) &&
+      services.guard.can$('Doc_Read', id).value === true &&
+      services.guard.can$('Doc_Update', id).value === true &&
+      (id === store.id ||
+        (this.leases.get(id) === lease &&
+          lease?.access.status === 'ready' &&
+          lease.access.editable &&
+          lease.access.store === source));
+    if (!current()) return;
+    return { source, current };
   }
 
   private load(services: SourceServices, id: string) {

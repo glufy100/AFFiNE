@@ -15,6 +15,7 @@ import {
   StoreMutationPolicyIdentifier,
   StoreSelectionExtension,
 } from '../../extension/index.js';
+import { registerTextMutationPolicies } from '../../extension/text-mutation-policy';
 import { DocIdentifier } from '../../extension/workspace/doc.js';
 import { Schema } from '../../schema/index.js';
 import type { TransformerMiddleware } from '../../transformer/middleware.js';
@@ -608,6 +609,7 @@ export class Store {
       this._schema.register([schema]);
     });
     this._doc = this._provider.get(DocIdentifier);
+    this.disposableGroup.add(registerTextMutationPolicies(this));
     this._crud = new DocCRUD(this._yBlocks, this._schema);
     if (readonly !== undefined) {
       this._readonly.value = readonly;

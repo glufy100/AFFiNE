@@ -5,9 +5,14 @@ import {
 import type { DatabaseBlockModel } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 
+import {
+  chartBlockFlavour,
+  type ChartBlockModel,
+} from '../../blocksuite/chart/model';
 import { parsePlacement } from './canvas-layout';
-import { links, type LinkSpec } from './live-values';
-import { coordinates } from './model';
+import { type ChartOptions, chartRange, readSheetChart } from './chart-model';
+import { chartReference, links, type LinkSpec } from './live-values';
+import { coordinates, type SheetMap } from './model';
 import { cellAt, contains, merges, region } from './sheet-layout';
 
 export const maxPinnedDatabaseRows = 500;
@@ -123,22 +128,122 @@ export function pinnedDatabaseProjection(
 
 export type PinnedDatabaseView = 'sheet' | 'canvas-grid';
 
-/** Resolve exactly one existing grid placement and one stable source property.
+/** Mirror the rows and fields actually displayed in Chart Data. A filter or
+ * unused range is not a writable representation merely because it is stored. */
+function hasChartDataAddress(options: ChartOptions, cell: string) {
+  if (options.sourceDocId) return false;
+  const { labels, values, series, type, rangeSeries } = options;
+  const fields = [chartRange(labels)];
+  let count = 0;
+  if (rangeSeries?.length) {
+    for (const entry of rangeSeries) {
+      if (type === 'scatter' && entry.x) fields.push(chartRange(entry.x));
+      const y = chartRange(entry.y);
+      fields.push(y);
+      count = Math.max(count, y.length);
+    }
+  } else {
+    const y = chartRange(values);
+    count = y.length;
+    fields.push(y, chartRange(series ?? ''));
+  }
+  return fields.some(addresses => addresses.slice(0, count).includes(cell));
+}
+
+function pinnedPlacement(
+  destination: Store,
+  map: SheetMap,
+  cell: string,
+  view: string
+): { fingerprint: string; model?: ChartBlockModel } | undefined {
+  if (view === 'sheet') return { fingerprint: view };
+  if (view === 'canvas-grid') {
+    if (parsePlacement(map.get('canvasPlacement'), 300, 180))
+      return { fingerprint: view };
+    return;
+  }
+
+  // Chart references and external ranges are deliberately read-only here.
+  // This direct local definition belongs to the same document as the pin.
+  function directChart(key: string): string | undefined {
+    if (!key.startsWith('chart:') || chartReference(map, key)) return;
+    const raw = map.get(key);
+    const chart = raw && readSheetChart(raw);
+    if (
+      chart &&
+      chart.kind === 'range' &&
+      hasChartDataAddress(chart.options, cell)
+    )
+      return raw;
+    return;
+  }
+  if (view.startsWith('chart-block:')) {
+    const model = destination.getModelById(view.slice('chart-block:'.length));
+    if (model?.flavour !== chartBlockFlavour) return;
+    const chart = model as ChartBlockModel;
+    if (
+      !chart.parent ||
+      (chart.parent.flavour === 'affine:surface' && chart.isLocked())
+    )
+      return;
+    const props = chart.props;
+    const mode =
+      props.sourceMode ??
+      (props.tableChart
+        ? 'table'
+        : props.sheetChart || props.linkedChart
+          ? 'sheet'
+          : 'own');
+    if (mode !== 'sheet') return;
+    if (props.linkedChart) {
+      const raw = JSON.stringify({ kind: 'range', options: props.linkedChart });
+      const parsed = readSheetChart(raw);
+      if (
+        parsed?.kind !== 'range' ||
+        !hasChartDataAddress(parsed.options, cell)
+      )
+        return;
+      return {
+        model: chart,
+        fingerprint: JSON.stringify([view, chart.parent.id, mode, raw]),
+      };
+    }
+    const raw = directChart(props.sheetChart);
+    if (raw)
+      return {
+        model: chart,
+        fingerprint: JSON.stringify([
+          view,
+          chart.parent.id,
+          mode,
+          props.sheetChart,
+          raw,
+        ]),
+      };
+    return;
+  }
+  const match = /^chart:(sheet|canvas):(chart:.+)$/.exec(view);
+  if (!match) return;
+  const [, location, key] = match;
+  const placement = map.get(location + ':' + key);
+  const raw = directChart(key);
+  if (raw && parsePlacement(placement, 240, 160))
+    return { fingerprint: JSON.stringify([view, raw]) };
+  return;
+}
+
+/** Resolve one existing grid/chart placement and one stable source property.
  * The caller must hold an authorized source store; this is not permission
  * checking and it never opens a source from caller-supplied identifiers. */
 export function pinnedDatabaseTarget(
   destination: Store,
   cell: string,
-  view: PinnedDatabaseView
+  view: string
 ) {
   if (!destination.spaceDoc.share.has(spreadsheetKey)) return;
   const map = spreadsheetMap(destination.spaceDoc);
-  if (
-    (view !== 'sheet' && view !== 'canvas-grid') ||
-    (view === 'canvas-grid' &&
-      !parsePlacement(map.get('canvasPlacement'), 300, 180))
-  )
-    return;
+  const placement = pinnedPlacement(destination, map, cell, view);
+  if (!placement) return;
   const pos = coordinates(cell);
   if (!pos) return;
   const matching = links(map).filter(link => {
@@ -162,7 +267,16 @@ export function pinnedDatabaseTarget(
     link.rowIds[pos.row - area.a.row - (link.header === false ? 0 : 1)];
   const columnId = link.columns[pos.column - area.a.column];
   if (!rowId || !columnId) return;
-  return { link, linkKey, rawLink, rowId, columnId, pos };
+  return {
+    link,
+    linkKey,
+    rawLink,
+    rowId,
+    columnId,
+    pos,
+    placementFingerprint: placement.fingerprint,
+    placementModel: placement.model,
+  };
 }
 
 /** Resolve only from the caller's already authorized source store. */
@@ -170,11 +284,20 @@ export function resolvePinnedDatabaseCell(
   destination: Store,
   source: Store | undefined,
   cell: string,
-  view: PinnedDatabaseView
+  view: string
 ) {
   const target = pinnedDatabaseTarget(destination, cell, view);
   if (!target || !source || source.id !== target.link.sourceDocId) return;
-  const { link, linkKey, rawLink, rowId, columnId, pos } = target;
+  const {
+    link,
+    linkKey,
+    rawLink,
+    rowId,
+    columnId,
+    pos,
+    placementFingerprint,
+    placementModel,
+  } = target;
   const map = spreadsheetMap(destination.spaceDoc);
   const model = source.getModelById(link.databaseId);
   if (model?.flavour !== 'affine:database') return;
@@ -201,6 +324,8 @@ export function resolvePinnedDatabaseCell(
     rawValue,
     linkKey,
     rawLink,
+    placementFingerprint,
+    placementModel,
     writer: JSON.stringify([
       destination.id,
       'sheet-db',

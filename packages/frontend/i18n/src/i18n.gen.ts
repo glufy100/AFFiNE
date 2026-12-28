@@ -1324,6 +1324,10 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.calendar"](): string;
     /**
+      * `Another linked placement is the only editable source`
+      */
+    ["com.affine.linked-data.paragraphAliasLocked"](): string;
+    /**
       * `Original is the only editable source`
       */
     ["com.affine.linked-data.nativeSourceOnly"](): string;
@@ -6357,6 +6361,10 @@ export function useAFFiNEI18N(): {
       * `This cell is linked. Edit the source or remove its link.`
       */
     ["com.affine.spreadsheet.linked-cell"](): string;
+    /**
+      * `Linked — edit source`
+      */
+    ["com.affine.spreadsheet.linked-style"](): string;
     /**
       * `This cell changed. Review it before retrying.`
       */
@@ -11445,9 +11453,17 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.component-instance.fallback"](): string;
     /**
-      * `Live values (read-only here). Edit the source spreadsheet.`
+      * `Linked values follow the source spreadsheet. Protected cells and formulas are read-only.`
       */
     ["com.affine.component-instance.liveReadOnly"](): string;
+    /**
+      * `Edit linked values`
+      */
+    ["com.affine.component-instance.editLinked"](): string;
+    /**
+      * `Source cell value`
+      */
+    ["com.affine.component-instance.linkedCellValue"](): string;
     /**
       * `Group`
       */

@@ -1136,7 +1136,7 @@ const tools = [
   tool(
     'batch_spreadsheet',
     'edit',
-    'Preview by default. Validate operations together. Apply with preview:false and the returned revision as expectedRevision for one undoable edit. Resize in pixels (0 resets), merge or unmerge, write cells, add validation, conditional format or filter rules. Link a projected rectangle to another sheet range or native database columns by ID. Use change_cell_representation for a single linked literal; linked batch writes remain read-only. Header included by default.',
+    'Preview by default. Validate operations together. Apply with preview:false and the returned revision as expectedRevision for one undoable edit. Resize in pixels (0 resets), merge or unmerge, write cells, add validation, conditional format or filter rules. Link a projected rectangle to another sheet range or native database columns by ID (optional pinned row IDs). Use change_cell_representation for a single linked literal or change_pinned_database_cell for a pinned scalar; linked batch writes remain read-only. Header included by default.',
     {
       ...doc,
       expectedRevision,
@@ -1153,7 +1153,7 @@ const tools = [
   tool(
     'inspect_cell_representation',
     'read',
-    'Resolve an existing spreadsheet (including a linked range or embedded grid) cell or bound shape/connector/group/frame label or typed connector property to its permitted canonical value and source of truth state. Returns document and source revisions. Does not change anything.',
+    'Resolve an existing spreadsheet (including a linked range or embedded grid) cell or bound shape/connector/group/frame label or typed shape/connector property to its permitted canonical value and source of truth state. Returns document and source revisions. Does not change anything.',
     { ...doc, representation: cellRepresentation }
   ),
   tool(
@@ -1200,7 +1200,21 @@ const tools = [
     'inspect_pinned_database_cell',
     'read',
     'Inspect an actual local pinned spreadsheet database cell by its destination cell and sheet/canvas-grid view. Returns the canonical typed scalar, row and column identities, revisions and masked authority.',
-    { ...doc, cell, view: z.enum(['sheet', 'canvas-grid']).optional() }
+    {
+      ...doc,
+      cell,
+      view: z
+        .union([
+          z.enum(['sheet', 'canvas-grid']),
+          z
+            .string()
+            .max(256)
+            .regex(
+              /^chart-(?:block):[^\s]+$|^chart:(?:sheet|canvas):chart:[^\s]+$/
+            ),
+        ])
+        .optional(),
+    }
   ),
   tool(
     'change_pinned_database_cell',
@@ -1209,7 +1223,17 @@ const tools = [
     {
       ...doc,
       cell,
-      view: z.enum(['sheet', 'canvas-grid']).optional(),
+      view: z
+        .union([
+          z.enum(['sheet', 'canvas-grid']),
+          z
+            .string()
+            .max(256)
+            .regex(
+              /^chart-(?:block):[^\s]+$|^chart:(?:sheet|canvas):chart:[^\s]+$/
+            ),
+        ])
+        .optional(),
       action: z.enum(['write', 'select_authority', 'release_authority']),
       value: scalarDatabaseValue.optional(),
       preview: z.boolean().optional(),
@@ -1496,6 +1520,79 @@ const tools = [
     { ...doc, blockId: id }
   ),
   tool(
+    'list_canvas_group_members',
+    'read',
+    'List only the actual authorized native members of a placed group instance, stable IDs, authored properties, eligible native edits and bound field names. No cached projected cell values.',
+    { ...doc, blockId: id, offset }
+  ),
+  tool(
+    'change_canvas_group_member',
+    'edit',
+    'Preview editing an actual native shape member via a group instance (plain label, literal fill/border, or authored source geometry). Apply with both document revisions and expectedSourceDocId. Requires edit access on both pages; bound properties use linked cell tools instead.',
+    {
+      ...doc,
+      blockId: id,
+      memberId: id,
+      change: z.discriminatedUnion('field', [
+        z.strictObject({
+          field: z.literal('label'),
+          value: z.string().max(512),
+        }),
+        z.strictObject({ field: z.literal('fillColor'), value: hex }),
+        z.strictObject({ field: z.literal('strokeColor'), value: hex }),
+        z.strictObject({
+          field: z.literal('strokeWidth'),
+          value: z.number().min(1).max(16),
+        }),
+        z.strictObject({ field: z.literal('filled'), value: z.boolean() }),
+        z.strictObject({ field: z.literal('bounds'), value: box }),
+      ]),
+      preview: z.boolean().optional(),
+      expectedSourceRevision: id.optional(),
+      expectedSourceDocId: id.optional(),
+    }
+  ),
+  tool(
+    'inspect_canvas_group_linked_cell',
+    'read',
+    'Inspect an actual group instance member field bound to a canonical spreadsheet literal. Opens only its authorized definition and named sheet. Returns all three revisions; no unrelated projections.',
+    {
+      ...doc,
+      blockId: id,
+      memberId: id,
+      field: z.enum([
+        'label',
+        'fillColor',
+        'strokeColor',
+        'strokeWidth',
+        'stroke',
+      ]),
+    }
+  ),
+  tool(
+    'change_canvas_group_linked_cell',
+    'edit',
+    'Preview writing a shared literal sheet cell through an actual group instance member binding. Apply with all three revisions and expected definition/sheet IDs. Exclusive authority, formulas, linked or protected cells are rejected. Edits canonical cell only.',
+    {
+      ...doc,
+      blockId: id,
+      memberId: id,
+      field: z.enum([
+        'label',
+        'fillColor',
+        'strokeColor',
+        'strokeWidth',
+        'stroke',
+      ]),
+      value: z.string().max(8000),
+      preview: z.boolean().optional(),
+      expectedSourceRevision: id.optional(),
+      expectedSourceDocId: id.optional(),
+      expectedSheetRevision: id.optional(),
+      expectedSheetDocId: id.optional(),
+    }
+  ),
+  tool(
     'place_canvas_group_instance',
     'create',
     'Place a synchronized read-only native group reference with independent bounds. Preview by default; apply with expectedRevision and expectedSourceRevision. Requires create and edit grants on the destination, read access to source. No source values copied.',
@@ -1528,7 +1625,7 @@ const tools = [
   tool(
     'list_canvas',
     'read',
-    'List Edgeless shapes, notes, frames and connectors with IDs and positions.',
+    'List Edgeless shapes, notes, frames, groups, connectors and placed instances with IDs and positions.',
     { ...doc, offset }
   ),
   tool(
@@ -1775,6 +1872,7 @@ function domainFor(name: string): Domain {
   )
     return 'canvas';
   if (/chart/.test(name)) return 'charts';
+  if (/pinned_database_cell/.test(name)) return 'sheet';
   if (/database|view|_row/.test(name)) return 'database';
   if (/sheet|cell|csv|range|xlsx/.test(name)) return 'sheet';
   if (/collection|tag|folder|favorite|organization|link_document/.test(name))
@@ -1792,6 +1890,28 @@ function domainFor(name: string): Domain {
 }
 const examples: Record<string, object> = {
   workspace_status: {},
+  list_canvas_group_members: { docId: 'D', blockId: 'I' },
+  change_canvas_group_member: {
+    docId: 'D',
+    blockId: 'I',
+    memberId: 'S',
+    change: { field: 'strokeWidth', value: 4 },
+    preview: true,
+  },
+  inspect_canvas_group_linked_cell: {
+    docId: 'D',
+    blockId: 'I',
+    memberId: 'S',
+    field: 'label',
+  },
+  change_canvas_group_linked_cell: {
+    docId: 'D',
+    blockId: 'I',
+    memberId: 'S',
+    field: 'label',
+    value: 'Router',
+    preview: true,
+  },
   inspect_native_source_lock: {
     docId: 'D',
     representation: { kind: 'native', blockId: 'B' },

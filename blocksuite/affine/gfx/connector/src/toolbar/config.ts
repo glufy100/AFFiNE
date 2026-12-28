@@ -9,16 +9,15 @@ import {
   normalizeTextBound,
 } from '@blocksuite/affine-gfx-text';
 import {
-  canvasBindingStorageKey,
   ConnectorElementModel,
   type ConnectorElementProps,
   type ConnectorLabelProps,
   ConnectorMode,
-  connectorStyleBindingKey,
   type ConnectorStyleField,
   DEFAULT_FRONT_ENDPOINT_STYLE,
   DEFAULT_REAR_ENDPOINT_STYLE,
   DefaultTheme,
+  hasBoundCanvasStyle,
   LineWidth,
   PointStyle,
   resolveColor,
@@ -31,10 +30,7 @@ import {
   type ToolbarModuleConfig,
   ToolbarModuleExtension,
 } from '@blocksuite/affine-shared/services';
-import {
-  getMostCommonResolvedValue,
-  getMostCommonValue,
-} from '@blocksuite/affine-shared/utils';
+import { getMostCommonValue } from '@blocksuite/affine-shared/utils';
 import type { MenuItem } from '@blocksuite/affine-widget-edgeless-toolbar';
 import {
   getRootBlock,
@@ -154,6 +150,7 @@ export const connectorDataBinding = ConfigExtensionFactory<{
     field?: ConnectorStyleField
   ): void;
   styleLabel(field: ConnectorStyleField, edit: boolean): string;
+  styleReadOnlyLabel?(): string;
 }>('connector-data-binding');
 
 export const connectorToolbarConfig = {
@@ -163,19 +160,16 @@ export const connectorToolbarConfig = {
       content(ctx) {
         const models = ctx.getSurfaceModelsByType(ConnectorElementModel);
         if (!models.length) return null;
-        // The combined color/width popup must not provide an alternate
-        // static write path when either value is linked.
-        const map = ctx.store.spaceDoc.share.has(canvasBindingStorageKey)
-          ? ctx.store.spaceDoc.getMap(canvasBindingStorageKey)
-          : undefined;
-        if (
-          models.some(
-            model =>
-              map?.has(connectorStyleBindingKey(model.id, 'stroke')) ||
-              map?.has(connectorStyleBindingKey(model.id, 'strokeWidth'))
-          )
-        )
-          return null;
+        const isBound = (field: ConnectorStyleField) =>
+          models.some(model =>
+            hasBoundCanvasStyle(ctx.store.spaceDoc, 'connector', model.id, [
+              field,
+            ])
+          );
+        const readOnlyLabel =
+          ctx.std
+            .getOptional(connectorDataBinding.identifier)
+            ?.styleReadOnlyLabel?.() ?? 'Linked — edit source';
 
         const enableCustomColor = ctx.features.getFlag('enable_color_picker');
         const theme = ctx.theme.edgeless$.value;
@@ -183,15 +177,24 @@ export const connectorToolbarConfig = {
         const field = 'stroke';
         const firstModel = models[0];
         const strokeWidth =
-          getMostCommonValue(models, 'strokeWidth') ?? LineWidth.Four;
+          getMostCommonValue(models, 'displayStrokeWidth') ?? LineWidth.Four;
         const strokeStyle =
           getMostCommonValue(models, 'strokeStyle') ?? StrokeStyle.Solid;
         const stroke =
-          getMostCommonResolvedValue(models, field, stroke =>
-            resolveColor(stroke, theme)
+          getMostCommonValue(
+            models.map(model => ({
+              stroke: resolveColor(model.displayStroke, theme),
+            })),
+            'stroke'
           ) ?? resolveColor(DefaultTheme.connectorColor, theme);
 
         const onPickColor = (e: PickColorEvent) => {
+          // Recheck the raw binding even for a picker already open when a
+          // link arrived. Do not commit a stale color stash through pop().
+          if (isBound(field)) {
+            models.forEach(model => model.discardStash(field));
+            return;
+          }
           switch (e.type) {
             case 'pick':
               {
@@ -225,6 +228,7 @@ export const connectorToolbarConfig = {
           const { type, value } = e.detail;
 
           if (type === 'size') {
+            if (isBound('strokeWidth')) return;
             updateModelsWith(ctx, models, 'strokeWidth', value);
             return;
           }
@@ -242,6 +246,8 @@ export const connectorToolbarConfig = {
             .hollowCircle=${true}
             .originalColor=${firstModel.stroke}
             .enableCustomColor=${enableCustomColor}
+            .colorReadOnly=${isBound(field)}
+            .colorReadOnlyLabel=${readOnlyLabel}
           >
             <edgeless-line-styles-panel
               slot="other"
@@ -252,6 +258,8 @@ export const connectorToolbarConfig = {
               })}
               @select=${onPickStrokeStyle}
               .lineSize=${strokeWidth}
+              .widthReadOnly=${isBound('strokeWidth')}
+              .widthReadOnlyLabel=${readOnlyLabel}
               .lineStyle=${strokeStyle}
             ></edgeless-line-styles-panel>
             <editor-toolbar-separator

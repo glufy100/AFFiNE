@@ -287,6 +287,23 @@ export abstract class GfxPrimitiveElementModel<
     }
   }
 
+  /** Discard a transient field edit without committing its stashed value.
+   * A source binding may have appeared while a picker was open. */
+  discardStash(prop: keyof Props | string) {
+    if (!this._stashed.has(prop)) return;
+    const oldValue = this._stashed.get(prop);
+    this._stashed.delete(prop);
+    Reflect.deleteProperty(this, prop);
+    const value = Reflect.get(this, prop);
+    if (!isEqual(value, oldValue)) {
+      this._onChange({
+        props: { [prop]: value },
+        oldValues: { [prop]: oldValue },
+        local: true,
+      });
+    }
+  }
+
   serialize() {
     const result = this.yMap.toJSON();
     result.xywh = this.xywh;

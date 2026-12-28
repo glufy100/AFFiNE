@@ -1,3 +1,4 @@
+import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import { getOrCreateI18n, I18n, type I18nFuncs } from '@affine/i18n';
 import {
   EdgelessCRUDIdentifier,
@@ -33,6 +34,7 @@ import { css, html, nothing, svg } from 'lit';
 import { literal } from 'lit/static-html.js';
 import { Subscription } from 'rxjs';
 
+import { editSheet } from '../../components/spreadsheet/sheet-history';
 import { linkedConfig } from '../linked-data/block';
 import {
   type Access,
@@ -40,7 +42,8 @@ import {
   observeSource,
   type SourceServices,
 } from '../linked-data/source';
-import { GroupLiveSources } from './live-bindings';
+import { captureGroupCell, groupCellReference } from './cell-edit';
+import { collectGroupBindings, GroupLiveSources } from './live-bindings';
 import {
   type ComponentBounds,
   componentInstanceFlavour,
@@ -148,7 +151,13 @@ type GeometryDraft = DraftBase & {
   field: 'geometry';
   value: Record<keyof ComponentBounds, string>;
 };
-type Draft = ValueDraft | GeometryDraft;
+type LinkedCellDraft = DraftBase & {
+  field: 'linkedCell';
+  value: string;
+  capture: NonNullable<ReturnType<typeof captureGroupCell>>;
+  transact: (edit: () => void) => void;
+};
+type Draft = ValueDraft | GeometryDraft | LinkedCellDraft;
 const geometryFields = [
   { key: 'x', name: 'geometryX', min: -1_000_000, max: 1_000_000 },
   { key: 'y', name: 'geometryY', min: -1_000_000, max: 1_000_000 },
@@ -270,7 +279,8 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
   private choosing = false;
   private pageLimit = 40;
   private draft?: Draft;
-  private editing: false | 'label' | 'style' | 'geometry' = false;
+  private editing: false | 'label' | 'style' | 'geometry' | 'linkedCell' =
+    false;
   private error = false;
   private pending = false;
   private pageKeys = '';
@@ -284,6 +294,15 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
     i18n.on('languageChanged', refresh);
     const theme = this.std.getOptional(ThemeProvider);
     if (theme) this.disposables.add(theme.theme$.subscribe(refresh));
+    const services = this.services;
+    if (services) {
+      for (const permission of ['Doc_Read', 'Doc_Update'] as const) {
+        this.disposables.add(
+          services.guard.can$(permission, this.store.id).subscribe(refresh)
+        );
+        services.guard.revalidateCan(permission, this.store.id);
+      }
+    }
     this.disposables.add(() => {
       this.stopSource();
       this.stopPages();
@@ -580,6 +599,69 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
     this.requestUpdate();
   }
 
+  private captureLinked(
+    source: ComponentSource,
+    access: Access & { status: 'ready' },
+    bindingKey: string
+  ) {
+    const services = this.services;
+    const currentView = () =>
+      !!services &&
+      this.sourceReady(source, access) &&
+      this.editable() &&
+      this.access.status === 'ready' &&
+      this.access.editable &&
+      services.guard.can$('Doc_Update', source.docId).value === true &&
+      services.guard.can$('Doc_Read', this.store.id).value === true &&
+      services.guard.can$('Doc_Update', this.store.id).value === true &&
+      services.docs.list.nonTrashDocsIds$.value.includes(this.store.id);
+    if (!currentView()) return;
+    const ref = groupCellReference(access.store, source.groupId, bindingKey);
+    if (!ref) return;
+    const lease = this.live.editableSheet(ref.sourceDocId);
+    if (!lease) return;
+    const capture = captureGroupCell(
+      access.store,
+      source.groupId,
+      bindingKey,
+      lease.source,
+      () => currentView() && lease.current(),
+      JSON.stringify([
+        this.store.id,
+        'group-instance:' + this.model.id + ':' + bindingKey,
+        ref.cell,
+      ])
+    );
+    if (!capture) return;
+    const map = spreadsheetMap(lease.source.spaceDoc);
+    return {
+      capture,
+      transact: (edit: () => void) => {
+        editSheet(map, edit);
+      },
+    };
+  }
+
+  private editLinked(
+    source: ComponentSource,
+    access: Access & { status: 'ready' },
+    bindingKey: string,
+    memberId: string
+  ) {
+    const captured = this.captureLinked(source, access, bindingKey);
+    if (!captured) return;
+    this.draft = {
+      source,
+      sourceStore: access,
+      memberId,
+      field: 'linkedCell',
+      value: captured.capture.expected,
+      ...captured,
+    };
+    this.error = false;
+    this.requestUpdate();
+  }
+
   private async saveDraft() {
     const draft = this.draft;
     const services = this.services;
@@ -589,7 +671,8 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
       this.editable() &&
       this.sourceReady(draft.source, draft.sourceStore) &&
       this.access.status === 'ready' &&
-      this.access.editable;
+      this.access.editable &&
+      (draft.field !== 'linkedCell' || draft.capture.current());
     // Capture exactly what the user submitted, not a later input event
     // occurring while the asynchronous permission refresh is in flight.
     const desired =
@@ -605,14 +688,23 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
       const permitted =
         (await authorizeSourceEdit(
           services,
-          [draft.source.docId, this.store.id],
+          [
+            draft.source.docId,
+            this.store.id,
+            ...(draft.field === 'linkedCell'
+              ? [draft.capture.sourceDocId]
+              : []),
+          ],
           current
         )) && current();
       const ok =
         permitted &&
         (draft.field === 'geometry'
           ? typeof desired !== 'string' && draft.capture.write(desired)
-          : typeof desired === 'string' && draft.capture.write(desired));
+          : typeof desired === 'string' &&
+            (draft.field === 'linkedCell'
+              ? draft.capture.write(desired, draft.transact)
+              : draft.capture.write(desired)));
       this.error = !ok;
       if (this.draft === draft) this.draft = undefined;
     } catch {
@@ -729,6 +821,8 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
       this.draft = undefined;
       this.editing = false;
     }
+    if (this.draft?.field === 'linkedCell' && !this.draft.capture.current())
+      this.draft = undefined;
     const draft = this.draft;
     return html`<div class="component-toolbar">
         <button @click=${() => this.openDefinition(source, access)}>
@@ -771,6 +865,20 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
                 }}
               >
                 ${label('editGeometry')}
+              </button>`
+            : nothing
+        }
+        ${
+          writable && live.count
+            ? html`<button
+                @click=${() => {
+                  this.editing =
+                    this.editing === 'linkedCell' ? false : 'linkedCell';
+                  this.draft = undefined;
+                  this.requestUpdate();
+                }}
+              >
+                ${label('editLinked')}
               </button>`
             : nothing
         }
@@ -844,9 +952,10 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
                               ).value;
                             }}
                           />`
-                        : draft.field === 'label'
+                        : draft.field === 'label' ||
+                            draft.field === 'linkedCell'
                           ? html`<input
-                              aria-label=${label('edit')}
+                              aria-label=${label(draft.field === 'linkedCell' ? 'linkedCellValue' : 'edit')}
                               maxlength="512"
                               .value=${draft.value}
                               ?disabled=${this.pending}
@@ -897,28 +1006,59 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
                       ${shape.label || label('edit') + ' ' + (index + 1)}
                     </button>`
                   )}`
-              : this.editing === 'geometry'
-                ? html`${project.shapes
-                    .filter(shape => shape.geometryEditable)
-                    .map(
-                      (shape, index) => html`<button
+              : this.editing === 'linkedCell'
+                ? html`${collectGroupBindings(access.store, members).refs.map(
+                    ref => {
+                      const name =
+                        project.shapes.find(
+                          member => member.id === ref.member.id
+                        )?.label ||
+                        project.connectors.find(
+                          member => member.id === ref.member.id
+                        )?.label ||
+                        label('shape');
+                      const field =
+                        ref.field === 'label'
+                          ? label('edit')
+                          : label(
+                              ref.field === 'stroke' ? 'strokeColor' : ref.field
+                            );
+                      const canEdit = !!this.captureLinked(
+                        source,
+                        access,
+                        ref.key
+                      );
+                      return html`<button
                         class="component-choice"
-                        @click=${() => this.editGeometry(source, access, shape.id)}
+                        ?disabled=${!canEdit}
+                        @click=${() => this.editLinked(source, access, ref.key, ref.member.id)}
                       >
-                        ${shape.label || label('shape') + ' ' + (index + 1)}
-                      </button>`
-                    )}`
-                : html`${project.shapes.flatMap((shape, index) =>
-                    shape.styleFields.map(
-                      field => html`<button
-                        class="component-choice"
-                        @click=${() => this.editStyle(source, access, shape.id, field)}
-                      >
-                        ${shape.label || label('shape') + ' ' + (index + 1)} ·
-                        ${label(field)}
-                      </button>`
-                    )
+                        ${name} · ${field}
+                      </button>`;
+                    }
                   )}`
+                : this.editing === 'geometry'
+                  ? html`${project.shapes
+                      .filter(shape => shape.geometryEditable)
+                      .map(
+                        (shape, index) => html`<button
+                          class="component-choice"
+                          @click=${() => this.editGeometry(source, access, shape.id)}
+                        >
+                          ${shape.label || label('shape') + ' ' + (index + 1)}
+                        </button>`
+                      )}`
+                  : html`${project.shapes.flatMap((shape, index) =>
+                      shape.styleFields.map(
+                        field => html`<button
+                          class="component-choice"
+                          @click=${() => this.editStyle(source, access, shape.id, field)}
+                        >
+                          ${shape.label || label('shape') + ' ' + (index + 1)} ·
+                          ${label(field)}
+                        </button>`
+                      )
+                    )}`
           : nothing
       }`;
   }

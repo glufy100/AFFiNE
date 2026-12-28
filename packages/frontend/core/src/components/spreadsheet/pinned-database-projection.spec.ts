@@ -25,7 +25,8 @@ import { TestWorkspace } from '@blocksuite/affine/store/test';
 import { BehaviorSubject, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { chartSnapshot } from './chart-model';
+import { sheetChartData } from './chart-data-view';
+import { chartSnapshot, type SheetChart } from './chart-model';
 import { mountSpreadsheet } from './grid';
 import { bindSources } from './live-sources';
 import {
@@ -301,6 +302,95 @@ describe('pinned database relation', () => {
       for (const key of ['A2', 'B2', 'C2', 'D2'])
         expect(f.map.has(key)).toBe(false);
       expect(f.data.cellValueGet(f.first, f.cost)).toBe(12);
+    } finally {
+      binding.release();
+    }
+  });
+
+  it('edits only actual direct chart Data fields and transfers authority across chart placements', async () => {
+    const f = fixture();
+    const chart: SheetChart = {
+      kind: 'range',
+      options: {
+        title: 'Budget',
+        type: 'bar',
+        labels: 'B2:B3',
+        values: 'A2:A3',
+      },
+    };
+    const id = f.destination.store.addBlock(
+      'affine:chart',
+      {
+        sourceMode: 'sheet',
+        linkedChart: chart.options,
+      },
+      f.destination.note
+    );
+    const key = 'chart:budget';
+    const placement = JSON.stringify({ x: 10, y: 10, width: 440, height: 280 });
+    f.map.set(key, JSON.stringify(chart));
+    f.map.set('sheet:' + key, placement);
+    f.map.set('canvas:' + key, placement);
+    const binding = bindSources(f.destination.store, f.docs, f.guard);
+    const note = 'chart-block:' + id;
+    const sheet = 'chart:sheet:' + key;
+    const canvas = 'chart:canvas:' + key;
+    const data = (view: string) =>
+      sheetChartData(
+        f.map,
+        view === note ? undefined : key,
+        chart,
+        false,
+        () => true,
+        view
+      ).rows[0].cells[1];
+    try {
+      await binding.ready;
+      expect(canWriteLiveCell(f.map, 'A2', undefined, note)).toBe(true);
+      expect(
+        canWriteLiveCell(f.map, 'A2', undefined, 'chart-block:forged')
+      ).toBe(false);
+      expect(canWriteLiveCell(f.map, 'C2', undefined, note)).toBe(false);
+      expect(
+        canWriteLiveCell(f.map, 'A2', undefined, 'chart:sheet:chart:forged')
+      ).toBe(false);
+      expect(await data(note).write?.('19')).toBe(true);
+      expect(f.data.cellValueGet(f.second, f.cost)).toBe(19);
+      expect(await data(note).authority?.toggle()).toBe(true);
+      expect(data(sheet).write).toBeUndefined();
+      expect(f.data.cellValueChange(f.second, f.cost, 20)).toBe(false);
+      expect(await data(sheet).authority?.toggle()).toBe(true);
+      expect(data(note).write).toBeUndefined();
+      expect(await data(sheet).write?.('20')).toBe(true);
+      expect(await data(canvas).authority?.toggle()).toBe(true);
+      expect(await data(canvas).write?.('21')).toBe(true);
+      expect(await data(canvas).authority?.toggle()).toBe(true);
+      expect(f.data.cellValueGet(f.second, f.cost)).toBe(21);
+      expect(calculateSheet(f.map)('E1')).toBe('33');
+      expect(f.map.has('A2')).toBe(false);
+      const stale = data(note);
+      const model = f.destination.store.getModelById(id)!;
+      f.destination.store.updateBlock(model, {
+        linkedChart: { ...chart.options, values: 'D2:D3' },
+      });
+      expect(stale.draft?.()).toBe(false);
+      expect(await stale.write?.('99')).toBe(false);
+      expect(f.data.cellValueGet(f.second, f.cost)).toBe(21);
+      expect(canWriteLiveCell(f.map, 'A2', undefined, note)).toBe(false);
+      f.map.delete('sheet:' + key);
+      expect(canWriteLiveCell(f.map, 'A2', undefined, sheet)).toBe(false);
+      f.map.set('sheet:' + key, placement);
+      f.map.set(
+        key,
+        JSON.stringify({
+          kind: 'reference',
+          sourceDocId: f.source.store.id,
+          chartId: 'chart:source',
+        })
+      );
+      expect(canWriteLiveCell(f.map, 'A2', undefined, sheet)).toBe(false);
+      f.destination.store.updateBlock(model, { sourceMode: 'own' });
+      expect(canWriteLiveCell(f.map, 'D2', undefined, note)).toBe(false);
     } finally {
       binding.release();
     }

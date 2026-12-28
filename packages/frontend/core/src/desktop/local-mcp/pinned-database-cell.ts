@@ -31,7 +31,7 @@ type Loaded = {
   current: () => boolean;
   canWrite: () => boolean;
   cell: string;
-  view: 'sheet' | 'canvas-grid';
+  view: string;
 };
 function localOnly(access: Access) {
   if (
@@ -88,6 +88,8 @@ function withPinned<T>(
         !target ||
         target.rawLink !== first.rawLink ||
         target.linkKey !== first.linkKey ||
+        target.placementFingerprint !== first.placementFingerprint ||
+        target.placementModel !== first.placementModel ||
         target.rowId !== first.rowId ||
         target.columnId !== first.columnId ||
         source.workspace.id !== destination.workspace.id
@@ -105,6 +107,8 @@ function withPinned<T>(
           next.row === target.row &&
           next.db === target.db &&
           next.columnType === target.columnType &&
+          next.placementFingerprint === target.placementFingerprint &&
+          next.placementModel === target.placementModel &&
           next.writer === target.writer &&
           !next.blocked
         );
@@ -285,6 +289,8 @@ export async function changePinnedDatabaseCell(
       !next ||
       next.rawLink !== target.rawLink ||
       next.writer !== target.writer ||
+      next.placementFingerprint !== target.placementFingerprint ||
+      next.placementModel !== target.placementModel ||
       next.db !== target.db ||
       next.row !== target.row ||
       (args.action === 'write' && !Object.is(raw, args.value)) ||

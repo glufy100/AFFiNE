@@ -168,6 +168,7 @@ function resolveGroup(
         bounds.push(bound);
       } else if (child instanceof ConnectorElementModel) {
         connectors.push(child);
+        parents.set(childId, ancestors);
       } else {
         // Unsupported block children/instances are not recursively loaded.
         return false;
@@ -606,6 +607,63 @@ export function groupBindingMembers(
       kind: 'connector' as const,
     })),
   ];
+}
+
+/** Exact native identity and hierarchy for delayed canonical cell edits.
+ * A member's linked values can be shared, but locked or detached groups must
+ * not become editing routes into the source sheet. */
+export function captureGroupBindingMember(
+  store: Store,
+  groupId: string,
+  member: GroupBindingMember
+) {
+  const surface = getSurfaceBlock(store);
+  const resolved = resolveGroup(store, groupId);
+  if (!surface || !resolved) return;
+  const native = surface.getElementById(member.id);
+  if (
+    (member.kind === 'shape' && !(native instanceof ShapeElementModel)) ||
+    (member.kind === 'connector' &&
+      !(native instanceof ConnectorElementModel)) ||
+    !(
+      native instanceof ShapeElementModel ||
+      native instanceof ConnectorElementModel
+    )
+  )
+    return;
+  const path = resolved.parents.get(member.id);
+  if (!path?.length) return;
+  const ancestors = path.map(id => surface.getElementById(id));
+  const current = () => {
+    const group = resolveGroup(store, groupId);
+    const nextPath = group?.parents.get(member.id);
+    if (
+      !group ||
+      group.group !== resolved.group ||
+      group.group.group ||
+      store.readonly ||
+      getSurfaceBlock(store) !== surface ||
+      surface.getElementById(member.id) !== native ||
+      native.isLocked() ||
+      native.hidden ||
+      native.group?.id !== path.at(-1) ||
+      !nextPath ||
+      nextPath.length !== path.length ||
+      nextPath.some((id, index) => id !== path[index])
+    )
+      return false;
+    return path.every((id, index) => {
+      const parent = surface.getElementById(id);
+      return (
+        parent === ancestors[index] &&
+        parent instanceof GroupElementModel &&
+        !parent.isLocked() &&
+        !parent.hidden &&
+        parent.group?.id === path[index - 1]
+      );
+    });
+  };
+  return current() ? current : undefined;
 }
 
 /** Ephemeral view data only. An authorized instance observer may supply live

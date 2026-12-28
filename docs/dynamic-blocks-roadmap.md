@@ -88,6 +88,15 @@
 - MCP : inspection/écriture typée des cellules épinglées et gestion des verrous de source native, titres de cadres, permissions et révisions.
 - Compilation TypeScript et build web stable passés. Le sélecteur, édition scalaire Tableur/Endless, titres de cadres et valeurs liées dans deux instances sont validés sur Chromium et WebKit. Les cinq scénarios historiques accueil EN/FR, mobile/tablette et présentation passent sur le dernier build.
 
+## Septième lot : édition depuis les représentations et contrôle précis
+
+- Les graphes directs en Note, Tableur et Endless peuvent modifier une cellule épinglée scalaire de leur plage réelle, avec contrôle du mode, de l'identité du graphique et de la valeur attendue. L'autorité exclusive locale est distincte par placement ; les agrégats calculés et références transitives arbitraires restent non modifiables.
+- Les instances d'un groupe peuvent modifier une cellule littérale directement liée à l'un de ses membres, sous réserve des droits sur l'instance, la définition et le tableur canonique. Les cellules calculées, verrouillées, fusionnées, déjà liées et à source exclusive demeurent non modifiables depuis cette représentation. Pas de copie ni appropriation de l'autorité.
+- Les paragraphes simples sans marques ni structure complexe disposent d'une autorité exclusive localement depuis un alias, avec contrôle d'identité Y.Text et préflight des chemins d'écriture natifs. Le parcours réel est vérifié dans Chromium et WebKit ; le texte riche, code, listes et cellules de tableaux conservent les garanties plus limitées de source originale.
+- Les contrôles de style natifs restent disponibles pour les propriétés non liées, tandis que le champ lié affiche sa valeur effective en lecture seule. Aucun changement transitoire de palette ne doit écraser une liaison arrivée simultanément.
+- MCP : inspection/édition de membres de groupes et cellules partagées avec révisions appariées/triples, adaptateur de placement graphique pour les cellules épinglées, récupération et protection des propriétaires de sources. Les exports ne matérialisent pas les projections privées.
+- TypeScript et build web stable validés. Toutes les verticales du lot passent les scénarios réels Chromium et WebKit après correction de la saisie clavier sur les graphiques flottants dans Endless. Les régressions de texte natif et de graphiques habituels passent.
+
 ## Étapes
 
 1. Contrat commun des sources et champs typés, identifiants stables, graphe acyclique et projections autorisées. Réutiliser les mécanismes existants ; éviter un deuxième moteur de formules. Aucune fuite des données dans les pages partagées.

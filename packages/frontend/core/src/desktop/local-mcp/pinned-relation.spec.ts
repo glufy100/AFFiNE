@@ -187,6 +187,36 @@ it('validates stable row IDs and scalar columns before applying only metadata', 
     expectedRevision: locked.revision,
   });
   expect(databaseCellAuthority(db, b, column)).toBeUndefined();
+  const chartId = dest.addBlock(
+    'affine:chart',
+    {
+      sourceMode: 'sheet',
+      linkedChart: {
+        title: 'Budget',
+        type: 'bar',
+        labels: 'B2:B3',
+        values: 'A2:A3',
+      },
+    },
+    dest.getModelsByFlavour(['affine:note'])[0]
+  );
+  const chart = { ...pinned, view: 'chart-block:' + chartId };
+  expect(await inspectPinnedDatabaseCell(access, chart)).toMatchObject({
+    rowId: b,
+    columnId: column,
+    value: 16,
+    authority: 'shared',
+  });
+  await apply({ ...chart, action: 'select_authority' });
+  expect((await inspectPinnedDatabaseCell(access, pinned)).authority).toBe(
+    'other'
+  );
+  await apply({ ...chart, action: 'write', value: 22 });
+  expect(data.cellValueGet(b, column)).toBe(22);
+  await apply({ ...chart, action: 'release_authority' });
+  await expect(
+    inspectPinnedDatabaseCell(access, { ...chart, view: 'chart-block:fake' })
+  ).rejects.toMatchObject({ code: 'INVALID_TARGET' });
   denied.add('Doc_Read:' + source.id);
   await expect(inspectPinnedDatabaseCell(access, pinned)).rejects.toMatchObject(
     { code: 'DOCUMENT_UNAVAILABLE' }

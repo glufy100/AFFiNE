@@ -1,8 +1,9 @@
 import {
-  assignNativeSourceLock,
+  assignNativeSourceWriter,
   type NativeSourceField,
   nativeSourceLocked,
   nativeSourceText,
+  nativeSourceWriter,
 } from '@blocksuite/affine-model';
 import type {
   AffineInlineEditor,
@@ -24,7 +25,7 @@ import {
   type VLine,
 } from '@blocksuite/std/inline';
 import type { BlockModel, DeltaInsert } from '@blocksuite/store';
-import { Text } from '@blocksuite/store';
+import { checkTextMutation, Text } from '@blocksuite/store';
 import { effect, signal } from '@preact/signals-core';
 import { css, html, nothing, type TemplateResult } from 'lit';
 import { property, query } from 'lit/decorators.js';
@@ -101,7 +102,11 @@ export class RichText extends WithDisposable(ShadowlessElement) {
   `;
 
   private authorityDoc?: Y.Doc;
-  private authorityLocked = false;
+  private authorityWriter: true | string | undefined;
+  private lastEffectiveReadonly?: boolean;
+  private get effectiveReadonly() {
+    return this.readonly || !!checkTextMutation(this._yText);
+  }
   private get nativeAuthorityTarget() {
     const block = this.closest<BlockComponent>('[data-block-id]');
     const model = block?.model;
@@ -126,9 +131,11 @@ export class RichText extends WithDisposable(ShadowlessElement) {
   }
   private readonly refreshNativeAuthority = () => {
     const target = this.nativeAuthorityTarget;
-    const locked = !!target && nativeSourceLocked(target.model, target.field);
-    if (this.authorityLocked !== locked) {
-      this.authorityLocked = locked;
+    const writer = target
+      ? nativeSourceWriter(target.model, target.field)
+      : undefined;
+    if (this.authorityWriter !== writer) {
+      this.authorityWriter = writer;
       this.requestUpdate();
     }
   };
@@ -397,10 +404,11 @@ export class RichText extends WithDisposable(ShadowlessElement) {
       })
     );
 
+    this.lastEffectiveReadonly = this.effectiveReadonly;
     inlineEditor.mount(
       this.inlineEditorContainer,
       this.inlineEventSource,
-      this.readonly
+      this.effectiveReadonly
     );
   }
 
@@ -485,12 +493,15 @@ export class RichText extends WithDisposable(ShadowlessElement) {
     const classes = classMap({
       'inline-editor': true,
       'nowrap-lines': !this.wrapText,
-      readonly: this.readonly,
+      readonly: this.effectiveReadonly,
     });
 
     const target = this.nativeAuthorityTarget;
+    const expected = target
+      ? nativeSourceWriter(target.model, target.field)
+      : undefined;
     return html`<div
-        contenteditable=${this.readonly ? 'false' : 'true'}
+        contenteditable=${this.effectiveReadonly ? 'false' : 'true'}
         class=${classes}
       ></div>
       ${
@@ -505,13 +516,16 @@ export class RichText extends WithDisposable(ShadowlessElement) {
               @click=${async (event: MouseEvent) => {
                 event.preventDefault();
                 event.stopPropagation();
-                if (await target.config.authorize(target.model))
-                  assignNativeSourceLock(
+                if (
+                  expected !== undefined &&
+                  (await target.config.authorize(target.model))
+                )
+                  assignNativeSourceWriter(
                     target.model,
                     target.field,
                     target.text,
-                    true,
-                    false
+                    expected,
+                    undefined
                   );
               }}
             >
@@ -521,7 +535,7 @@ export class RichText extends WithDisposable(ShadowlessElement) {
       }`;
   }
 
-  override updated(changedProperties: Map<string | number | symbol, unknown>) {
+  override updated() {
     this.watchNativeAuthority();
     const inlineEditor = this.inlineEditor;
     if (inlineEditor && this._yText && this._yText !== inlineEditor.yText) {
@@ -529,8 +543,12 @@ export class RichText extends WithDisposable(ShadowlessElement) {
       this._init();
       return;
     }
-    if (this.inlineEditor && changedProperties.has('readonly')) {
-      this.inlineEditor.setReadonly(this.readonly);
+    if (
+      this.inlineEditor &&
+      this.lastEffectiveReadonly !== this.effectiveReadonly
+    ) {
+      this.lastEffectiveReadonly = this.effectiveReadonly;
+      this.inlineEditor.setReadonly(this.effectiveReadonly);
     }
   }
 

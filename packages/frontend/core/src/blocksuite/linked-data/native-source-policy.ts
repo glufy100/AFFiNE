@@ -1,4 +1,5 @@
 import {
+  activeNativeSourceWriter,
   hasNativeSourceDocumentAuthority,
   nativeSourceAuthorityMapKey,
   nativeSourceRecords,
@@ -8,6 +9,7 @@ import {
   type Store,
   type StoreMutation,
   StoreMutationPolicyIdentifier,
+  TextMutationPolicyIdentifier,
 } from '@blocksuite/affine/store';
 const reason =
   'Release the native source-of-truth selection before modifying its protected structure.';
@@ -18,6 +20,11 @@ function check(store: Store, mutation: StoreMutation): string | undefined {
   const records = nativeSourceRecords(doc);
   if (records.length !== doc.getMap(nativeSourceAuthorityMapKey).size)
     return reason;
+  const aliasIds = new Set(
+    records
+      .filter(record => typeof record.writer === 'string')
+      .map(record => record.blockId)
+  );
   const ids = new Set(records.map(record => record.blockId));
   const cells = new Set(
     records
@@ -45,15 +52,25 @@ function check(store: Store, mutation: StoreMutation): string | undefined {
     case 'delete':
       return protects(mutation.blockId) ? reason : undefined;
     case 'move':
+      if (aliasIds.has(mutation.parentId)) return reason;
       return mutation.blocks.some(
         id => protects(id) && store.getParent(id)?.id !== mutation.parentId
       )
         ? reason
         : undefined;
     case 'add':
+      if (mutation.parentId && aliasIds.has(mutation.parentId)) return reason;
       return mutation.children.some(protects) ? reason : undefined;
     case 'update': {
       if (!mutation.properties) return reason;
+      if (
+        aliasIds.has(mutation.blockId) &&
+        (mutation.children ||
+          mutation.properties.some(key =>
+            ['text', 'type', 'foldable'].includes(key)
+          ))
+      )
+        return reason;
       if (
         cells.has(mutation.blockId) &&
         mutation.properties.some(
@@ -82,5 +99,19 @@ export const NativeSourceAuthorityPolicyExtension: ExtensionType = {
       StoreMutationPolicyIdentifier('native-source-authority'),
       () => ({ check })
     );
+    di.addImpl(TextMutationPolicyIdentifier('native-source-authority'), () => ({
+      check(store, text) {
+        for (const record of nativeSourceRecords(store.spaceDoc)) {
+          if (
+            record.field.kind === 'text' &&
+            typeof record.writer === 'string' &&
+            store.doc.yBlocks.get(record.blockId)?.get('prop:text') === text &&
+            activeNativeSourceWriter(text) !== record.writer
+          )
+            return reason;
+        }
+        return undefined;
+      },
+    }));
   },
 };

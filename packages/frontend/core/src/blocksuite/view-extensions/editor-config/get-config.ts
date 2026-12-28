@@ -51,6 +51,8 @@ export function getEditorConfigExtension(
             valueLabel: () => I18n['com.affine.spreadsheet.link.edit-value'](),
             open: (std, shape, field) =>
               openShapeBindingDialog(std.store, shape, docs, guard, field),
+            styleReadOnlyLabel: () =>
+              I18n['com.affine.spreadsheet.linked-style'](),
             styleLabel: (field, edit) =>
               I18n[
                 edit
@@ -71,6 +73,8 @@ export function getEditorConfigExtension(
             valueLabel: () => I18n['com.affine.spreadsheet.link.edit-value'](),
             open: (std, connector, field) =>
               openShapeBindingDialog(std.store, connector, docs, guard, field),
+            styleReadOnlyLabel: () =>
+              I18n['com.affine.spreadsheet.linked-style'](),
             styleLabel: (field, edit) =>
               I18n[
                 edit

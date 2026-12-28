@@ -12,6 +12,7 @@ import type { ChartDataView } from './chart-view';
 import {
   canonicalCellWritable,
   canWriteLiveCell,
+  captureLiveCell,
   cellAuthority,
   linkedCell,
   links,
@@ -152,23 +153,29 @@ export function sheetChartData(
         ? (source?.(address) ?? '#REF!')
         : linkedCell(map, address);
       if (projected !== undefined || reserved) {
+        const draft =
+          view && !sourceDocId
+            ? captureLiveCell(map, address, view)
+            : undefined;
+        const current = () => stillCurrent() && (!draft || draft());
         const authority =
           !readonly && view
             ? liveCellAuthority(map, address, view, sourceDocId)
             : undefined;
         return {
           value: projected ?? '#REF!',
+          draft,
           write:
             !readonly && canWriteLiveCell(map, address, sourceDocId, view)
               ? (value: string) =>
-                  stillCurrent()
+                  current()
                     ? writeLiveCell(
                         map,
                         address,
                         value,
                         projected ?? '#REF!',
                         sourceDocId,
-                        stillCurrent,
+                        current,
                         view
                       )
                     : false
@@ -178,13 +185,13 @@ export function sheetChartData(
               ? {
                   selected: authority.selected,
                   toggle: () =>
-                    stillCurrent()
+                    current()
                       ? toggleLiveCellAuthority(
                           map,
                           address,
                           view,
                           sourceDocId,
-                          stillCurrent
+                          current
                         )
                       : false,
                 }
@@ -236,7 +243,19 @@ export function sheetChartData(
       };
     }),
   }));
-  const next = !readOnly && previous && appendChartRow(chart.options);
+  // Adding a row in Chart Data extends sheet ranges; it must not appear
+  // to create a canonical native database row inside a pinned relation.
+  const pinnedRanges = links(map)
+    .filter(link => Object.hasOwn(link, 'rowIds'))
+    .map(link => region(link.range));
+  const hasPinnedData = active.some(([, addresses]) =>
+    addresses.some(address => {
+      const p = coordinates(address);
+      return !!p && pinnedRanges.some(area => !!area && contains(area, p));
+    })
+  );
+  const next =
+    !readOnly && !hasPinnedData && previous && appendChartRow(chart.options);
   return {
     columns: active.map(([name]) => name),
     rows,

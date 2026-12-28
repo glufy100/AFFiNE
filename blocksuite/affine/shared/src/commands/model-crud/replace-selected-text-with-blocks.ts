@@ -124,6 +124,16 @@ const deleteSelectedText = (doc: Store, textSelection: TextSelection) => {
 
   const firstBlock = selectedBlocks[0];
   const lastBlock = selectedBlocks[selectedBlocks.length - 1];
+  if (
+    selectedBlocks.some(block =>
+      doc.checkMutation({
+        kind: 'update',
+        blockId: block.id,
+        properties: ['text'],
+      })
+    )
+  )
+    return null;
   const startOffset = textSelection.from.index;
 
   if (textSelection.to) {

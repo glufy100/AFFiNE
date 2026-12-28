@@ -24,12 +24,13 @@ type Type = 'normal' | 'custom';
 export class EdgelessColorPickerButton extends WithDisposable(LitElement) {
   readonly #select = (e: ColorEvent) => {
     e.stopPropagation();
-    this.#pick(e.detail);
+    if (!this.colorReadOnly) this.#pick(e.detail);
   };
 
   switchToCustomTab = (e: MouseEvent) => {
     e.stopPropagation();
 
+    if (this.colorReadOnly) return;
     this.tabType = 'custom';
     // refresh menu's position
     this.menuButton.show(true);
@@ -59,7 +60,7 @@ export class EdgelessColorPickerButton extends WithDisposable(LitElement) {
   }
 
   get tabContentPadding() {
-    return `${this.tabType === 'custom' ? 0 : 8}px`;
+    return `${!this.colorReadOnly && this.tabType === 'custom' ? 0 : 8}px`;
   }
 
   #pick(detail: Palette) {
@@ -107,35 +108,53 @@ export class EdgelessColorPickerButton extends WithDisposable(LitElement) {
           </editor-icon-button>
         `}
       >
-        ${choose(this.tabType, [
+        ${choose(this.colorReadOnly ? 'normal' : this.tabType, [
           [
             'normal',
             () => html`
               <div data-orientation="vertical">
                 <slot name="other"></slot>
                 <slot name="separator"></slot>
-                <edgeless-color-panel
-                  role="listbox"
-                  class=${ifDefined(this.colorPanelClass)}
-                  .value=${this.color}
-                  .theme=${this.theme}
-                  .palettes=${this.palettes}
-                  .hollowCircle=${this.hollowCircle}
-                  .hasTransparent=${false}
-                  @select=${this.#select}
-                >
-                  ${when(
-                    this.enableCustomColor,
-                    () => html`
-                      <edgeless-color-custom-button
-                        slot="custom"
-                        style=${styleMap(this.customButtonStyle)}
-                        ?active=${this.isCustomColor}
-                        @click=${this.switchToCustomTab}
-                      ></edgeless-color-custom-button>
-                    `
-                  )}
-                </edgeless-color-panel>
+                ${
+                  this.colorReadOnly
+                    ? html`<output
+                        data-testid="linked-style-stroke"
+                        aria-label=${this.label + ': ' + this.color + ' · ' + this.colorReadOnlyLabel}
+                        style="display:flex;align-items:center;gap:8px;white-space:nowrap;font-size:12px"
+                      >
+                        <edgeless-color-button
+                          .color=${this.colorWithoutAlpha}
+                          .theme=${this.theme}
+                          style="pointer-events:none"
+                          .hollowCircle=${true}
+                        ></edgeless-color-button>
+                        ${this.colorReadOnlyLabel}
+                      </output>`
+                    : html`
+                        <edgeless-color-panel
+                          role="listbox"
+                          class=${ifDefined(this.colorPanelClass)}
+                          .value=${this.color}
+                          .theme=${this.theme}
+                          .palettes=${this.palettes}
+                          .hollowCircle=${this.hollowCircle}
+                          .hasTransparent=${false}
+                          @select=${this.#select}
+                        >
+                          ${when(
+                            this.enableCustomColor,
+                            () => html`
+                              <edgeless-color-custom-button
+                                slot="custom"
+                                style=${styleMap(this.customButtonStyle)}
+                                ?active=${this.isCustomColor}
+                                @click=${this.switchToCustomTab}
+                              ></edgeless-color-custom-button>
+                            `
+                          )}
+                        </edgeless-color-panel>
+                      `
+                }
               </div>
             `,
           ],
@@ -204,4 +223,10 @@ export class EdgelessColorPickerButton extends WithDisposable(LitElement) {
 
   @property()
   accessor enableCustomColor: boolean = true;
+
+  @property({ attribute: false })
+  accessor colorReadOnly = false;
+
+  @property()
+  accessor colorReadOnlyLabel = 'Linked — edit source';
 }

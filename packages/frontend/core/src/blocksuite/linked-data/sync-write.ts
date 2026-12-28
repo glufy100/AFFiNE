@@ -1,13 +1,17 @@
 import {
   assignNativeSourceLock,
+  assignNativeSourceWriter,
   assignTodoAuthority,
   type ListBlockModel,
   type NativeSourceField,
   nativeSourceLocked,
+  nativeSourceWriter,
   nativeTodoWriter,
+  plainParagraphAliasEligible,
   type TableBlockModel,
   todoCheckedAuthority,
   todoCheckedWritable,
+  withNativeSourceWriter,
   writeTodoChecked,
 } from '@blocksuite/affine/model';
 import { type BlockModel, Text } from '@blocksuite/affine/store';
@@ -44,6 +48,10 @@ type TextEdit = {
   locked: boolean;
   lockEditable: () => boolean;
   toggleNativeLock: () => boolean;
+  aliasEligible: boolean;
+  aliasSelected: boolean;
+  aliasOwned: boolean;
+  toggleAliasLock: () => boolean;
   read: () => string | undefined;
   write: (expected: string, next: string) => boolean;
 };
@@ -53,7 +61,8 @@ function captureText(
   field: NativeSourceField,
   getText: () => Text | undefined,
   canWrite: CanWrite,
-  create?: (next: Text) => void
+  create?: (next: Text) => void,
+  writer?: string
 ): TextEdit {
   const raw = getText();
   const yText = raw?.yText;
@@ -61,15 +70,40 @@ function captureText(
   const current = () => getText()?.yText === yText;
   const editable = () => currentBlock(block, canWrite) && current();
   const locked = nativeSourceLocked(block, field);
-  const lockEditable = () => editable() && !!yText;
+  const owner = nativeSourceWriter(block, field);
+  const aliasSelected = !!writer && owner === writer;
+  const aliasEligible =
+    !!writer && field.kind === 'text' && plainParagraphAliasEligible(block);
+  const lockEditable = () =>
+    editable() &&
+    !!yText &&
+    typeof nativeSourceWriter(block, field) !== 'string';
   const writable = () =>
     editable() &&
-    !nativeSourceLocked(block, field) &&
+    (nativeSourceWriter(block, field) === undefined ||
+      (!!writer &&
+        nativeSourceWriter(block, field) === writer &&
+        plainParagraphAliasEligible(block))) &&
     (!!raw || !!create) &&
     (!raw || raw.length === raw.toString().length);
   return {
     identity: JSON.stringify([identity(block), field, identity(yText)]),
     locked,
+    aliasEligible,
+    aliasSelected,
+    aliasOwned: typeof owner === 'string',
+    toggleAliasLock: () =>
+      !!writer &&
+      aliasEligible &&
+      editable() &&
+      (owner === undefined || owner === writer) &&
+      assignNativeSourceWriter(
+        block,
+        field,
+        yText,
+        owner,
+        aliasSelected ? undefined : writer
+      ),
     lockEditable,
     toggleNativeLock: () =>
       lockEditable() &&
@@ -83,7 +117,10 @@ function captureText(
       if (expected === next) return true;
       block.store.captureSync();
       try {
-        if (raw) patchText(raw, expected, next);
+        if (raw)
+          withNativeSourceWriter(raw.yText, writer, () =>
+            patchText(raw, expected, next)
+          );
         else create?.(new Text(next));
         return getText()?.toString() === next;
       } finally {
@@ -95,9 +132,17 @@ function captureText(
 
 export function captureSyncText(
   block: BlockModel,
-  canWrite: CanWrite
+  canWrite: CanWrite,
+  writer?: string
 ): TextEdit {
-  return captureText(block, { kind: 'text' }, () => block.text, canWrite);
+  return captureText(
+    block,
+    { kind: 'text' },
+    () => block.text,
+    canWrite,
+    undefined,
+    writer
+  );
 }
 
 export function captureSyncCell(

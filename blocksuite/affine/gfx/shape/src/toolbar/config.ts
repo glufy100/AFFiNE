@@ -68,6 +68,7 @@ export const shapeDataBinding = ConfigExtensionFactory<{
     field?: ShapeStyleField
   ): void;
   styleLabel(field: ShapeStyleField, edit: boolean): string;
+  styleReadOnlyLabel?(): string;
 }>('shape-data-binding');
 
 function activateDataAction(event: KeyboardEvent, action: () => void) {
@@ -183,16 +184,14 @@ export const shapeToolbarConfig = {
         const models = ctx.getSurfaceModelsByType(ShapeElementModel);
         if (!models.length) return null;
 
-        if (
+        const isBound = (field: ShapeStyleField) =>
           models.some(model =>
-            hasBoundCanvasStyle(ctx.store.spaceDoc, 'shape', model.id, [
-              'fillColor',
-              'strokeColor',
-              'strokeWidth',
-            ])
-          )
-        )
-          return null;
+            hasBoundCanvasStyle(ctx.store.spaceDoc, 'shape', model.id, [field])
+          );
+        const readOnlyLabel =
+          ctx.std
+            .getOptional(shapeDataBinding.identifier)
+            ?.styleReadOnlyLabel?.() ?? 'Linked — edit source';
         const enableCustomColor = ctx.features.getFlag('enable_color_picker');
         const theme = ctx.theme.edgeless$.value;
 
@@ -200,16 +199,14 @@ export const shapeToolbarConfig = {
         const originalFillColor = firstModel.fillColor;
         const originalStrokeColor = firstModel.strokeColor;
 
-        const mapped = models.map(
-          ({ filled, fillColor, strokeColor, strokeWidth, strokeStyle }) => ({
-            fillColor: filled
-              ? resolveColor(fillColor, theme)
-              : DefaultTheme.transparent,
-            strokeColor: resolveColor(strokeColor, theme),
-            strokeWidth,
-            strokeStyle,
-          })
-        );
+        const mapped = models.map(model => ({
+          fillColor: model.displayFilled
+            ? resolveColor(model.displayFillColor, theme)
+            : DefaultTheme.transparent,
+          strokeColor: resolveColor(model.displayStrokeColor, theme),
+          strokeWidth: model.displayStrokeWidth,
+          strokeStyle: model.strokeStyle,
+        }));
         const fillColor =
           getMostCommonValue(mapped, 'fillColor') ??
           resolveColor(DefaultTheme.shapeFillColor, theme);
@@ -222,9 +219,13 @@ export const shapeToolbarConfig = {
           getMostCommonValue(mapped, 'strokeStyle') ?? StrokeStyle.Solid;
 
         const pickColorWrapper =
-          (field: string, pickCallback: (palette: Palette) => void) =>
+          (field: ShapeStyleField, pickCallback: (palette: Palette) => void) =>
           (e: CustomEvent<PickColorEvent>) => {
             e.stopPropagation();
+            if (isBound(field)) {
+              models.forEach(model => model.discardStash(field));
+              return;
+            }
 
             switch (e.detail.type) {
               case 'pick':
@@ -274,6 +275,7 @@ export const shapeToolbarConfig = {
           const { type, value } = e.detail;
 
           if (type === 'size') {
+            if (isBound('strokeWidth')) return;
             const strokeWidth = value;
             for (const model of models) {
               ctx.std
@@ -305,6 +307,10 @@ export const shapeToolbarConfig = {
               originalStrokeColor,
               theme,
               enableCustomColor,
+              fillReadOnly: isBound('fillColor'),
+              strokeReadOnly: isBound('strokeColor'),
+              widthReadOnly: isBound('strokeWidth'),
+              readOnlyLabel,
             }}
           >
           </edgeless-shape-color-picker>

@@ -463,3 +463,34 @@ it('preflights protected todo edits before text patch or batch planning', () => 
   ).toThrow('Source of truth');
   expect(a.blocks.get('line')).toBe('old');
 });
+
+it('preflights protected native paragraph edits and formatting before touching text', () => {
+  const { a } = fixture();
+  const mockStore = a.doc.blockSuiteDoc;
+  mockStore.checkMutation.mockImplementation(
+    (operation: { properties?: string[] }) =>
+      operation.properties?.includes('text')
+        ? 'Exclusive linked owner protects text'
+        : undefined
+  );
+  const store = mockStore as unknown as Store;
+  expect(() =>
+    editNote(store, {
+      name: 'edit_block',
+      args: { docId: 'A', blockId: 'line', expectedText: 'old', text: 'new' },
+    })
+  ).toThrow('Exclusive linked owner');
+  expect(() =>
+    batchBlocks(store, {
+      docId: 'A',
+      operations: [{ blockId: 'line', expectedText: 'old', text: 'new' }],
+    })
+  ).toThrow('Exclusive linked owner');
+  expect(() =>
+    editNote(store, {
+      name: 'format_block',
+      args: { docId: 'A', blockId: 'line', expectedText: 'old', bold: true },
+    })
+  ).toThrow('Exclusive linked owner');
+  expect(a.blocks.get('line')).toBe('old');
+});

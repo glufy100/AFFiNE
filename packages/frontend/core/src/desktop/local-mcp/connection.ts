@@ -175,6 +175,8 @@ class Connection {
             call.name === 'change_pinned_database_cell' ||
             call.name === 'recover_todo_authority' ||
             call.name === 'place_canvas_group_instance' ||
+            call.name === 'change_canvas_group_member' ||
+            call.name === 'change_canvas_group_linked_cell' ||
             call.name === 'create_report_template' ||
             call.name === 'change_cell_representation') &&
           call.args.preview !== false

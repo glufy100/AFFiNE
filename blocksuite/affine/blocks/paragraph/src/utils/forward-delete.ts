@@ -32,6 +32,14 @@ export function forwardDelete(std: BlockStdScope) {
     matchModels(model.parent, [CalloutBlockModel])
   )
     return;
+  if (
+    store.checkMutation({
+      kind: 'update',
+      blockId: model.id,
+      properties: ['text'],
+    })
+  )
+    return true;
   const isEnd = isCollapsed && text.from.index === model.props.text.length;
   if (!isEnd) return;
   const parent = store.getParent(model);

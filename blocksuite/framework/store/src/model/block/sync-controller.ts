@@ -3,6 +3,7 @@ import { effect, signal } from '@preact/signals-core';
 import { createMutex } from 'lib0/mutex.js';
 import * as Y from 'yjs';
 
+import { assertTextMutationAllowed } from '../../extension/text-mutation-policy';
 import {
   Boxed,
   createYProxy,
@@ -25,6 +26,12 @@ import { internalPrimitives } from './zod.js';
  *
  */
 export class SyncController {
+  private _assertTextPropMutation(prop: string) {
+    if (!['text', 'type', 'foldable'].includes(prop)) return;
+    const text = this.yBlock.get('prop:text');
+    if (text instanceof Y.Text) assertTextMutationAllowed(text);
+  }
+
   private _byPassProxy: boolean = false;
 
   private readonly _byPassUpdate = (fn: () => void) => {
@@ -181,6 +188,7 @@ export class SyncController {
           typeof p === 'string' &&
           model.keys.includes(p)
         ) {
+          this._assertTextPropMutation(p);
           if (this._stashed.has(p)) {
             setValue(target, p, value);
             const result = Reflect.set(target, p, value, receiver);
@@ -209,6 +217,7 @@ export class SyncController {
           typeof p === 'string' &&
           model.keys.includes(p)
         ) {
+          this._assertTextPropMutation(p);
           this.yBlock.delete(`prop:${p}`);
           setValue(target, p, undefined);
         }

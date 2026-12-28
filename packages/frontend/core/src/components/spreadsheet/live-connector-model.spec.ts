@@ -332,3 +332,55 @@ it('projects a native frame title without writing its block props and guards gen
   map.delete(key);
   expect(() => store.deleteBlock(frame)).not.toThrow();
 });
+
+it('discards transient color stashes if a live style is linked before picker completion', () => {
+  const workspace = new TestWorkspace({ id: 'style-stash' });
+  workspace.meta.initialize();
+  const extensions = getStoreManager().config.init().value.get('store');
+  const store = workspace.createDoc('style-stash').getStore({ extensions });
+  initDocFromProps(store, undefined, {});
+  const surface = getSurfaceBlock(store)!;
+  const shapeId = surface.addElement({
+    type: 'shape',
+    filled: true,
+    fillColor: '#112233',
+  });
+  const wireId = surface.addElement({
+    type: 'connector',
+    mode: ConnectorMode.Straight,
+    source: { position: [0, 0] },
+    target: { position: [100, 0] },
+    stroke: '#000000',
+  });
+  const shape = surface.getElementById(shapeId) as ShapeElementModel;
+  const wire = surface.getElementById(wireId) as ConnectorElementModel;
+  const map = store.spaceDoc.getMap(canvasBindingStorageKey);
+  shape.stash('fillColor');
+  wire.stash('stroke');
+  shape.fillColor = '#aa00ff';
+  wire.stroke = '#ff0000';
+  expect(shape.yMap.get('fillColor')).toBe('#112233');
+  expect(wire.yMap.get('stroke')).toBe('#000000');
+  map.set(
+    shapeStyleBindingKey(shapeId, 'fillColor'),
+    JSON.stringify({ sourceDocId: 'source', cell: 'A1' })
+  );
+  map.set(
+    connectorStyleBindingKey(wireId, 'stroke'),
+    JSON.stringify({ sourceDocId: 'source', cell: 'B1' })
+  );
+  const before = Y.encodeStateAsUpdate(store.spaceDoc);
+  shape.discardStash('fillColor');
+  wire.discardStash('stroke');
+  // Late custom color gesture completion must not persist its preview.
+  shape.pop('fillColor');
+  wire.pop('stroke');
+  expect(shape.fillColor).toBe('#112233');
+  expect(wire.stroke).toBe('#000000');
+  expect(Y.encodeStateAsUpdate(store.spaceDoc)).toEqual(before);
+  shape.liveFillColor = '#00ff00';
+  wire.liveStroke = '#1122ee';
+  expect(shape.displayFillColor).toBe('#00ff00');
+  expect(wire.displayStroke).toBe('#1122ee');
+  expect(Y.encodeStateAsUpdate(store.spaceDoc)).toEqual(before);
+});

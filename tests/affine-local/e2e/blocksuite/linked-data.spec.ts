@@ -433,3 +433,68 @@ test('original-only simple table authority protects one cell and recovers from n
   await expect(locked).toHaveValue('Cell4 native');
   await expect(locked).toBeEditable();
 });
+
+test('plain paragraph delegates source of truth to one linked placement and recovers natively', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const original = await newNote(page, 'Delegated paragraph');
+  await page.keyboard.insertText('Canonical paragraph');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('Protected neighbor');
+  const destination = await newNote(page, 'Delegated projection');
+  const panel = await link(
+    page,
+    'sync',
+    'Synced block',
+    'Delegated paragraph',
+    'Canonical paragraph'
+  );
+  const body = panel.getByRole('textbox', { name: 'Text', exact: true });
+  await panel
+    .getByRole('button', { name: 'Source of truth', exact: true })
+    .click();
+  await expect(body).toBeEditable();
+  await body.fill('Owner edit');
+  const otherPage = await newNote(page, 'Delegated second projection');
+  const other = await link(
+    page,
+    'sync',
+    'Synced block',
+    'Delegated paragraph',
+    'Owner edit'
+  );
+  const otherBody = other.getByRole('textbox', { name: 'Text', exact: true });
+  await expect(otherBody).not.toBeEditable();
+  await expect(otherBody).toHaveValue('Owner edit');
+  await page.goto(original);
+  await waitForEditorLoad(page);
+  const native = page.locator('affine-page-root affine-paragraph').first();
+  const input = native.locator('rich-text .inline-editor');
+  await expect(input).toHaveAttribute('contenteditable', 'false');
+  await expect(native).toContainText('Owner edit');
+  await input.click();
+  await page.keyboard.insertText('Denied native');
+  await expect(native).not.toContainText('Denied native');
+  // Backspace from a normal neighboring paragraph cannot merge into the
+  // protected surviving text or delete the neighbor.
+  const neighbor = page.locator('affine-page-root affine-paragraph').nth(1);
+  const neighborInput = neighbor.locator('rich-text .inline-editor');
+  await neighborInput.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Backspace');
+  await expect(native).toContainText('Owner edit');
+  await expect(neighbor).toContainText('Protected neighbor');
+  await page.reload();
+  await waitForEditorLoad(page);
+  await expect(input).toHaveAttribute('contenteditable', 'false');
+  await native.getByRole('button', { name: 'Restore shared editing' }).click();
+  await expect(input).toBeEditable();
+  await page.goto(otherPage);
+  await waitForEditorLoad(page);
+  await expect(otherBody).toBeEditable();
+  await page.goto(destination);
+  await waitForEditorLoad(page);
+  await expect(body).toBeEditable();
+  await expect(body).toHaveValue('Owner edit');
+});

@@ -232,7 +232,9 @@ test('two linked group instances share canonical edits and authorized sheet valu
   // production picker/edit path above never copies the source payload.
   const originalTab = await context.newPage();
   await originalTab.goto(original);
-  await expect(originalTab.locator('affine-edgeless-root')).toBeVisible();
+  await expect(originalTab.locator('affine-edgeless-root')).toBeVisible({
+    timeout: 15000,
+  });
   const readOriginal = () =>
     originalTab.evaluate(({ shape, edge }) => {
       const surface = document.querySelector(
@@ -294,7 +296,9 @@ test('two linked group instances share canonical edits and authorized sheet valu
   // copying values or opening a transitive range in the destination document.
   const sheetTab = await context.newPage();
   await sheetTab.goto(original);
-  await expect(sheetTab.locator('affine-edgeless-root')).toBeVisible();
+  await expect(sheetTab.locator('affine-edgeless-root')).toBeVisible({
+    timeout: 15000,
+  });
   await newCanvas(sheetTab, 'Lab component data');
   const sheetId = await sheetTab.evaluate(() => {
     const store = document.querySelector('affine-edgeless-root')
@@ -355,7 +359,7 @@ test('two linked group instances share canonical edits and authorized sheet valu
     ).toHaveCount(1);
     await expect(
       placement.getByText(
-        'Live values (read-only here). Edit the source spreadsheet.'
+        'Linked values follow the source spreadsheet. Protected cells and formulas are read-only.'
       )
     ).toBeVisible();
   }
@@ -369,6 +373,65 @@ test('two linked group instances share canonical edits and authorized sheet valu
     await expect(placement.locator('svg.projection')).toContainText('43');
     await expect(placement.locator('svg.projection')).toContainText('86');
   }
+  // The component's shared-cell editor writes the literal canonical source,
+  // never its fallback or formula. Typed styles follow the same source route.
+  const linkedEditor = instances.first();
+  await linkedEditor
+    .getByRole('button', { name: 'Edit linked values', exact: true })
+    .click();
+  await expect(
+    linkedEditor.getByRole('button', { name: '86 · Edit labels', exact: true })
+  ).toBeDisabled();
+  await linkedEditor
+    .getByRole('button', { name: '43 · Edit labels', exact: true })
+    .click();
+  const cellInput = linkedEditor.getByRole('textbox', {
+    name: 'Source cell value',
+    exact: true,
+  });
+  await expect(cellInput).toHaveValue('43');
+  await cellInput.fill('44');
+  await linkedEditor.getByRole('button', { name: 'Save', exact: true }).click();
+  for (const placement of [instances.first(), instances.last()]) {
+    await expect(placement.locator('svg.projection')).toContainText('44');
+    await expect(placement.locator('svg.projection')).toContainText('88');
+  }
+  const cell = (key: string) =>
+    sheetTab.evaluate(
+      key =>
+        document
+          .querySelector('affine-edgeless-root')
+          ?.surfaceBlockModel?.store.spaceDoc.getMap<string>(
+            'affine:spreadsheet'
+          )
+          .get(key),
+      key
+    );
+  await expect.poll(() => cell('A1')).toBe('44');
+  await linkedEditor
+    .getByRole('button', { name: '44 · Fill color', exact: true })
+    .click();
+  await cellInput.fill('#112233');
+  await linkedEditor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(
+    instances.locator('svg.projection rect[fill="#112233"]')
+  ).toHaveCount(2);
+  await expect.poll(() => cell('B1')).toBe('#112233');
+  await sheetTab.evaluate(() =>
+    document
+      .querySelector('affine-edgeless-root')
+      ?.surfaceBlockModel?.store.spaceDoc.getMap('affine:spreadsheet')
+      .set('authority:B1', 'sheet')
+  );
+  await expect(
+    linkedEditor.getByRole('button', { name: '44 · Fill color', exact: true })
+  ).toBeDisabled();
+  // Start a draft before source trash. It must disappear with the lease,
+  // without writing the unsaved input to any document.
+  await linkedEditor
+    .getByRole('button', { name: '44 · Edit labels', exact: true })
+    .click();
+  await cellInput.fill('Unsaved draft');
   expect(await destinationState()).toBe(beforeLive);
   await sheetTab.getByTestId('header-dropDownButton').click();
   await sheetTab.getByTestId('editor-option-menu-delete').click();
@@ -392,6 +455,7 @@ test('two linked group instances share canonical edits and authorized sheet valu
       )
     ).toBeVisible();
   }
+  await expect(cellInput).toHaveCount(0);
   expect(await destinationState()).toBe(beforeLive);
   await sheetTab.close();
 

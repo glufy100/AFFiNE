@@ -2,6 +2,7 @@ import { BlockSuiteError, ErrorCode } from '@blocksuite/global/exceptions';
 import { type Signal, signal } from '@preact/signals-core';
 import * as Y from 'yjs';
 
+import { assertTextMutationAllowed } from '../../extension/text-mutation-policy';
 import type { BaseTextAttributes } from './attributes';
 import type { DeltaInsert, DeltaOperation, OnTextChange } from './types';
 
@@ -101,6 +102,7 @@ export class Text<
         'Failed to transact text! yText is not attached to a doc'
       );
     }
+    assertTextMutationAllowed(this._yText);
     doc.transact(() => {
       callback();
     }, doc.clientID);
@@ -401,6 +403,7 @@ export class Text<
    * ```
    */
   split(index: number, length = 0): Text {
+    assertTextMutationAllowed(this._yText);
     if (index < 0 || length < 0 || index + length > this._yText.length) {
       throw new BlockSuiteError(
         ErrorCode.ReactiveProxyError,

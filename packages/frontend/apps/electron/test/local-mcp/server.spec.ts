@@ -463,6 +463,85 @@ describe('local MCP', () => {
     ).toBe('read');
   });
 
+  it('exposes explicit member and triple-revision shared binding tools without accepting a writer or arbitrary source', () => {
+    const all = { create: true, edit: true, delete: true };
+    const member = { docId: 'D', blockId: 'I', memberId: 'S' };
+    expect(
+      parseCall('list_canvas_group_members', { docId: 'D', blockId: 'I' }, read)
+        ?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'change_canvas_group_member',
+        { ...member, change: { field: 'strokeWidth', value: 4 } },
+        read
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_canvas_group_member',
+        { ...member, change: { field: 'strokeWidth', value: 4 } },
+        all
+      )?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_canvas_group_member',
+        { ...member, change: { field: 'rotate', value: 5 } },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'inspect_canvas_group_linked_cell',
+        { ...member, field: 'label' },
+        read
+      )?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'change_canvas_group_linked_cell',
+        { ...member, field: 'label', value: 'Router' },
+        all
+      )?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_canvas_group_linked_cell',
+        { ...member, field: 'label', value: 'Router', writer: 'fake' },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_canvas_group_linked_cell',
+        { ...member, field: 'label', value: 'Router', sourceDocId: 'fake' },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'inspect_pinned_database_cell',
+        { docId: 'D', cell: 'A2', view: 'chart-block:C' },
+        read
+      )?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'inspect_pinned_database_cell',
+        { docId: 'D', cell: 'A2', view: 'chart:canvas:chart:K' },
+        read
+      )?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'inspect_pinned_database_cell',
+        { docId: 'D', cell: 'A2', view: 'arbitrary' },
+        read
+      )
+    ).toBeUndefined();
+  });
+
   it('keeps creation, editing and deletion independent in discovery and execution', () => {
     const grants = { create: true, edit: true, delete: true };
     const catalog = describeTools(grants);

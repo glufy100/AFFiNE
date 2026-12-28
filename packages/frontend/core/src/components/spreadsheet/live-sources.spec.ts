@@ -137,6 +137,7 @@ function fixture(
   ) as ConnectorElementModel;
   Object.defineProperties(connector, {
     id: { value: 'wire' },
+    discardStash: { value: vi.fn() },
     liveLabel: { value: undefined, writable: true },
     liveStrokeWidth: { value: undefined, writable: true },
     liveStroke: { value: undefined, writable: true },
@@ -148,6 +149,7 @@ function fixture(
   const shape = Object.create(ShapeElementModel.prototype) as ShapeElementModel;
   Object.defineProperties(shape, {
     id: { value: 'node' },
+    discardStash: { value: vi.fn() },
     filled: { value: false },
     fillColor: { value: '#abcabc' },
     strokeColor: { value: '#000000' },
@@ -423,6 +425,7 @@ describe('live spreadsheet sources', () => {
       await vi.waitFor(() => expect(f.connector.liveStrokeWidth).toBe(5.5));
       expect(f.connector.liveStroke).toBe('#ab00ff');
       expect(f.connector.strokeWidthBound).toBe(true);
+      expect(f.connector.discardStash).toHaveBeenCalledWith('strokeWidth');
       expect(f.connector.strokeBound).toBe(true);
       const before = f.destMap.toJSON();
       expect(

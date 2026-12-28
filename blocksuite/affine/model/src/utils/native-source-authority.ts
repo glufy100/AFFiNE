@@ -1,6 +1,7 @@
 import type { BlockModel } from '@blocksuite/store';
 import type { Doc, Text as YText } from 'yjs';
 
+import type { ParagraphBlockModel } from '../blocks/paragraph';
 import type { TableBlockModel } from '../blocks/table';
 
 // The native object remains editable; this flag restricts projections only.
@@ -17,14 +18,18 @@ export function nativeSourceKey(blockId: string, field: NativeSourceField) {
 }
 function map(doc: Doc) {
   return doc.share.has(nativeSourceAuthorityMapKey)
-    ? doc.getMap<boolean>(nativeSourceAuthorityMapKey)
+    ? doc.getMap<true | string>(nativeSourceAuthorityMapKey)
     : undefined;
 }
 export function hasNativeSourceDocumentAuthority(doc: Doc) {
   return !!map(doc)?.size;
 }
 export function nativeSourceRecords(doc: Doc) {
-  const records: { blockId: string; field: NativeSourceField }[] = [];
+  const records: {
+    blockId: string;
+    field: NativeSourceField;
+    writer: true | string;
+  }[] = [];
   for (const key of map(doc)?.keys() ?? []) {
     try {
       const value: unknown = JSON.parse(key);
@@ -33,11 +38,14 @@ export function nativeSourceRecords(doc: Doc) {
         !value.every(id => typeof id === 'string' && id)
       )
         continue;
+      const writer = map(doc)?.get(key);
+      if (writer === undefined) continue;
       if (value.length === 2 && value[1] === 'text')
-        records.push({ blockId: value[0], field: { kind: 'text' } });
+        records.push({ blockId: value[0], field: { kind: 'text' }, writer });
       else if (value.length === 4 && value[1] === 'cell')
         records.push({
           blockId: value[0],
+          writer,
           field: { kind: 'cell', rowId: value[2], columnId: value[3] },
         });
     } catch {
@@ -97,14 +105,104 @@ export function assignNativeSourceLock(
     model.store.getModelById(model.id) !== model ||
     !expectedText ||
     nativeSourceText(model, field) !== expectedText ||
-    nativeSourceLocked(model, field) !== expected
+    nativeSourceWriter(model, field) !== (expected ? true : undefined)
   )
     return false;
   const doc = model.store.spaceDoc;
   const key = nativeSourceKey(model.id, field);
   doc.transact(() => {
-    if (next) doc.getMap<boolean>(nativeSourceAuthorityMapKey).set(key, true);
+    if (next)
+      doc.getMap<true | string>(nativeSourceAuthorityMapKey).set(key, true);
     else map(doc)?.delete(key);
   });
   return true;
+}
+
+export function nativeSourceWriter(
+  model: BlockModel,
+  field: NativeSourceField
+) {
+  return map(model.store.spaceDoc)?.get(nativeSourceKey(model.id, field));
+}
+
+export function plainParagraphAliasEligible(model: BlockModel) {
+  if (model.flavour !== 'affine:paragraph' || model.children.length)
+    return false;
+  const paragraph = model as ParagraphBlockModel;
+  const parent = model.store.getParent(model);
+  return (
+    paragraph.props.type === 'text' &&
+    !paragraph.props.foldable &&
+    !!parent &&
+    ['affine:note', 'affine:column'].includes(parent.flavour) &&
+    !!model.text &&
+    model.text.yText
+      .toDelta()
+      .every(
+        (delta: { insert?: unknown; attributes?: unknown }) =>
+          typeof delta.insert === 'string' && !delta.attributes
+      )
+  );
+}
+
+export function assignNativeSourceWriter(
+  model: BlockModel,
+  field: NativeSourceField,
+  expectedText: YText | undefined,
+  expected: true | string | undefined,
+  next: true | string | undefined
+) {
+  if (
+    model.store.readonly ||
+    model.store.getModelById(model.id) !== model ||
+    !expectedText ||
+    nativeSourceText(model, field) !== expectedText ||
+    nativeSourceWriter(model, field) !== expected
+  )
+    return false;
+  if (
+    typeof next === 'string' &&
+    (field.kind !== 'text' ||
+      !plainParagraphAliasEligible(model) ||
+      !validAliasWriter(next))
+  )
+    return false;
+  const doc = model.store.spaceDoc;
+  const key = nativeSourceKey(model.id, field);
+  doc.transact(() => {
+    if (next === undefined) map(doc)?.delete(key);
+    else doc.getMap<true | string>(nativeSourceAuthorityMapKey).set(key, next);
+  });
+  return true;
+}
+function validAliasWriter(writer: string) {
+  try {
+    const value: unknown = JSON.parse(writer);
+    return (
+      Array.isArray(value) &&
+      value.length === 2 &&
+      value.every(id => typeof id === 'string' && id.length > 0)
+    );
+  } catch {
+    return false;
+  }
+}
+const aliasWriters = new WeakMap<YText, string>();
+export function activeNativeSourceWriter(text: YText) {
+  return aliasWriters.get(text);
+}
+export function withNativeSourceWriter<T>(
+  text: YText,
+  writer: string | undefined,
+  fn: () => T
+): T {
+  if (!writer) return fn();
+  const previous = aliasWriters.get(text);
+  aliasWriters.set(text, writer);
+  try {
+    return fn();
+  } finally {
+    if (previous === undefined) aliasWriters.delete(text);
+    else aliasWriters.set(text, previous);
+  }
 }

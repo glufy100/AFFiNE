@@ -44,9 +44,9 @@ The metadata `connector-style:<elementId>:strokeWidth` or
 source page and cell. There are separate writer identities for the label,
 width and color. Both native renderers, endpoint markers and line hit-test
 use the local effective style. Neither the connector's authored Yjs props
-nor its route geometry are rewritten. The normal combined style picker is
-hidden while either field is linked; it cannot overwrite a bound source.
-Removing the link restores the previous authored style.
+nor its route geometry are rewritten. The normal style picker stays available: bound fields show an effective
+read-only value, and unrelated authored fields remain editable. Removing the
+link restores the previous authored style and re-enables its native control.
 
 ## Typed shape properties
 
@@ -59,9 +59,13 @@ own writer identities and each kind allows up to 100 style links per page.
 A valid fill color activates the fill in the local projection, including an
 originally unfilled shape. Invalid or inaccessible color returns to the
 authored fill and filled state; unlink restores every authored property.
-The usual combined static color editor is hidden while any of the shape's
-style fields is linked, and native CRUD cannot overwrite a linked field or
-toggle the filled state while the fill color is linked. The same source
+The usual color editor marks only the linked fields as read-only. Unbound
+fill, stroke, width and stroke style controls remain available; native CRUD
+cannot overwrite a linked field or toggle the filled state while the fill
+color is linked. For multi-selection, a field is locked if any selected
+element links it, avoiding partial static edits. A custom color gesture
+interrupted by a newly added binding discards its transient preview instead
+of committing a stale authored value. The same source
 formula, literal validation, authority and permission rules apply.
 
 The live style appears in canvas and DOM shape rendering and the effective

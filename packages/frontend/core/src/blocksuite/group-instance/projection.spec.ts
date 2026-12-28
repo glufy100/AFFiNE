@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto';
 
 import { initDocFromProps } from '@affine/core/blocksuite/initialization';
 import { getStoreManager } from '@affine/core/blocksuite/manager/store';
+import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
   canvasBindingStorageKey,
@@ -18,6 +19,7 @@ import { TestWorkspace } from '@blocksuite/affine/store/test';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
+import { captureGroupCell, groupCellReference } from './cell-edit';
 import {
   componentInstanceFlavour,
   ComponentInstanceModel,
@@ -40,7 +42,11 @@ function setup() {
     initDocFromProps(store, undefined, {});
     return store;
   };
-  return { source: create('source'), destination: create('destination') };
+  return {
+    source: create('source'),
+    destination: create('destination'),
+    sheet: create('sheet'),
+  };
 }
 
 function addShape(store: Store, x: number, text: string) {
@@ -397,5 +403,104 @@ describe('native synchronized component group', () => {
     expect(capture?.write('No bypass')).toBe(false);
     expect(shape.text?.toString()).toBe('Router');
     expect(captureGroupLabel(source, id, a)).toBeUndefined();
+  });
+});
+
+describe('canonical group-bound literal cell editing', () => {
+  it('edits exact authorized shared cell, typed styles and no destination writes', () => {
+    const { source, sheet, destination } = setup();
+    const { id, a, edge, neighbor } = diagram(source);
+    const refs = spreadsheetMap(source.spaceDoc);
+    const data = spreadsheetMap(sheet.spaceDoc);
+    const bind = (key: string, cell: string) =>
+      refs.set(key, JSON.stringify({ sourceDocId: sheet.id, cell }));
+    const labelKey = 'shape-label:' + a;
+    const styleKey = 'connector-style:' + edge + ':strokeWidth';
+    bind(labelKey, 'A1');
+    bind(styleKey, 'B1');
+    bind('shape-label:' + neighbor, 'C1');
+    data.set('A1', '42');
+    data.set('B1', '2');
+    const destBefore = Y.encodeStateAsUpdate(destination.spaceDoc);
+    const defBefore = Y.encodeStateAsUpdate(source.spaceDoc);
+    expect(
+      groupCellReference(source, id, 'shape-label:' + neighbor)
+    ).toBeUndefined();
+    const capture = (key: string) =>
+      captureGroupCell(source, id, key, sheet, () => true, 'instance:shared');
+    const edit = capture(labelKey);
+    expect(edit?.expected).toBe('42');
+    expect(edit?.write('43')).toBe(true);
+    expect(data.get('A1')).toBe('43');
+    expect(edit?.write('44')).toBe(false);
+    expect(capture(labelKey)?.write(' =A1')).toBe(false);
+    expect(capture(styleKey)?.write('17')).toBe(false);
+    expect(capture(styleKey)?.write('5')).toBe(true);
+    expect(data.get('B1')).toBe('5');
+    expect(Y.encodeStateAsUpdate(source.spaceDoc)).toEqual(defBefore);
+    expect(Y.encodeStateAsUpdate(destination.spaceDoc)).toEqual(destBefore);
+  });
+  it('refuses stale source, raw binding, permission, lock, authority, and protected cells', () => {
+    const { source, sheet, destination } = setup();
+    const { id, a, shape } = diagram(source);
+    const map = spreadsheetMap(source.spaceDoc);
+    const data = spreadsheetMap(sheet.spaceDoc);
+    const key = 'shape-label:' + a;
+    const ref = JSON.stringify({ sourceDocId: sheet.id, cell: 'A1' });
+    map.set(key, ref);
+    data.set('A1', 'initial');
+    let authorized = true;
+    const capture = () =>
+      captureGroupCell(
+        source,
+        id,
+        key,
+        sheet,
+        () => authorized,
+        'instance:shared'
+      );
+    const pending = capture();
+    authorized = false;
+    expect(pending?.write('revoked')).toBe(false);
+    authorized = true;
+    const stale = capture();
+    map.set(key, JSON.stringify({ sourceDocId: sheet.id, cell: 'B1' }));
+    expect(stale?.write('rebound')).toBe(false);
+    map.set(key, ref);
+    expect(
+      captureGroupCell(
+        source,
+        id,
+        key,
+        destination,
+        () => true,
+        'instance:shared'
+      )
+    ).toBeUndefined();
+    const beforeLock = capture();
+    shape.lockedBySelf = true;
+    expect(beforeLock?.write('locked')).toBe(false);
+    shape.lockedBySelf = false;
+    for (const [marker, value] of [
+      ['authority:A1', 'instance:shared'],
+      ['locked:A1', '1'],
+      ['checkbox:A1', '1'],
+      ['merge:A1', 'A1:B2'],
+      ['link:A1:A2', 'malformed'],
+      ['link:bad', 'malformed'],
+    ]) {
+      const previous = capture();
+      data.set(marker, value);
+      expect(previous?.write('protected')).toBe(false);
+      expect(capture()).toBeUndefined();
+      data.delete(marker);
+    }
+    data.set('A1', '=B1');
+    expect(capture()).toBeUndefined();
+    data.set('A1', 'initial');
+    const concurrent = capture();
+    data.set('A1', 'external');
+    expect(concurrent?.write('stale')).toBe(false);
+    expect(data.get('A1')).toBe('external');
   });
 });

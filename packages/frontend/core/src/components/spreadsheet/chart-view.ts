@@ -8,6 +8,7 @@ import {
   SettingsPanelIcon,
 } from '@blocksuite/icons/lit';
 import { css, html, LitElement, nothing } from 'lit';
+import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
 
 import {
@@ -23,6 +24,7 @@ export type ChartDataCell = {
   type?: 'text' | 'date' | 'checkbox';
   choices?: { value: string; label: string }[];
   write?: (value: string) => boolean | Promise<boolean>;
+  draft?: () => boolean;
   authority?: { selected: boolean; toggle: () => boolean | Promise<boolean> };
 };
 
@@ -53,6 +55,12 @@ export class NotesChartView extends LitElement {
   declare chart?: ChartViewModel;
   private tab: 'chart' | 'data' = 'chart';
   private page = 0;
+  private activeDraft?: {
+    key: string;
+    field: HTMLInputElement;
+    cell: ChartDataCell;
+    text: string;
+  };
   private inserting = false;
   private insertionError = '';
   private readonly hiddenGroups = new Set<string>();
@@ -212,6 +220,10 @@ export class NotesChartView extends LitElement {
       overflow: auto;
       padding: 0 4px 5px;
     }
+    .data :is(input, select) {
+      -webkit-user-select: text;
+      user-select: text;
+    }
     table {
       width: 100%;
       border-collapse: collapse;
@@ -279,6 +291,7 @@ export class NotesChartView extends LitElement {
   }
 
   private select(tab: 'chart' | 'data') {
+    this.activeDraft = undefined;
     this.tab = tab;
     this.requestUpdate();
   }
@@ -323,8 +336,8 @@ export class NotesChartView extends LitElement {
     }
   }
 
-  private renderCell(cell: ChartDataCell, label: string) {
-    const value = this.renderValue(cell, label);
+  private renderCell(cell: ChartDataCell, label: string, key: string) {
+    const value = this.renderValue(cell, label, key);
     const authority = cell.authority;
     if (!authority) return value;
     const title =
@@ -350,8 +363,11 @@ export class NotesChartView extends LitElement {
     </div>`;
   }
 
-  private renderValue(cell: ChartDataCell, label: string) {
-    if (!cell.write) return cell.value;
+  private renderValue(cell: ChartDataCell, label: string, key: string) {
+    if (!cell.write) {
+      if (this.activeDraft?.key === key) this.activeDraft = undefined;
+      return cell.value;
+    }
     const change = (event: Event) => this.updateValue(event, cell);
     if (cell.choices)
       return html`<select aria-label=${label} @change=${change}>
@@ -365,11 +381,42 @@ export class NotesChartView extends LitElement {
         .checked=${cell.value === 'true'}
         @change=${change}
       />`;
+    const active = this.activeDraft;
+    const draft =
+      active?.key === key && active.field.isConnected ? active : undefined;
     return html`<input
       type=${cell.type ?? 'text'}
       aria-label=${label}
-      .value=${cell.value}
-      @change=${change}
+      .value=${cell.draft ? live(draft?.cell.draft?.() ? draft.text : cell.value) : cell.value}
+      @focus=${(event: Event) => {
+        if (cell.draft && event.currentTarget instanceof HTMLInputElement) {
+          this.activeDraft = {
+            key,
+            field: event.currentTarget,
+            cell,
+            text: event.currentTarget.value,
+          };
+        }
+      }}
+      @input=${(event: Event) => {
+        const current = this.activeDraft;
+        if (current && event.currentTarget === current.field)
+          current.text = current.field.value;
+      }}
+      @change=${(event: Event) => {
+        const current = this.activeDraft;
+        if (current && event.currentTarget === current.field) {
+          this.activeDraft = undefined;
+          return this.updateValue(event, current.cell);
+        }
+        return change(event);
+      }}
+      @blur=${(event: Event) => {
+        if (this.activeDraft?.field === event.currentTarget) {
+          this.activeDraft = undefined;
+          this.requestUpdate();
+        }
+      }}
       @keydown=${(event: KeyboardEvent) => {
         if (
           event.key === 'Enter' &&
@@ -527,7 +574,7 @@ export class NotesChartView extends LitElement {
                             row => row.id,
                             row => html`<tr>
                               <th scope="row">${row.name}</th>
-                              ${row.cells.map((cell, index) => html`<td>${this.renderCell(cell, `${data.columns[index]} · ${row.name}`)}</td>`)}
+                              ${row.cells.map((cell, index) => html`<td>${this.renderCell(cell, `${data.columns[index]} · ${row.name}`, JSON.stringify([row.id, index]))}</td>`)}
                             </tr>`
                           )}
                         </tbody>

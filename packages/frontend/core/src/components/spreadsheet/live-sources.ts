@@ -216,10 +216,9 @@ function createBinding(
     return true;
   }
   function pinnedTarget(cell: string, sourceDocId?: string, view?: string) {
-    // Explicit sourceDocId or another view means a multi-hop reference, not
-    // the actual grid representation. Do not let it impersonate the grid.
-    if (closed || sourceDocId || (view !== 'sheet' && view !== 'canvas-grid'))
-      return;
+    // Explicit external sourceDocId would add an unchecked projection hop.
+    // The resolver validates actual local grid/chart placements and fields.
+    if (closed || sourceDocId || !view) return;
     const metadata = pinnedDatabaseTarget(store, cell, view);
     if (!metadata) return;
     const id = metadata.link.sourceDocId;
@@ -240,6 +239,8 @@ function createBinding(
       initial.writer === current.writer &&
       initial.linkKey === current.linkKey &&
       initial.rawLink === current.rawLink &&
+      initial.placementFingerprint === current.placementFingerprint &&
+      initial.placementModel === current.placementModel &&
       Object.is(initial.rawValue, current.rawValue)
     );
   }
@@ -443,6 +444,9 @@ function createBinding(
     value?: number | string,
     callback?: () => void
   ) {
+    // A link can be installed during a transient custom-color gesture.
+    // Never let a later pop() commit the stale authored preview.
+    if (bound) model.discardStash(field);
     if (field === 'strokeWidth') {
       if (model.strokeWidthBound !== bound) model.strokeWidthBound = bound;
       const width = typeof value === 'number' ? value : undefined;

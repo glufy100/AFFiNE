@@ -253,6 +253,82 @@ test('a pinned database relation recalculates visible sheet, chart and dashboard
   await noteButton.click();
   await expect(cost.locator('output')).toHaveText('23');
   await expect(chart).toContainText('23');
+  // Actual chart Data tabs are distinct representations of the same pinned
+  // native value. Seed only chart definition/placement, as MCP would.
+  await page.locator('affine-page-root').evaluate(el => {
+    const { store } = el as unknown as BlockElement;
+    const map = store.spaceDoc.getMap('affine:spreadsheet');
+    map.set(
+      'chart:pinned-card',
+      JSON.stringify({
+        kind: 'range',
+        options: {
+          title: 'Pinned card',
+          type: 'number',
+          labels: '',
+          values: 'A2:A3',
+          aggregation: 'sum',
+        },
+      })
+    );
+    map.set(
+      'sheet:chart:pinned-card',
+      JSON.stringify({ x: 280, y: 80, width: 440, height: 280 })
+    );
+    map.set(
+      'canvas:chart:pinned-card',
+      JSON.stringify({ x: 20, y: 20, width: 440, height: 280 })
+    );
+  });
+  const chartValue = (scope: typeof chart) =>
+    scope.getByRole('textbox', { name: 'Value · A2', exact: true });
+  const chartLock = (scope: typeof chart) =>
+    scope.getByRole('button', {
+      name: 'Source of truth · Value · A2',
+      exact: true,
+    });
+  async function editChart(scope: typeof chart, next: string) {
+    const input = chartValue(scope);
+    await input.click();
+    await expect(input).toBeFocused();
+    await input.press('ControlOrMeta+A');
+    await input.press(next[0]);
+    await input.press(next[1]);
+    await expect(input).toHaveValue(next);
+    await input.press('Enter');
+    await expect(input).toHaveValue(next);
+  }
+  await chart.getByRole('tab', { name: 'Data' }).click();
+  await expect(chartValue(chart)).toHaveValue('11');
+  await chartLock(chart).click();
+  await expect(chartLock(chart)).toHaveAttribute('aria-pressed', 'true');
+  await editChart(chart, '12');
+  await expect(cost.locator('output')).toHaveText('24');
+
+  await sheetButton.click();
+  const sheetCard = sheet.locator('[data-chart-key="chart:pinned-card"]');
+  await expect(sheetCard).toBeVisible();
+  await sheetCard.getByRole('tab', { name: 'Data' }).click();
+  await expect(chartValue(sheetCard)).toHaveCount(0);
+  await chartLock(sheetCard).click();
+  await expect(chartLock(sheetCard)).toHaveAttribute('aria-pressed', 'true');
+  await editChart(sheetCard, '13');
+  await expect(cell('C1')).toHaveText('25');
+
+  await page.getByTestId('switch-edgeless-mode-button').click();
+  const canvasCard = canvas.locator('[data-chart-key="chart:pinned-card"]');
+  await expect(canvasCard).toBeVisible();
+  await canvasCard.getByRole('tab', { name: 'Data' }).click();
+  await expect(chartValue(canvasCard)).toHaveCount(0);
+  await chartLock(canvasCard).click();
+  await expect(chartLock(canvasCard)).toHaveAttribute('aria-pressed', 'true');
+  await editChart(canvasCard, '14');
+  await chartLock(canvasCard).click();
+  await expect(chartLock(canvasCard)).toHaveAttribute('aria-pressed', 'false');
+  await noteButton.click();
+  await expect(cost.locator('output')).toHaveText('26');
+  await chart.getByRole('tab', { name: 'Chart' }).click();
+  await expect(chart).toContainText('26');
   await page.evaluate(async docId => {
     const workspace = (
       window as typeof window & {
@@ -275,7 +351,7 @@ test('a pinned database relation recalculates visible sheet, chart and dashboard
   // Remove the pinned row. The other stays in its original destination slot.
   await page.goto(sourceUrl);
   await waitForEditorLoad(page);
-  await expect(nativeCost).toHaveText('11');
+  await expect(nativeCost).toHaveText('14');
   await native.evaluate((el, source) => {
     const { store } = el as unknown as BlockElement;
     const row = store.getModelById(source.rows[1]);

@@ -63,9 +63,14 @@ members clear the projection instead of retaining its previous content.
   are evaluated; malformed metadata, linked targets, hidden merged cells and
   failed calculations are unavailable. Local formulas are permitted only on
   bounded sheets without links or merges. A missing or revoked source
-  immediately returns to authored fallback on the next render. Values are
-  displayed read-only here; edit the canonical spreadsheet to update both
-  instances. No projected values are serialized or written to another model.
+  immediately returns to authored fallback on the next render. Eligible plain
+  literals can be edited from an instance through **Edit linked values**;
+  definition, placement and source sheet permissions are refreshed together.
+  Exact binding and cell identity, raw value, member hierarchy and locks are
+  checked again before the authorized canonical sheet write. Formulas, covered
+  links and merges, malformed range metadata, checkbox cells and any existing
+  authority marker remain read-only. No exclusive owner transfer from this
+  editor, no projected values serialized or written to another model.
 - Unknown, nested linked-instance, missing, cyclic, external-ended or
   oversized content is not rendered. Connectors that are not members are
   never scanned or copied. No private neighboring content enters an instance.
@@ -81,15 +86,19 @@ source projections; SVG exports use an explicit placeholder where no
 authorized source-render path is available.
 
 Exclusive write-authority selection for group properties (including geometry),
-full native connector render parity, nested instance references, shared-cell
-write-through from instances, and native
+full native connector render parity, nested instance references, exclusive cell authority from
+instances, and native
 HTML/PDF/snapshot export fidelity remain follow-up
 work. The preview is not an additional editing or source-permission boundary.
 
 Local MCP tools `inspect_canvas_group`, `inspect_canvas_group_instance` and
 `place_canvas_group_instance` expose authorized structural inspection and
 preview-before-placement with paired source/destination revisions. They do not
-return private projected labels or hidden neighbors.
+return private projected labels or hidden neighbors. MCP also lists actual
+instance members and previews authored label/style/geometry editing with
+paired revisions. Shared literal bound-cell inspection and editing open
+only the requested canonical sheet and require all three page revisions;
+existing exclusive authority or protected/formula cells are refused.
 
 ## Checks
 

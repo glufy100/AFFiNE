@@ -74,33 +74,49 @@ function textField(
         aria-label=${name}
         rows=${Math.min(16, Math.max(2, edit.value.split('\n').length))}
         ${ref(attach)}
-        title=${edit.locked ? label('nativeSourceOnly') : name}
+        title=${edit.locked ? label(edit.aliasSelected ? 'ganttAuthority' : edit.aliasOwned ? 'paragraphAliasLocked' : 'nativeSourceOnly') : name}
         ?readonly=${!edit.writable()}
         @input=${input}
       ></textarea>`
     : html`<input
         aria-label=${name}
         ${ref(attach)}
-        title=${edit.locked ? label('nativeSourceOnly') : name}
+        title=${edit.locked ? label(edit.aliasSelected ? 'ganttAuthority' : edit.aliasOwned ? 'paragraphAliasLocked' : 'nativeSourceOnly') : name}
         ?readonly=${!edit.writable()}
         @input=${input}
       />`;
-  return authorityEnabled && edit.lockEditable()
-    ? html`<span class="ld-native-source-field"
-        >${field}<button
+  const nativeControl =
+    authorityEnabled && edit.lockEditable()
+      ? html`<span class="ld-native-source-field"
+          >${field}<button
+            type="button"
+            class="ld-native-source-lock"
+            aria-pressed=${edit.locked}
+            aria-label=${label(edit.locked ? 'nativeSourceRelease' : 'nativeSourceOnly') + ' · ' + name}
+            title=${label(edit.locked ? 'nativeSourceRelease' : 'nativeSourceOnly')}
+            @click=${async () => {
+              if (await authorize()) edit.toggleNativeLock();
+            }}
+          >
+            ${edit.locked ? LockIcon({ width: '16px', height: '16px' }) : UnlockIcon({ width: '16px', height: '16px' })}
+          </button></span
+        >`
+      : field;
+  return authorityEnabled && edit.aliasEligible
+    ? html`<div>
+        ${nativeControl}<button
           type="button"
-          class="ld-native-source-lock"
-          aria-pressed=${edit.locked}
-          aria-label=${label(edit.locked ? 'nativeSourceRelease' : 'nativeSourceOnly') + ' · ' + name}
-          title=${label(edit.locked ? 'nativeSourceRelease' : 'nativeSourceOnly')}
+          aria-pressed=${edit.aliasSelected}
+          ?disabled=${edit.locked && !edit.aliasSelected}
+          title=${label('ganttAuthority')}
           @click=${async () => {
-            if (await authorize()) edit.toggleNativeLock();
+            if (await authorize()) edit.toggleAliasLock();
           }}
         >
-          ${edit.locked ? LockIcon({ width: '16px', height: '16px' }) : UnlockIcon({ width: '16px', height: '16px' })}
-        </button></span
-      >`
-    : field;
+          ${edit.aliasSelected ? label('todoAuthorityRelease') : label('ganttAuthority')}
+        </button>
+      </div>`
+    : nativeControl;
 }
 
 function renderTable(
@@ -207,7 +223,7 @@ export function renderSync(
           </button>`
         : nothing
     }
-    ${block.text ? textField(label('text'), captureSyncText(block, canWrite), authorize, true, authorityEnabled) : nothing}
+    ${block.text ? textField(label('text'), captureSyncText(block, canWrite, authorityEnabled ? writer : undefined), authorize, true, authorityEnabled) : nothing}
   </div>`;
 }
 
