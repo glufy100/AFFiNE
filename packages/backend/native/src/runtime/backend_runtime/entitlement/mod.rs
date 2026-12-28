@@ -20,8 +20,8 @@ use license::{
 use license_client::RuntimeLicenseChange;
 pub(super) use license_worker::LicenseHealthWorker;
 pub(super) use mutation::{
-  EntitlementWrite, RuntimeEntitlementTarget, apply_transitions, change_invalidations, lock_sources, lock_targets,
-  publish_changes, transition_before, upsert,
+  EntitlementWrite, RuntimeEntitlementTarget, apply_transitions, lock_sources, lock_targets, publish_changes,
+  transition_before, upsert,
 };
 use sqlx::{Postgres, Transaction};
 

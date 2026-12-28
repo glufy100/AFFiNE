@@ -3,11 +3,11 @@ use napi::Result;
 use sqlx::PgPool;
 
 use super::{
-  BackendRuntime, CoreDeployment, Deployment, RuntimeError, RuntimeResult, load_decision_time,
-  resolve_user_entitlement,
+  BackendRuntime, CoreDeployment, Deployment, RuntimeError, RuntimeResult, load_decision_time, resolve_user_entitlement,
 };
 
-// Existing cloud grants are read-only. Changing clients must never grant access to paid models.
+// Existing cloud grants are read-only. Changing clients must never grant access
+// to paid models.
 async fn has_paid_ai_subscription(pool: &PgPool, user_id: &str) -> RuntimeResult<bool> {
   sqlx::query_scalar(
     r#"SELECT EXISTS (

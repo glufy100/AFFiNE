@@ -6,11 +6,11 @@ import {
   defaultTiles,
   pointsFor,
 } from '@affine/core/blocksuite/linked-data/dashboard-data';
-import { accepts } from '@affine/core/blocksuite/linked-data/data';
 import {
   databaseData,
   tableData,
 } from '@affine/core/blocksuite/linked-data/dashboard-source';
+import { accepts } from '@affine/core/blocksuite/linked-data/data';
 import { label } from '@affine/core/blocksuite/linked-data/labels';
 import type { LinkedDataModel } from '@affine/core/blocksuite/linked-data/model';
 import { renderChart } from '@affine/core/components/spreadsheet/chart-image';

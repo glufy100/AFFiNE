@@ -59,7 +59,8 @@ pub(super) const NATIVE_APP_CONFIG_KEYS: &[&str] = &[
   "storages.blob.storage",
 ];
 
-// Keep legacy provider keys redacted when reading databases from earlier builds.
+// Keep legacy provider keys redacted when reading databases from earlier
+// builds.
 pub(super) fn is_secret_native_app_config_key(key: &str) -> bool {
   matches!(
     key,

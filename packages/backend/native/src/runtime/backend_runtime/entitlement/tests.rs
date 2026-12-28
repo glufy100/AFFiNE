@@ -1121,9 +1121,7 @@ async fn community_seat_admission_does_not_change_billing() {
   use crate::{
     entitlement::signed_test_license_for_seats,
     license::tests::LicenseServer,
-    runtime::types::{
-      RuntimeSeatReservationInput, RuntimeSeatReservationTarget, RuntimeSeatReviewInput,
-    },
+    runtime::types::{RuntimeSeatReservationInput, RuntimeSeatReservationTarget, RuntimeSeatReviewInput},
   };
 
   let _guard = DATABASE_TEST_LOCK.lock().await;

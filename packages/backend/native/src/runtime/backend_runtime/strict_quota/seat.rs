@@ -188,7 +188,6 @@ impl BackendRuntime {
     }
     Err(napi_error("seat_limit"))
   }
-
 }
 
 impl BackendRuntime {
@@ -365,7 +364,6 @@ impl BackendRuntime {
     }
     Ok(())
   }
-
 }
 
 #[cfg(test)]

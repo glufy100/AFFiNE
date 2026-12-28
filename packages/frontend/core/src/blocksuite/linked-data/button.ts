@@ -266,85 +266,88 @@ export class ActionButtonBlock extends BlockComponent<ButtonModel> {
     const review = !readonly && this.review;
     const title = config?.name || label('actionButton');
     return html`<section
-      contenteditable="false"
-      @keydown=${stop}
-      @copy=${stop}
-      @paste=${stop}
-      @cut=${stop}
-      style=${'--ab-tint:' + colors[config?.color ?? 'blue']}
-    >
-      ${
-        draft
-          ? html`<div class="ld-panel">
-              <header class="ld-tools">
-                <strong>${label('editButton')}</strong>
-                <button
-                  type="button"
-                  @click=${() => {
-                    if (this.editable()) {
-                      this.store.captureSync();
-                      this.store.deleteBlock(this.model);
-                    }
-                  }}
-                >
-                  ${label('deleteButton')}
-                </button>
-              </header>
-              ${editor(draft, databases(this.store), next => {
-                this.draft = next;
-                this.message = undefined;
-                this.requestUpdate();
-              })}
-              <div class="ld-tools">
-                <button class="ab-main" type="button" @click=${this.save}>
-                  ${label('saveButton')}
-                </button>
-                <button type="button" @click=${this.clear}>
-                  ${label('cancel')}
-                </button>
-              </div>
-            </div>`
-          : review
-            ? html`<div class="ld-panel ab-confirm">
+        contenteditable="false"
+        @keydown=${stop}
+        @copy=${stop}
+        @paste=${stop}
+        @cut=${stop}
+        style=${'--ab-tint:' + colors[config?.color ?? 'blue']}
+      >
+        ${
+          draft
+            ? html`<div class="ld-panel">
                 <header class="ld-tools">
-                  <strong>${label('previewActions')} · ${title}</strong>
-                </header>
-                <ol>
-                  ${review.actions.map((a, i) => html`<li><strong>${label(a.kind)}</strong><br />${review.details[i]}</li>`)}
-                </ol>
-                <div class="ld-tools">
+                  <strong>${label('editButton')}</strong>
                   <button
                     type="button"
-                    class="ab-main"
-                    ?disabled=${this.running}
-                    @click=${this.confirm}
+                    @click=${() => {
+                      if (this.editable()) {
+                        this.store.captureSync();
+                        this.store.deleteBlock(this.model);
+                      }
+                    }}
                   >
-                    ${label('confirmRun')}
+                    ${label('deleteButton')}
                   </button>
-                  <button
-                    type="button"
-                    ?disabled=${this.running}
-                    @click=${this.clear}
-                  >
+                </header>
+                ${editor(draft, databases(this.store), next => {
+                  this.draft = next;
+                  this.message = undefined;
+                  this.requestUpdate();
+                })}
+                <div class="ld-tools">
+                  <button class="ab-main" type="button" @click=${this.save}>
+                    ${label('saveButton')}
+                  </button>
+                  <button type="button" @click=${this.clear}>
                     ${label('cancel')}
                   </button>
                 </div>
               </div>`
-            : html`<div class="ab-line">
-                <button
-                  type="button"
-                  class="ab-main"
-                  ?disabled=${readonly}
-                  @click=${config ? this.preview : this.edit}
-                >
-                  ${PlayIcon()}${title}
-                </button>
-                ${readonly ? nothing : html`<button type="button" title=${label('editButton')} aria-label=${label('editButton')} @click=${this.edit}>${SettingsIcon()}</button>`}
-                ${this.message === 'finished' ? html`<span role="status">${label('finished')}</span>` : nothing}
-                ${this.pages.map(page => html`<button type="button" @click=${() => this.std.getOptional(RefNodeSlotsProvider)?.docLinkClicked.next({ pageId: page.id, host: this.host })}>↗ ${page.title}</button>`)}
-              </div>`
-      }
-      ${this.message && this.message !== 'finished' ? html`<div role="alert">${label(this.message)}</div>` : nothing}
-    </section><affine-block-selection .selected=${watch(this.selected$)}></affine-block-selection>`;
+            : review
+              ? html`<div class="ld-panel ab-confirm">
+                  <header class="ld-tools">
+                    <strong>${label('previewActions')} · ${title}</strong>
+                  </header>
+                  <ol>
+                    ${review.actions.map((a, i) => html`<li><strong>${label(a.kind)}</strong><br />${review.details[i]}</li>`)}
+                  </ol>
+                  <div class="ld-tools">
+                    <button
+                      type="button"
+                      class="ab-main"
+                      ?disabled=${this.running}
+                      @click=${this.confirm}
+                    >
+                      ${label('confirmRun')}
+                    </button>
+                    <button
+                      type="button"
+                      ?disabled=${this.running}
+                      @click=${this.clear}
+                    >
+                      ${label('cancel')}
+                    </button>
+                  </div>
+                </div>`
+              : html`<div class="ab-line">
+                  <button
+                    type="button"
+                    class="ab-main"
+                    ?disabled=${readonly}
+                    @click=${config ? this.preview : this.edit}
+                  >
+                    ${PlayIcon()}${title}
+                  </button>
+                  ${readonly ? nothing : html`<button type="button" title=${label('editButton')} aria-label=${label('editButton')} @click=${this.edit}>${SettingsIcon()}</button>`}
+                  ${this.message === 'finished' ? html`<span role="status">${label('finished')}</span>` : nothing}
+                  ${this.pages.map(page => html`<button type="button" @click=${() => this.std.getOptional(RefNodeSlotsProvider)?.docLinkClicked.next({ pageId: page.id, host: this.host })}>↗ ${page.title}</button>`)}
+                </div>`
+        }
+        ${this.message && this.message !== 'finished' ? html`<div role="alert">${label(this.message)}</div>` : nothing}
+      </section>
+      <affine-block-selection
+        .selected=${watch(this.selected$)}
+      ></affine-block-selection>`;
   }
 }

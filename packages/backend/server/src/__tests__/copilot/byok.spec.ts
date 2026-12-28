@@ -151,7 +151,7 @@ test('BYOK local lease maps workspace permission and entitlement results', async
   };
   await t.throwsAsync(
     t.context.resolver.createWorkspaceByokLocalLease(currentUser, leaseInput),
-    { message: /BYOK requires/ }
+    { message: /Provider keys are unavailable for this workspace/ }
   );
 
   await t.context.db.entitlement.create({

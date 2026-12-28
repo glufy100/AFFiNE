@@ -8,10 +8,7 @@ use super::{
   PersistedInviteAbuseError, PersistedInviteAbuseRecord, QuotaFacts, RuntimeError, RuntimeResult, WorkspaceFacts,
   resolve_quota_charge, resolve_user_entitlement, validate_persisted_invite_abuse,
 };
-use crate::runtime::{
-  Deployment,
-  backend_runtime::strict_quota::occupied_seats,
-};
+use crate::runtime::{Deployment, backend_runtime::strict_quota::occupied_seats};
 
 pub(super) async fn load_actor(
   pool: &PgPool,

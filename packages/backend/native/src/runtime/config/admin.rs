@@ -5,8 +5,8 @@ use serde_json::{Value, from_value, json, to_value};
 
 use super::{
   AuthConfigFile, CopilotRuntimeConfig, CopilotRuntimeConfigFile, CryptoConfigFile, OAuthProviderConfigFile,
-  RedisRuntimeConfigFile, RuntimeError, SUPPORTED_BYOK_PROVIDERS, SearchRuntimeConfigFile,
-  auth_limit, insert_flat_override, valid_search_endpoint, validate_copilot_config,
+  RedisRuntimeConfigFile, RuntimeError, SUPPORTED_BYOK_PROVIDERS, SearchRuntimeConfigFile, auth_limit,
+  insert_flat_override, valid_search_endpoint, validate_copilot_config,
 };
 use crate::runtime::object_storage::{
   StorageBackendConfig, default_storage_provider_config, storage_provider_schema, types::StorageProviderConfig,

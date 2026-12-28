@@ -46,7 +46,8 @@ impl BackendRuntime {
       self
         .refresh_seat_admission_license(connection, &input.workspace_id)
         .await?;
-      self.reserve_workspace_seats(connection, &input, &emails, &authorizer)
+      self
+        .reserve_workspace_seats(connection, &input, &emails, &authorizer)
         .await
         .map(|(decision, _)| decision)
     })

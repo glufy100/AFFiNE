@@ -151,13 +151,20 @@ For example, replace the sample IDs with those from `list_blocks` and `read_spre
       "operationId": "update-heading",
       "docId": "note-id",
       "tool": "batch_blocks",
-      "operations": [{ "blockId": "heading-id", "expectedText": "Draft", "text": "Ready" }]
+      "operations": [
+        { "blockId": "heading-id", "expectedText": "Draft", "text": "Ready" }
+      ]
     },
     {
       "operationId": "update-status",
       "docId": "sheet-id",
       "tool": "batch_spreadsheet",
-      "operations": [{ "kind": "cells", "cells": [{ "cell": "B2", "expected": "Draft", "value": "Ready" }] }]
+      "operations": [
+        {
+          "kind": "cells",
+          "cells": [{ "cell": "B2", "expected": "Draft", "value": "Ready" }]
+        }
+      ]
     }
   ]
 }
@@ -272,14 +279,14 @@ Use `list_canvas` for element IDs. For example, preview an equal horizontal dist
 }
 ```
 
-| Mode | Options |
-| --- | --- |
-| `inspect` | Report the whole diagram without moving anything. |
-| `align` | Set `edge` to `left`, `centerX`, `right`, `top`, `centerY` or `bottom`. |
+| Mode         | Options                                                                                                        |
+| ------------ | -------------------------------------------------------------------------------------------------------------- |
+| `inspect`    | Report the whole diagram without moving anything.                                                              |
+| `align`      | Set `edge` to `left`, `centerX`, `right`, `top`, `centerY` or `bottom`.                                        |
 | `distribute` | Use `right` or `down`. Omit `gap` for equal spacing across three or more shapes, or set a gap of 16–800 units. |
-| `resolve` | Move overlapping selected shapes right or down past stationary obstacles. Check the remaining collisions. |
-| `grid` | Set `gridStep` to an integer from 4 to 256. Align the visible top-left bounds to the nearest grid point. |
-| `arrange` | Lay out selected shapes by connectivity. |
+| `resolve`    | Move overlapping selected shapes right or down past stationary obstacles. Check the remaining collisions.      |
+| `grid`       | Set `gridStep` to an integer from 4 to 256. Align the visible top-left bounds to the nearest grid point.       |
+| `arrange`    | Lay out selected shapes by connectivity.                                                                       |
 
 Explicit movement modes require `elementIds`. For compatibility, omitting both `mode` and `elementIds` arranges all eligible shapes. Check `positions`, `movedIds`, `routes` and `after`. Apply with `preview: false` and `expectedRevision` from the preview. A change returns a `changeId` for `undo_change` with the same `docId` under the usual undo permissions. For exact coordinates, dimensions and rotation, use `batch_canvas` with an operation such as `{"kind":"update_shape","elementId":"shape-id","bounds":{"x":20,"y":40,"width":120,"height":60},"rotate":30}`. New shapes also accept `rotate`.
 
@@ -421,10 +428,9 @@ The desktop bridge exposes up to 95 tools in a local workspace or 100 in a synce
 
 The separate server MCP endpoint has its own authentication, access rules and deployment. The extended server offers 13 read tools covering document lists, search, note text, blocks, canvas, charts, chart sources, attachment metadata, database rows, sheet ranges, sheet search, CSV and Markdown. It reads stored workspace data. It does not provide the desktop editing and automation suite. Installing the Mac app does not upgrade a remote server.
 
-
 ### Experimental connector styling
-`connect_elements`, `update_connector` and connector operations in `batch_canvas` accept optional `cornerRadius` (0–128 canvas units, orthogonal routes), `lineStyle` (solid/dash/dot), `startStyle` and `endStyle` (None/Arrow/Circle/Diamond/Triangle), and `labelDistance` (0–1 along the route). Existing settings remain unchanged when fields are omitted. Use an empty `waypoints` array to restore automatic routing. The selected connector toolbar also exposes corner radius, dotted line, route reset and internal orthogonal segment handles.
 
+`connect_elements`, `update_connector` and connector operations in `batch_canvas` accept optional `cornerRadius` (0–128 canvas units, orthogonal routes), `lineStyle` (solid/dash/dot), `startStyle` and `endStyle` (None/Arrow/Circle/Diamond/Triangle), and `labelDistance` (0–1 along the route). Existing settings remain unchanged when fields are omitted. Use an empty `waypoints` array to restore automatic routing. The selected connector toolbar also exposes corner radius, dotted line, route reset and internal orthogonal segment handles.
 
 ### Experimental grouping, diagram components and ink
 

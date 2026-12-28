@@ -4,17 +4,17 @@ Community and Classic share the same editor changes. Classic retains the origina
 
 The following review branches are **cumulative**. Compare each branch with the previous one to see only the next logical change. They use the Community baseline solely for reviewing the editor changes; they are not alternative release editions. The pre-existing Spreadsheet and V1–V4 branches remain independent, so their original review comparisons are not affected.
 
-| Step | Scope | Focused comparison |
-| --- | --- | --- |
-| 01 | Local MCP, native spreadsheet/graph fixes, shared data | [Local MCP](https://github.com/glufy100/AFFiNE/compare/33dac8979125785df9293bfb426857f562633f60...review/01-local-mcp) |
-| 02 | Revision guards, safe previews and audit baseline | [Guarded batches](https://github.com/glufy100/AFFiNE/compare/review/01-local-mcp...review/02-guarded-batches) |
-| 03 | Global search and coherence audits | [Search and audit](https://github.com/glufy100/AFFiNE/compare/review/02-guarded-batches...review/03-search-audit) |
-| 04 | Multi-page changes and recovery | [Multi-page batches](https://github.com/glufy100/AFFiNE/compare/review/03-search-audit...review/04-multi-page-batches) |
-| 05 | Grid, snapping, layout and precise positioning | [Grid and placement](https://github.com/glufy100/AFFiNE/compare/review/04-multi-page-batches...review/05-grid-placement) |
-| 06 | Rounded connectors and route handles | [Connectors](https://github.com/glufy100/AFFiNE/compare/review/05-grid-placement...review/06-connectors) |
-| 07 | Line jumps, groups, shape presets, pens, component exchange and live labels | [Diagramming and ink](https://github.com/glufy100/AFFiNE/compare/review/06-connectors...review/07-diagramming-ink-links) |
-| 08 | Linked widget selection and canvas rendering | [Linked blocks](https://github.com/glufy100/AFFiNE/compare/review/07-diagramming-ink-links...review/08-linked-blocks) |
-| 09 | Welcome guide in Note, Edgeless and Spreadsheet | [Three-mode welcome](https://github.com/glufy100/AFFiNE/compare/review/08-linked-blocks...review/09-three-mode-welcome) |
+| Step | Scope                                                                       | Focused comparison                                                                                                       |
+| ---- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 01   | Local MCP, native spreadsheet/graph fixes, shared data                      | [Local MCP](https://github.com/glufy100/AFFiNE/compare/33dac8979125785df9293bfb426857f562633f60...review/01-local-mcp)   |
+| 02   | Revision guards, safe previews and audit baseline                           | [Guarded batches](https://github.com/glufy100/AFFiNE/compare/review/01-local-mcp...review/02-guarded-batches)            |
+| 03   | Global search and coherence audits                                          | [Search and audit](https://github.com/glufy100/AFFiNE/compare/review/02-guarded-batches...review/03-search-audit)        |
+| 04   | Multi-page changes and recovery                                             | [Multi-page batches](https://github.com/glufy100/AFFiNE/compare/review/03-search-audit...review/04-multi-page-batches)   |
+| 05   | Grid, snapping, layout and precise positioning                              | [Grid and placement](https://github.com/glufy100/AFFiNE/compare/review/04-multi-page-batches...review/05-grid-placement) |
+| 06   | Rounded connectors and route handles                                        | [Connectors](https://github.com/glufy100/AFFiNE/compare/review/05-grid-placement...review/06-connectors)                 |
+| 07   | Line jumps, groups, shape presets, pens, component exchange and live labels | [Diagramming and ink](https://github.com/glufy100/AFFiNE/compare/review/06-connectors...review/07-diagramming-ink-links) |
+| 08   | Linked widget selection and canvas rendering                                | [Linked blocks](https://github.com/glufy100/AFFiNE/compare/review/07-diagramming-ink-links...review/08-linked-blocks)    |
+| 09   | Welcome guide in Note, Edgeless and Spreadsheet                             | [Three-mode welcome](https://github.com/glufy100/AFFiNE/compare/review/08-linked-blocks...review/09-three-mode-welcome)  |
 
 Step 07 combines several interdependent prototypes. For smaller code reviews within this step, inspect the following paths separately:
 

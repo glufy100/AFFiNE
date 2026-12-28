@@ -3,11 +3,11 @@ import { DatabaseBlockDataSource } from '@blocksuite/affine/blocks/database';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
   ConnectorMode,
+  type DatabaseBlockModel,
+  type NoteBlockModel,
   NoteDisplayMode,
   PointStyle,
   ShapeType,
-  type DatabaseBlockModel,
-  type NoteBlockModel,
 } from '@blocksuite/affine/model';
 import type { AffineTextAttributes } from '@blocksuite/affine/shared/types';
 import { type DeltaInsert, type Store, Text } from '@blocksuite/affine/store';
@@ -27,7 +27,7 @@ import {
 } from '../components/spreadsheet/chart-model';
 import { importSpreadsheetCsv } from '../components/spreadsheet/csv';
 import { setCellStyle } from '../components/spreadsheet/format';
-import { sheetMap, type SheetMap } from '../components/spreadsheet/model';
+import { type SheetMap, sheetMap } from '../components/spreadsheet/model';
 import type { DocsService } from '../modules/doc';
 import type { DocCreateOptions } from '../modules/doc/types';
 import type { FolderNode } from '../modules/organize';

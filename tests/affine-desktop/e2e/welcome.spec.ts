@@ -14,7 +14,7 @@ test('a fresh desktop profile opens a hands-on guide with three connected modes'
   await expect(
     note.locator('affine-columns').first().locator('affine-column')
   ).toHaveCount(3);
-  await expect(note.locator('affine-database')).toContainText(/Food|Goûter/);
+  await expect(note.locator('affine-database')).toContainText(/Snacks|Goûter/);
   await expect(note.locator('affine-linked-data')).toHaveCount(3);
   await expect(note.locator('affine-action-button')).toHaveCount(2);
   await page.screenshot({

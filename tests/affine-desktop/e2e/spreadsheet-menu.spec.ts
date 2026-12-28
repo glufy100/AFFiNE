@@ -261,8 +261,12 @@ test('sheet undo and redo handle cell edits, checkbox removal, merged ranges and
   await expect(library.getByRole('tab')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(library).toBeHidden();
-  await cell('A3').click();
-  await cell('B4').click({ modifiers: ['Shift'] });
+  // Select a visible range outside the floating chart instead of clicking through it.
+  const address = grid.getByLabel('Go to cell');
+  await address.fill('A12');
+  await address.press('Enter');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowDown');
   await add.click();
   await expect(grid.getByRole('checkbox')).toHaveCount(4);
   await remove.click();
