@@ -185,13 +185,14 @@ const DetailPageImpl = ({
         );
       }
 
-      editor.bindEditorContainer(
+      const unbind = editor.bindEditorContainer(
         editorContainer,
         editorContainer.docTitle,
         scrollViewportRef.current
       );
 
       return () => {
+        unbind();
         disposable.dispose();
       };
     },

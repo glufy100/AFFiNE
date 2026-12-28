@@ -21,6 +21,7 @@ import {
   workshopKey,
   workshopOptions,
 } from './editor-workshop';
+import { prepareWorkshopCover } from './workshop-cover';
 
 const logger = new DebugLogger('editor-workshop');
 
@@ -28,7 +29,8 @@ const logger = new DebugLogger('editor-workshop');
 // the workshop once, without rewriting either page or restoring removed links.
 export function useEditorWorkshop(folders: FolderNode[], loading: boolean) {
   const docs = useService(DocsService);
-  const local = useService(WorkspaceService).workspace.flavour === 'local';
+  const workspace = useService(WorkspaceService).workspace;
+  const local = workspace.flavour === 'local';
   const state = useService(WorkspaceLocalState);
   const ready = useLiveData(docs.list.isReady$);
   const canCreate = useGuard('Workspace_CreateDoc');
@@ -51,8 +53,10 @@ export function useEditorWorkshop(folders: FolderNode[], loading: boolean) {
       return;
     let active = true;
     prepareWorkshop()
-      .then(() => {
-        if (active) installWorkshop(docs, folder, state);
+      .then(async () => {
+        if (!active) return;
+        const coverId = await prepareWorkshopCover(workspace);
+        if (active) installWorkshop(docs, folder, state, coverId);
       })
       .catch((error: unknown) =>
         logger.error('Failed to install the editor workshop', error)
@@ -60,12 +64,13 @@ export function useEditorWorkshop(folders: FolderNode[], loading: boolean) {
     return () => {
       active = false;
     };
-  }, [canCreate, docs, folders, loading, local, ready, state]);
+  }, [canCreate, docs, folders, loading, local, ready, state, workspace]);
 }
 
 // Explicit sidebar action: current workspaces need not be reset, and an old
 // workshop (including any personal edits) is never overwritten.
 export function useOpenWelcomeGuide() {
+  const workspace = useService(WorkspaceService).workspace;
   const docs = useService(DocsService);
   const state = useService(WorkspaceLocalState);
   const guard = useService(GuardService);
@@ -83,7 +88,9 @@ export function useOpenWelcomeGuide() {
       const savedId = state.get<string>(welcomeGuideKey);
       let record = savedId ? docs.list.doc$(savedId).value : undefined;
       if (!record || record.trash$.value) {
-        record = docs.createDoc(workshopOptions());
+        const coverId = await prepareWorkshopCover(workspace);
+        if (!(await guard.can('Workspace_CreateDoc'))) return;
+        record = docs.createDoc(workshopOptions(coverId));
         state.set(welcomeGuideKey, record.id);
       }
       if (editor?.doc.id === record.id) {
@@ -96,6 +103,6 @@ export function useOpenWelcomeGuide() {
     } finally {
       pending.current = false;
     }
-  }, [docs, state, guard, editor, workbench]);
+  }, [docs, state, guard, editor, workbench, workspace]);
   return ready && canCreate ? open : undefined;
 }

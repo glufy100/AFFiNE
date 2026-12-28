@@ -19,6 +19,7 @@ import { DocService } from '@affine/core/modules/doc';
 import { EditorService } from '@affine/core/modules/editor';
 import { ViewService } from '@affine/core/modules/workbench/services/view';
 import { preventDefault } from '@affine/core/utils';
+import { useOpenWelcomeGuide } from '@affine/core/utils/use-editor-workshop';
 import { useI18n } from '@affine/i18n';
 import { track } from '@affine/track';
 import {
@@ -108,6 +109,7 @@ export const PageHeaderMenuButton = () => {
 
   const sheetOpen = useSpreadsheetMode(editorService.editor);
   const openChartExample = useOpenChartExample();
+  const openWelcomeGuide = useOpenWelcomeGuide();
   const readonly = useLiveData(editorService.editor.readOnlyMode$);
   const { importCsv, exportCsv } = useSpreadsheetCsv(
     editorService.editor,
@@ -186,6 +188,17 @@ export const PageHeaderMenuButton = () => {
       >
         {t['com.affine.spreadsheet.example.title']()}
       </MobileMenuItem>
+      {openWelcomeGuide && (
+        <MobileMenuItem
+          prefixIcon={<InformationIcon />}
+          data-testid="mobile-welcome-guide"
+          onSelect={() => {
+            openWelcomeGuide().catch(console.error);
+          }}
+        >
+          {t['com.affine.workshop.menu']()}
+        </MobileMenuItem>
+      )}
       {sheetOpen && (
         <>
           <MobileMenuItem
