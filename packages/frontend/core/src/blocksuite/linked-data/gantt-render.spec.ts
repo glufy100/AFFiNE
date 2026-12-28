@@ -84,7 +84,7 @@ describe('Gantt reactive rendering', () => {
     expect(input.value).toBe('6');
     input.dispatchEvent(new Event('change', { bubbles: true }));
     await Promise.resolve();
-    expect(write).toHaveBeenCalledWith('A', 'duration', '2', '6');
+    expect(write).toHaveBeenCalledWith('A', 'duration', '2', '6', 'duration');
   });
 
   it('keeps a concurrent field edit visible but refuses to overwrite the new canonical value', async () => {

@@ -40,7 +40,7 @@ async function waitForConnectorElement(
       `[data-element-id="${connectorId}"]`
     );
 
-    if (connectorElement) return connectorElement;
+    if (connectorElement?.querySelector('svg path')) return connectorElement;
 
     await wait(50);
   }
@@ -73,6 +73,14 @@ describe('Connector rendering with DOM renderer', () => {
     const cleanup = await setupEditor('edgeless', [], {
       enableDomRenderer: true,
     });
+    // Earlier suites can leave the page scrolled or restore a previous
+    // canvas viewport. These test shapes use known document coordinates.
+    await wait();
+    getSurface(window.doc, window.editor).renderer.viewport.setViewport(
+      1,
+      [200, 150]
+    );
+    await wait();
     return cleanup;
   });
 
@@ -195,19 +203,23 @@ describe('Connector rendering with DOM renderer', () => {
       text: new Y.Text('Author fallback'),
       labelXYWH: [155, 140, 90, 20],
     });
-    await waitForConnectorElement(surfaceView, connectorId);
+    expect(
+      await waitForConnectorElement(surfaceView, connectorId)
+    ).not.toBeNull();
     const connector = surfaceModel.getElementById(
       connectorId
     ) as ConnectorElementModel;
     const original = connector.yMap.toJSON();
     const revision = Y.encodeStateAsUpdate(window.doc.spaceDoc);
-    const readLabel = async () => {
-      const element = await waitForConnectorElement(surfaceView, connectorId);
-      return element?.querySelector('svg + div')?.textContent;
-    };
+    const readLabel = () =>
+      surfaceView.renderRoot.querySelector(
+        `[data-element-id="${connectorId}"] svg + div`
+      )?.textContent;
+    // Render invalidation is asynchronous. Check the naturally scheduled
+    // DOM update rather than forcing a render and reading the old node.
 
     connector.liveLabel = 'Rate 20 Mbps';
-    expect(await readLabel()).toBe('Rate 20 Mbps');
+    await expect.poll(readLabel).toBe('Rate 20 Mbps');
     const display = connector.displayLabelXYWH!;
     expect(connector.hasLabel()).toBe(true);
     expect(
@@ -218,16 +230,16 @@ describe('Connector rendering with DOM renderer', () => {
     ).toBe(true);
 
     connector.liveLabel = 'Rate 1000000 Mbps, much longer';
-    expect(await readLabel()).toBe('Rate 1000000 Mbps, much longer');
+    await expect.poll(readLabel).toBe('Rate 1000000 Mbps, much longer');
     expect(connector.displayLabelXYWH).toEqual(display);
     expect(connector.yMap.toJSON()).toEqual(original);
     expect(Y.encodeStateAsUpdate(window.doc.spaceDoc)).toEqual(revision);
 
     connector.liveLabel = 'Source unavailable';
-    expect(await readLabel()).toBe('Source unavailable');
+    await expect.poll(readLabel).toBe('Source unavailable');
     expect(connector.displayLabelXYWH).toEqual(display);
     connector.liveLabel = undefined;
-    expect(await readLabel()).toBe('Author fallback');
+    await expect.poll(readLabel).toBe('Author fallback');
     expect(connector.displayLabelXYWH).toEqual(connector.labelXYWH);
     expect(connector.yMap.toJSON()).toEqual(original);
     expect(Y.encodeStateAsUpdate(window.doc.spaceDoc)).toEqual(revision);

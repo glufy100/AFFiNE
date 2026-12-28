@@ -58,7 +58,6 @@ describe('DatabaseManager', () => {
   let p2: BlockModel['id'];
   let col1: ColumnDataType['id'];
   let col2: ColumnDataType['id'];
-  let col3: ColumnDataType['id'];
 
   const selection = [
     { id: '1', value: 'Done', color: 'var(--affine-tag-white)' },
@@ -100,15 +99,11 @@ describe('DatabaseManager', () => {
         options: selection,
       })
     );
-    col3 = addProperty(
+    addProperty(
       db,
       'end',
       databaseBlockProperties.richTextColumnConfig.create('Rich Text')
     );
-
-    doc.updateBlock(databaseModel, {
-      columns: [col1, col2, col3],
-    });
 
     p1 = doc.addBlock(
       'affine:paragraph',
@@ -174,7 +169,7 @@ describe('DatabaseManager', () => {
       {
         text: new Text('paragraph'),
       },
-      noteBlockId
+      databaseBlockId
     );
     const column = {
       ...databaseBlockProperties.numberColumnConfig.create('Test Column'),
@@ -186,7 +181,7 @@ describe('DatabaseManager', () => {
     };
 
     addProperty(db, 'end', column);
-    updateCell(db, modelId, cell);
+    expect(updateCell(db, modelId, cell)).toBe(true);
 
     const model = doc.getModelById(modelId);
 
@@ -194,6 +189,18 @@ describe('DatabaseManager', () => {
 
     const result = getCell(db, model!.id, column.id);
     expect(result).toEqual(cell);
+  });
+
+  test('rejects a cell write for a paragraph outside the database', () => {
+    const otherRowId = doc.addBlock(
+      'affine:paragraph',
+      { text: new Text('not a database row') },
+      noteBlockId
+    );
+    expect(updateCell(db, otherRowId, { columnId: col1, value: 42 })).toBe(
+      false
+    );
+    expect(getCell(db, otherRowId, col1)).toBeNull();
   });
 
   test('updateCell', () => {

@@ -97,10 +97,22 @@ test('target the row created by this run and require a valid checkbox before sav
   await page.getByText('Add linked list view', { exact: true }).click();
   const list = page.locator('affine-linked-data');
   await list.getByRole('button', { name: 'Table', exact: true }).click();
-  const updated = list.locator('tbody tr').last();
-  await expect(updated.getByRole('checkbox')).toBeChecked();
+  const updated = list.getByRole('row', { name: /Parcel/ });
+  const statusCell = updated.getByRole('checkbox', {
+    name: 'Column',
+    exact: true,
+  });
+  const sourceOfTruth = updated.getByRole('checkbox', {
+    name: 'Source of truth · Column',
+    exact: true,
+  });
+  await expect(statusCell).toBeChecked();
+  await expect(sourceOfTruth).not.toBeChecked();
   await expect(
-    list.locator('tbody tr').first().getByRole('checkbox')
+    list.locator('tbody tr').first().getByRole('checkbox', {
+      name: 'Column',
+      exact: true,
+    })
   ).not.toBeChecked();
 
   // A concurrent edit between preview and confirmation must win.
@@ -112,16 +124,18 @@ test('target the row created by this run and require a valid checkbox before sav
   await panel.getByRole('button', { name: 'Save button' }).click();
   await panel.getByRole('button', { name: 'Log delivery' }).click();
   await expect(panel.locator('ol')).toContainText('Parcel');
-  await updated.getByRole('checkbox').uncheck();
+  await statusCell.uncheck();
   await panel.getByRole('button', { name: 'Run actions' }).click();
   await expect(panel.getByRole('alert')).toContainText('changed');
-  await expect(updated.getByRole('checkbox')).not.toBeChecked();
+  await expect(statusCell).not.toBeChecked();
   await panel.getByRole('button', { name: 'Log delivery' }).click();
   await panel.getByRole('button', { name: 'Run actions' }).click();
-  await expect(updated.getByRole('checkbox')).toBeChecked();
+  await expect(statusCell).toBeChecked();
+  await expect(sourceOfTruth).not.toBeChecked();
   await page.reload();
   await waitForEditorLoad(page);
-  await expect(updated.getByRole('checkbox')).toBeChecked();
+  await expect(statusCell).toBeChecked();
+  await expect(sourceOfTruth).not.toBeChecked();
   await expect(page.locator('affine-database')).toContainText('Parcel');
 });
 

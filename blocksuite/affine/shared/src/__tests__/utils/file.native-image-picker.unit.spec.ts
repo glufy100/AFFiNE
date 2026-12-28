@@ -6,39 +6,17 @@ import {
 } from '../../utils';
 
 describe('getImageFilesFromLocal', () => {
-  let originalShowPicker: ((this: HTMLInputElement) => void) | undefined;
-
   beforeEach(() => {
-    originalShowPicker = (
-      HTMLInputElement.prototype as HTMLInputElement & {
-        showPicker?: (this: HTMLInputElement) => void;
+    vi.stubGlobal('showOpenFilePicker', undefined);
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(
+      function (this: HTMLInputElement) {
+        this.dispatchEvent(new Event('cancel'));
       }
-    ).showPicker;
-
-    (
-      HTMLInputElement.prototype as HTMLInputElement & {
-        showPicker?: (this: HTMLInputElement) => void;
-      }
-    ).showPicker = vi.fn(function (this: HTMLInputElement) {
-      this.dispatchEvent(new Event('cancel'));
-    });
+    );
   });
 
   afterEach(() => {
-    if (originalShowPicker) {
-      (
-        HTMLInputElement.prototype as HTMLInputElement & {
-          showPicker?: (this: HTMLInputElement) => void;
-        }
-      ).showPicker = originalShowPicker;
-    } else {
-      delete (
-        HTMLInputElement.prototype as unknown as {
-          showPicker?: unknown;
-        }
-      ).showPicker;
-    }
-
+    vi.unstubAllGlobals();
     registerNativeImageFilesPicker(null);
     vi.restoreAllMocks();
   });
@@ -68,12 +46,7 @@ describe('getImageFilesFromLocal', () => {
 
     expect(nativePicker).toHaveBeenCalledTimes(1);
     expect(files).toEqual([]);
-    expect(
-      (
-        HTMLInputElement.prototype as HTMLInputElement & {
-          showPicker?: (this: HTMLInputElement) => void;
-        }
-      ).showPicker
-    ).toHaveBeenCalledTimes(1);
+    expect(HTMLInputElement.prototype.click).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.affine-upload-input')).toBeNull();
   });
 });

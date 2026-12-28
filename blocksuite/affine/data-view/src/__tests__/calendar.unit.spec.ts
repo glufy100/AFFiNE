@@ -100,6 +100,8 @@ const createCalendarView = (options?: {
     },
     cellValueGet: (rowId: string, propertyId: string) =>
       values.get(`${rowId}:${propertyId}`),
+    cellWriterForView: () => undefined,
+    cellReadonlyGet: () => false,
     cellValueChange: (rowId: string, propertyId: string, value: unknown) => {
       values.set(`${rowId}:${propertyId}`, value);
     },

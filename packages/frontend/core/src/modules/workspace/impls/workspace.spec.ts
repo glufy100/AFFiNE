@@ -1,3 +1,4 @@
+/** @vitest-environment happy-dom */
 import type { PeerWorkspaceState } from '@affine/nbstore';
 import { Framework } from '@toeverything/infra';
 import { BehaviorSubject } from 'rxjs';
