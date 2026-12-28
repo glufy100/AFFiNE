@@ -1,4 +1,5 @@
 use napi::{Error, Result, Status, bindgen_prelude::Buffer};
+use sqlx::PgConnection;
 
 use super::{
   BackendRuntime, RuntimeError, RuntimeInstalledLicense, RuntimeLicenseInstallInput, RuntimeLicenseRefreshInput,
@@ -50,7 +51,7 @@ impl BackendRuntime {
         return Err(Error::new(Status::InvalidArg, "workspace_license_already_exists"));
       }
       return self
-        .refresh_recurring_license(&installed)
+        .refresh_recurring_license(None, &installed)
         .await?
         .ok_or_else(|| Error::new(Status::InvalidArg, "license_generation_changed"));
     }
@@ -158,7 +159,7 @@ impl BackendRuntime {
           Err(_) => transient_failure = true,
         }
       } else {
-        match self.refresh_recurring_license(&license).await {
+        match self.refresh_recurring_license(None, &license).await {
           Ok(Some(refreshed)) => changes.push(activated_change(&refreshed)),
           Ok(None) => {}
           Err(error) => {
@@ -207,8 +208,37 @@ impl BackendRuntime {
     remote_command(response)
   }
 
+  pub(in crate::runtime::backend_runtime) async fn refresh_stale_workspace_seat_license(
+    &self,
+    connection: &mut PgConnection,
+    workspace_id: &str,
+  ) -> Result<()> {
+    let row = sqlx::query(
+      "SELECT i.* FROM installed_licenses i WHERE i.workspace_id=$1 AND i.variant IS DISTINCT FROM 'onetime'
+         AND i.recurring IN ('monthly','yearly') AND i.license IS NOT NULL
+         AND i.validated_at<=clock_timestamp()-INTERVAL '30 minutes'
+         AND EXISTS (SELECT 1 FROM entitlements e WHERE e.target_type='workspace' AND e.target_id=i.workspace_id
+           AND e.source='selfhost_license' AND e.subject_id=i.key AND e.status IN ('active','grace')
+           AND (e.expires_at IS NULL OR e.expires_at>clock_timestamp()))",
+    )
+    .bind(workspace_id)
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(|error| RuntimeError::database("load workspace license due for refresh", error))?;
+    if let Some(row) = row
+      && self
+        .refresh_recurring_license(Some(connection), &installed(row))
+        .await?
+        .is_none()
+    {
+      return Err(RuntimeError::invalid_state("license_seats_not_confirmed").into());
+    }
+    Ok(())
+  }
+
   async fn refresh_recurring_license(
     &self,
+    connection: Option<&mut PgConnection>,
     license: &RuntimeInstalledLicense,
   ) -> Result<Option<RuntimeInstalledLicense>> {
     let request = crate::license::LicenseHealthRequest {
@@ -227,14 +257,30 @@ impl BackendRuntime {
         "license_protocol_generation_changed",
       ));
     }
+    let mut acquired;
+    let connection = match connection {
+      Some(connection) => connection,
+      None => {
+        acquired = self
+          .pool()
+          .await?
+          .acquire()
+          .await
+          .map_err(|error| RuntimeError::database("acquire license refresh connection", error))?;
+        &mut *acquired
+      }
+    };
     self
-      .refresh_license_v1(RuntimeLicenseRefreshInput {
-        workspace_id: license.workspace_id.clone(),
-        key: license.key.clone(),
-        expected_validate_key: license.validate_key.clone(),
-        recurring: remote.recurring,
-        license: remote.envelope,
-      })
+      .refresh_license_v1(
+        connection,
+        RuntimeLicenseRefreshInput {
+          workspace_id: license.workspace_id.clone(),
+          key: license.key.clone(),
+          expected_validate_key: license.validate_key.clone(),
+          recurring: remote.recurring,
+          license: remote.envelope,
+        },
+      )
       .await
   }
 }

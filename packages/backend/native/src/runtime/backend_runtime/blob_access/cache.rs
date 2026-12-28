@@ -5,13 +5,13 @@ use std::{
   time::{Duration, Instant},
 };
 
-use affine_doc_loader::blob_refs::{MAX_SOURCE_BINARY_BYTES, live_blob_keys};
 use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
 
 use super::{SourceIdentity, blocking, types::LoadedSource};
 use crate::runtime::{
-  RuntimeError, RuntimeResult, backend_runtime::permission::PermissionTelemetry, blob_ref_projection_error_code,
-  extract_workspace_avatar_keys,
+  RuntimeError, RuntimeResult,
+  backend_runtime::permission::PermissionTelemetry,
+  storage_runtime::doc_blob_refs::{blob_source_limits, live_blob_keys},
 };
 
 const DEFAULT_MAX_BYTES: usize = 64 * 1024 * 1024;
@@ -81,19 +81,27 @@ impl BlobRefCache {
     }
   }
 
-  pub(super) async fn refs<F, Fut>(&self, source: LoadedSource, confirm: F) -> RuntimeResult<Arc<[Box<str>]>>
+  pub(super) async fn lookup(&self, source: &SourceIdentity, stamp: &str) -> Option<Arc<[Box<str>]>> {
+    if let Some(keys) = self.hit(source, stamp).await {
+      self.record("request", "hit").await;
+      return Some(keys);
+    }
+    None
+  }
+
+  pub(super) async fn parse_and_confirm<T, F, Fut>(
+    &self,
+    source: LoadedSource,
+    confirm: F,
+  ) -> RuntimeResult<(Arc<[Box<str>]>, T)>
   where
-    F: FnOnce() -> Fut,
-    Fut: Future<Output = RuntimeResult<()>>,
+    F: FnOnce(Arc<[Box<str>]>) -> Fut,
+    Fut: Future<Output = RuntimeResult<T>>,
   {
-    if source.blob.len() > MAX_SOURCE_BINARY_BYTES {
+    if source.blob.len() > blob_source_limits(source.identity.is_workspace_root()).max_input_bytes {
       return Err(RuntimeError::invalid_state("blob_ref_source_too_large"));
     }
     let LoadedSource { identity, stamp, blob } = source;
-    if let Some(keys) = self.hit(&identity, &stamp).await {
-      self.record("request", "hit").await;
-      return Ok(keys);
-    }
     self.record("request", "miss").await;
     let flight = if let Some(flight) = self
       .state
@@ -137,25 +145,18 @@ impl BlobRefCache {
     let _flight = flight.gate.lock().await;
     if let Some(keys) = self.hit(&identity, &stamp).await {
       self.remove_flight(&identity, &stamp, &flight).await;
-      return Ok(keys);
+      let output = confirm(Arc::clone(&keys)).await?;
+      return Ok((keys, output));
     }
     let Ok(permit) = self.parse_slots.clone().acquire_owned().await else {
       self.remove_flight(&identity, &stamp, &flight).await;
       return Err(RuntimeError::invalid_state("blob_ref_parse_unavailable"));
     };
     let workspace_root = identity.is_workspace_root();
-    let parsed = blocking::spawn(permit, move || {
-      if workspace_root {
-        extract_workspace_avatar_keys(blob)
-      } else {
-        live_blob_keys(blob, false)
-      }
-    })
-    .await;
+    let parsed = blocking::spawn(permit, move || live_blob_keys(blob, workspace_root)).await;
     let keys = match parsed {
       Ok(Ok(keys)) => Arc::<[Box<str>]>::from(keys),
-      Ok(Err(error)) => {
-        let reason = blob_ref_projection_error_code(error);
+      Ok(Err(reason)) => {
         self.remove_flight(&identity, &stamp, &flight).await;
         self.record("parse", reason).await;
         return Err(RuntimeError::invalid_state(reason));
@@ -176,14 +177,14 @@ impl BlobRefCache {
         },
       )
       .await;
-    let result = confirm().await;
+    let result = confirm(Arc::clone(&keys)).await;
     if result.is_ok() {
       self
         .install(&identity, &stamp, flight.generation, Arc::clone(&keys))
         .await;
     }
     self.remove_flight(&identity, &stamp, &flight).await;
-    result.map(|()| keys)
+    result.map(|output| (keys, output))
   }
 
   async fn hit(&self, source: &SourceIdentity, stamp: &str) -> Option<Arc<[Box<str>]>> {
@@ -322,8 +323,8 @@ mod tests {
   async fn parsed_refs_install_only_after_stamp_and_generation_confirmation() {
     let cache = BlobRefCache::with_limits(4096, 1, 1);
     let source = loaded_source("stamp-1", "blob-1");
-    let refs = cache
-      .refs(source.clone(), || async {
+    let (refs, ()) = cache
+      .parse_and_confirm(source.clone(), |_| async {
         cache.invalidate(&source.identity).await;
         Ok(())
       })
@@ -333,13 +334,16 @@ mod tests {
     assert_eq!(cache.bytes().await, 0);
     assert_eq!(cache.flights().await, 0);
     assert_eq!(cache.generations().await, 0);
-    assert!(cache.hit(&source.identity, &source.stamp).await.is_none());
+    assert!(cache.lookup(&source.identity, &source.stamp).await.is_none());
 
     let current = loaded_source("stamp-2", "blob-2");
-    cache.refs(current.clone(), || async { Ok(()) }).await.unwrap();
+    cache
+      .parse_and_confirm(current.clone(), |_| async { Ok(()) })
+      .await
+      .unwrap();
     assert!(cache.bytes().await > 0);
     assert_eq!(
-      cache.hit(&current.identity, &current.stamp).await.unwrap()[0].as_ref(),
+      cache.lookup(&current.identity, &current.stamp).await.unwrap()[0].as_ref(),
       "blob-2"
     );
 
@@ -359,7 +363,10 @@ mod tests {
       .unwrap();
     blocks.insert("detached".to_string(), block).unwrap();
     detached.blob = doc.encode_update_v1().unwrap();
-    let refs = cache.refs(detached.clone(), || async { Ok(()) }).await.unwrap();
+    let (refs, ()) = cache
+      .parse_and_confirm(detached.clone(), |_| async { Ok(()) })
+      .await
+      .unwrap();
     assert_eq!(refs.iter().map(AsRef::as_ref).collect::<Vec<&str>>(), ["live"]);
 
     blocks
@@ -376,7 +383,7 @@ mod tests {
       .unwrap();
     detached.stamp = "missing".to_string();
     detached.blob = doc.encode_update_v1().unwrap();
-    let refs = cache.refs(detached, || async { Ok(()) }).await.unwrap();
+    let (refs, ()) = cache.parse_and_confirm(detached, |_| async { Ok(()) }).await.unwrap();
     assert_eq!(refs.iter().map(AsRef::as_ref).collect::<Vec<&str>>(), ["live"]);
   }
 
@@ -384,28 +391,40 @@ mod tests {
   async fn byte_lru_evicts_whole_source_entries() {
     let first = loaded_source("stamp-1", "blob-1");
     let sizing_cache = BlobRefCache::with_limits(4096, 1, 1);
-    sizing_cache.refs(first.clone(), || async { Ok(()) }).await.unwrap();
+    sizing_cache
+      .parse_and_confirm(first.clone(), |_| async { Ok(()) })
+      .await
+      .unwrap();
     let one_entry = sizing_cache.bytes().await;
     let cache = BlobRefCache::with_limits(one_entry + one_entry / 2, 1, 1);
-    cache.refs(first.clone(), || async { Ok(()) }).await.unwrap();
+    cache
+      .parse_and_confirm(first.clone(), |_| async { Ok(()) })
+      .await
+      .unwrap();
 
     let mut second = loaded_source("stamp-2", "blob-2");
     second.identity = SourceIdentity::CurrentDoc {
       workspace_id: "workspace".to_string(),
       doc_id: "doc-2".to_string(),
     };
-    cache.refs(second.clone(), || async { Ok(()) }).await.unwrap();
+    cache
+      .parse_and_confirm(second.clone(), |_| async { Ok(()) })
+      .await
+      .unwrap();
 
     assert!(cache.bytes().await <= one_entry + one_entry / 2);
-    assert!(cache.hit(&first.identity, &first.stamp).await.is_none());
-    assert!(cache.hit(&second.identity, &second.stamp).await.is_some());
+    assert!(cache.lookup(&first.identity, &first.stamp).await.is_none());
+    assert!(cache.lookup(&second.identity, &second.stamp).await.is_some());
   }
 
   #[tokio::test]
   async fn byte_lru_prunes_generation_after_entry_eviction() {
     let first = loaded_source("old", "blob-1");
     let sizing_cache = BlobRefCache::with_limits(4096, 1, 1);
-    sizing_cache.refs(first.clone(), || async { Ok(()) }).await.unwrap();
+    sizing_cache
+      .parse_and_confirm(first.clone(), |_| async { Ok(()) })
+      .await
+      .unwrap();
     let one_entry = sizing_cache.bytes().await;
     let cache = Arc::new(BlobRefCache::with_limits(one_entry + one_entry / 2, 2, 2));
     let confirmation_started = Arc::new(tokio::sync::Notify::new());
@@ -417,7 +436,7 @@ mod tests {
       let release_confirmation = Arc::clone(&release_confirmation);
       tokio::spawn(async move {
         cache
-          .refs(first, || async {
+          .parse_and_confirm(first, |_| async {
             confirmation_started.notify_one();
             release_confirmation.notified().await;
             Ok(())
@@ -429,7 +448,10 @@ mod tests {
     cache.invalidate(&first.identity).await;
 
     let current = loaded_source("current", "blob-1");
-    cache.refs(current.clone(), || async { Ok(()) }).await.unwrap();
+    cache
+      .parse_and_confirm(current.clone(), |_| async { Ok(()) })
+      .await
+      .unwrap();
     release_confirmation.notify_one();
     old_task.await.unwrap().unwrap();
     assert_eq!(cache.generations().await, 1);
@@ -439,10 +461,13 @@ mod tests {
       workspace_id: "workspace".to_string(),
       doc_id: "doc-2".to_string(),
     };
-    cache.refs(second.clone(), || async { Ok(()) }).await.unwrap();
+    cache
+      .parse_and_confirm(second.clone(), |_| async { Ok(()) })
+      .await
+      .unwrap();
 
-    assert!(cache.hit(&current.identity, &current.stamp).await.is_none());
-    assert!(cache.hit(&second.identity, &second.stamp).await.is_some());
+    assert!(cache.lookup(&current.identity, &current.stamp).await.is_none());
+    assert!(cache.lookup(&second.identity, &second.stamp).await.is_some());
     assert_eq!(cache.generations().await, 0);
   }
 
@@ -465,7 +490,7 @@ mod tests {
           let release_confirmation = Arc::clone(&release_confirmation);
           tokio::spawn(async move {
             cache
-              .refs(source, || async {
+              .parse_and_confirm(source, |_| async {
                 confirmation_started.notify_one();
                 release_confirmation.notified().await;
                 Ok(())
@@ -477,15 +502,15 @@ mod tests {
         let right = {
           let cache = Arc::clone(&cache);
           let source = source.clone();
-          tokio::spawn(async move { cache.refs(source, || async { Ok(()) }).await })
+          tokio::spawn(async move { cache.parse_and_confirm(source, |_| async { Ok(()) }).await })
         };
         tokio::task::yield_now().await;
         assert_eq!(cache.flights().await, 1);
         release_confirmation.notify_one();
-        let left = left.await.unwrap().unwrap();
-        let right = right.await.unwrap().unwrap();
+        let (left, ()) = left.await.unwrap().unwrap();
+        let (right, ()) = right.await.unwrap().unwrap();
         assert!(Arc::ptr_eq(&left, &right));
-        assert!(cache.hit(&source.identity, &source.stamp).await.is_some());
+        assert!(cache.lookup(&source.identity, &source.stamp).await.is_some());
         assert_eq!(cache.flights().await, 0);
         let (release_worker, blocked_worker) = std::sync::mpsc::channel();
         let (worker_started, worker_entered) = tokio::sync::oneshot::channel();
@@ -498,7 +523,7 @@ mod tests {
           let cache = Arc::clone(&cache);
           tokio::spawn(async move {
             cache
-              .refs(loaded_source("cancelled", "other-blob"), || async { Ok(()) })
+              .parse_and_confirm(loaded_source("cancelled", "other-blob"), |_| async { Ok(()) })
               .await
           })
         };
@@ -528,7 +553,9 @@ mod tests {
       let source = loaded_source(&format!("stamp-{index}"), &format!("blob-{index}"));
       assert!(
         cache
-          .refs(source, || async { Err(RuntimeError::invalid_state("stamp_changed")) })
+          .parse_and_confirm(source, |_| async {
+            Err::<(), _>(RuntimeError::invalid_state("stamp_changed"))
+          })
           .await
           .is_err()
       );
@@ -541,9 +568,9 @@ mod tests {
   async fn oversized_source_is_rejected_before_flight_admission() {
     let cache = BlobRefCache::with_limits(4096, 1, 8);
     let mut source = loaded_source("stamp", "blob");
-    source.blob = vec![0; MAX_SOURCE_BINARY_BYTES + 1];
+    source.blob = vec![0; blob_source_limits(false).max_input_bytes + 1];
 
-    let error = cache.refs(source, || async { Ok(()) }).await.unwrap_err();
+    let error = cache.parse_and_confirm(source, |_| async { Ok(()) }).await.unwrap_err();
 
     assert_eq!(error.to_string(), "blob_ref_source_too_large");
     assert_eq!(cache.flights().await, 0);
@@ -567,7 +594,7 @@ mod tests {
       let release_confirmation = Arc::clone(&release_confirmation);
       tokio::spawn(async move {
         cache
-          .refs(first, || async {
+          .parse_and_confirm(first, |_| async {
             confirmation_started.notify_one();
             release_confirmation.notified().await;
             Ok(())
@@ -577,7 +604,7 @@ mod tests {
     };
     confirmation_started.notified().await;
 
-    let error = cache.refs(second, || async { Ok(()) }).await.unwrap_err();
+    let error = cache.parse_and_confirm(second, |_| async { Ok(()) }).await.unwrap_err();
     assert_eq!(error.to_string(), "blob_ref_parse_overloaded");
     assert_eq!(cache.flights().await, 1);
 
@@ -594,7 +621,7 @@ mod tests {
       .insert("avatar".to_string(), Any::String("synthetic-avatar-key".to_string()))
       .unwrap();
     let mut pages = root.create_array().unwrap();
-    let title_padding = "t".repeat(900);
+    let title_padding = "t".repeat(16 * 1024);
     for index in 0..1_200 {
       let mut page = root.create_map().unwrap();
       page
@@ -610,7 +637,7 @@ mod tests {
     }
     meta.insert("pages".to_string(), pages).unwrap();
     let complete_blob = root.encode_update_v1().unwrap();
-    assert!(complete_blob.len() > 1024 * 1024);
+    assert!(complete_blob.len() > 16 * 1024 * 1024);
 
     let peer = Doc::with_client(42);
     let mut peer_meta = peer.get_or_create_map("meta").unwrap();
@@ -626,7 +653,7 @@ mod tests {
       .unwrap()
       .encode_v1()
       .unwrap();
-    assert!(incomplete_blob.len() > 1024 * 1024);
+    assert!(incomplete_blob.len() > 16 * 1024 * 1024);
 
     let read_doc = y_octo::ReadDoc::from_update_v1_with_limits(
       incomplete_blob.clone(),
@@ -654,7 +681,7 @@ mod tests {
         stamp: stamp.to_string(),
         blob,
       };
-      let refs = cache.refs(source, || async { Ok(()) }).await.unwrap();
+      let (refs, ()) = cache.parse_and_confirm(source, |_| async { Ok(()) }).await.unwrap();
       assert_eq!(
         refs.iter().map(AsRef::as_ref).collect::<Vec<&str>>(),
         ["synthetic-avatar-key"]

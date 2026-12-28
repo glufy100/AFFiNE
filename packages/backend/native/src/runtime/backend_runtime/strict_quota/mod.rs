@@ -7,22 +7,38 @@ mod promotion;
 mod reservation_finalize;
 mod reservation_mutation;
 mod seat;
+mod seat_reservation;
+pub(super) use seat::lock_seat_transaction;
+use seat::{lock_seat_rows, seat_denial};
 mod storage;
 
-use affine_core::{access_control::QuotaSubject, invalidation::SubjectId};
+use affine_core::{
+  access_control::{InvitationStatus, QuotaSubject},
+  invalidation::SubjectId,
+};
 use authorization::lock_subject;
 pub(super) use mutation::load_command_quota_in;
 use promotion::{final_storage_locator, temporary_storage_locator};
 pub(super) use reservation_finalize::finalize_reservation;
-use sqlx::{Postgres, Transaction};
+use sqlx::{PgExecutor, Postgres, Transaction};
 
 use super::{
-  BackendRuntime, ChargeSubject, RuntimeError, RuntimeResult, invalidation::InvalidationHintV1, load_decision_time,
-  resolve_quota_charge, resolve_workspace_entitlement,
+  BackendRuntime, ChargeSubject, RuntimeError, RuntimeResult, entitlement::owner_charged_workspaces,
+  invalidation::InvalidationHintV1, load_decision_time, resolve_quota_charge,
 };
 
-pub(super) fn chargeable_invitation_statuses() -> [&'static str; 3] {
-  affine_core::access_control::InvitationStatus::CHARGEABLE.map(affine_core::access_control::InvitationStatus::as_str)
+pub(super) async fn occupied_seats<'e>(executor: impl PgExecutor<'e>, workspace_id: &str) -> RuntimeResult<i64> {
+  let statuses = InvitationStatus::OCCUPYING.map(InvitationStatus::as_str);
+  sqlx::query_scalar(
+    "SELECT (SELECT count(*) FROM workspace_members WHERE workspace_id=$1 AND state='active')
+      + (SELECT count(*) FROM workspace_invitations WHERE workspace_id=$1
+         AND status=ANY($2))",
+  )
+  .bind(workspace_id)
+  .bind(statuses.as_slice())
+  .fetch_one(executor)
+  .await
+  .map_err(|error| RuntimeError::database("count occupied workspace seats", error))
 }
 
 async fn publish_hint(runtime: &BackendRuntime, hint: InvalidationHintV1) {
@@ -59,22 +75,7 @@ pub(super) async fn storage_usage(
   let workspaces = if subject.subject == QuotaSubject::Workspace {
     vec![workspace_id.to_string()]
   } else {
-    let owned: Vec<String> = sqlx::query_scalar(
-      "SELECT workspace_id FROM workspace_members WHERE user_id=$1 AND role='owner' AND state='active' ORDER BY \
-       workspace_id",
-    )
-    .bind(&subject.owner_id)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(|e| RuntimeError::database("load owner charge workspaces", e))?;
-    let mut charged = Vec::new();
-    for id in owned {
-      let grant = resolve_workspace_entitlement(tx, deployment, &id, now).await?;
-      if affine_core::access_control::resolve_quota_subject(&grant, &subject.grant).subject == QuotaSubject::Owner {
-        charged.push(id);
-      }
-    }
-    charged
+    owner_charged_workspaces(tx, deployment, subject, now).await?
   };
   storage_usage_for_workspaces(tx, &workspaces, now).await
 }

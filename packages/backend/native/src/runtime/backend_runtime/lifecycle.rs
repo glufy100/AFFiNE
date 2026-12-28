@@ -100,12 +100,16 @@ impl BackendRuntime {
               self.role.as_str()
             )));
           }
-          let search = Arc::new(SearchRuntime::with_telemetry(
+          let mut search = SearchRuntime::with_telemetry(
             pool.clone(),
             config.search.clone(),
             config.deployment,
             self.permission_telemetry.clone(),
-          )?);
+          )?;
+          if self.role.owns_background() {
+            search = search.with_worker_pool(create_search_worker_pool(&config, self.role)?);
+          }
+          let search = Arc::new(search);
           if self.role.owns_background() {
             search.initialize().await?;
           }
@@ -150,7 +154,9 @@ impl BackendRuntime {
     if let Some(invalidation) = self.invalidation.lock().await.take() {
       invalidation.stop().await;
     }
-    self.search.lock().await.take();
+    if let Some(search) = self.search.lock().await.take() {
+      search.close_worker_pool().await;
+    }
     if let Some(worker) = self.embedding_worker.lock().await.take() {
       worker.stop().await;
     }
@@ -215,15 +221,17 @@ impl BackendRuntime {
           self.role.as_str()
         )));
       }
-      let search = Arc::new(
-        SearchRuntime::with_telemetry(
-          pool.clone(),
-          config.search.clone(),
-          config.deployment,
-          self.permission_telemetry.clone(),
-        )
-        .map_err(to_napi_error)?,
-      );
+      let mut search = SearchRuntime::with_telemetry(
+        pool.clone(),
+        config.search.clone(),
+        config.deployment,
+        self.permission_telemetry.clone(),
+      )
+      .map_err(to_napi_error)?;
+      if self.role.owns_background() {
+        search = search.with_worker_pool(create_search_worker_pool(&config, self.role).map_err(to_napi_error)?);
+      }
+      let search = Arc::new(search);
       if self.role.owns_background() {
         search.initialize().await.map_err(to_napi_error)?;
       }
@@ -254,7 +262,7 @@ impl BackendRuntime {
     let redis_config = config.redis.clone();
     let invalidation_blob_access = blob_access.clone();
     let invalidation_quota_cache = quota_read_cache.clone();
-    let previous_cache = {
+    let (previous_search, previous_cache) = {
       let mut search_guard = self.search.lock().await;
       let mut blob_access_guard = self.blob_access.lock().await;
       let mut quota_cache_guard = self.quota_read_cache.lock().await;
@@ -273,12 +281,12 @@ impl BackendRuntime {
       token_providers.clear();
       *config_guard = Arc::new(config);
       *object_storage_guard = object_storage;
-      *search_guard = search;
+      let previous_search = std::mem::replace(&mut *search_guard, search);
       if let Some(service) = blob_access.as_ref() {
         service.start_stream_cleanup();
       }
       *blob_access_guard = blob_access;
-      quota_cache_guard.replace(quota_read_cache)
+      (previous_search, quota_cache_guard.replace(quota_read_cache))
     };
     let active_invalidation = if !self.script_mode {
       let mut targets: Vec<Arc<dyn invalidation::InvalidationTarget>> = Vec::with_capacity(3);
@@ -297,6 +305,9 @@ impl BackendRuntime {
       None
     };
     let previous_invalidation = std::mem::replace(&mut *self.invalidation.lock().await, active_invalidation);
+    if let Some(search) = previous_search {
+      search.close_worker_pool().await;
+    }
     if let Some(cache) = previous_cache {
       cache.flush_metrics().await;
     }
@@ -365,4 +376,17 @@ impl BackendRuntime {
       invalidation,
     })
   }
+}
+
+fn create_search_worker_pool(config: &BackendRuntimeConfig, role: super::ServerRole) -> RuntimeResult<sqlx::PgPool> {
+  let concurrency = SearchRuntime::default_worker_concurrency(config.deployment);
+  let max_connections = (concurrency as u32 + 4).clamp(4, 20);
+  let worker_role = format!("{}:search-worker", role.as_str());
+  let connect_options = crate::runtime::pg_connect_options(&config.database_url, config.deployment, &worker_role)?;
+  Ok(
+    PgPoolOptions::new()
+      .max_connections(max_connections)
+      .acquire_timeout(Duration::from_secs(5))
+      .connect_lazy_with(connect_options),
+  )
 }

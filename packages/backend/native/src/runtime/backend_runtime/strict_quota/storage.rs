@@ -10,8 +10,8 @@ use uuid::Uuid;
 
 use super::{
   super::{BackendRuntime, RuntimeError, RuntimeResult, napi_error},
-  PermissionAuthorizer, StorageOperation, chargeable_invitation_statuses, final_storage_locator,
-  invalidate_storage_usage, lock_subject, storage_usage, temporary_storage_locator,
+  PermissionAuthorizer, StorageOperation, final_storage_locator, invalidate_storage_usage, lock_subject, storage_usage,
+  temporary_storage_locator,
 };
 use crate::runtime::{
   object_storage::types::ObjectMetadata,
@@ -38,7 +38,9 @@ impl BackendRuntime {
     let deployment = self.config()?.deployment;
     let authorizer = PermissionAuthorizer::with_telemetry(pool.clone(), deployment, self.permission_telemetry.clone());
     let final_locator = final_storage_locator(&input.kind, &input.workspace_id, input.doc_id.as_deref(), &input.key)?;
-    let mut operation = StorageOperation::acquire(&pool, &input.workspace_id, Some(final_locator.key.as_str())).await?;
+    let storage_pool = self.storage_pool().await?;
+    let mut operation =
+      StorageOperation::acquire(&storage_pool, &input.workspace_id, Some(final_locator.key.as_str())).await?;
     let outcome = async {
       let mut completed_metadata: Option<ObjectMetadata> = None;
       let mut completed_rechecked = false;
@@ -80,18 +82,7 @@ impl BackendRuntime {
         }
         .map_err(|error| RuntimeError::database("load storage reservation", error))?;
         let used = storage_usage(&mut tx, &input.workspace_id, &subject, deployment, now).await?;
-        let chargeable_statuses = chargeable_invitation_statuses();
-        let charged_seats: i64 = sqlx::query_scalar(
-          r#"SELECT
-          (SELECT count(*) FROM workspace_members WHERE workspace_id=$1 AND state='active')
-          + (SELECT count(*) FROM workspace_invitations WHERE workspace_id=$1
-            AND status::text = ANY($2))"#,
-        )
-        .bind(&input.workspace_id)
-        .bind(chargeable_statuses.as_slice())
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|error| RuntimeError::database("load strict storage seat usage", error))?;
+        let charged_seats = super::occupied_seats(&mut *tx, &input.workspace_id).await?;
         let mut resume_id = None;
         let ledger = if let Some(existing) = existing.as_ref() {
           let deleted = existing.get::<Option<DateTime<Utc>>, _>("deleted_at").is_some();
@@ -253,34 +244,6 @@ impl BackendRuntime {
             });
           }
           Err(StorageReservationError::ObjectMetadataMismatch) => {
-            let deleted = if resource == StorageResource::Blob {
-              sqlx::query(
-                "UPDATE blobs SET deleted_at=COALESCE(deleted_at,clock_timestamp()) WHERE workspace_id=$1 AND key=$2 \
-                 AND status='completed'",
-              )
-              .bind(&input.workspace_id)
-              .bind(&input.key)
-              .execute(&mut *tx)
-              .await
-            } else {
-              sqlx::query(
-                "UPDATE comment_attachments SET deleted_at=COALESCE(deleted_at,clock_timestamp()) WHERE \
-                 workspace_id=$1 AND doc_id=$2 AND key=$3 AND status='completed'",
-              )
-              .bind(&input.workspace_id)
-              .bind(input.doc_id.as_deref())
-              .bind(&input.key)
-              .execute(&mut *tx)
-              .await
-            }
-            .map_err(|error| RuntimeError::database("deny mismatched completed storage object", error))?;
-            if deleted.rows_affected() != 1 {
-              return Err(napi_error("storage reservation changed"));
-            }
-            tx.commit()
-              .await
-              .map_err(|error| RuntimeError::database("commit mismatched storage object denial", error))?;
-            self.object_storage()?.delete(&final_locator).await?;
             return Err(napi_error("storage final object metadata mismatch"));
           }
           Err(error) => {

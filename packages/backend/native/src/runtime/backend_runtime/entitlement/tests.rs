@@ -470,13 +470,16 @@ async fn license_install_revoke_rollback_and_stale_fences() {
   assert_eq!(status, "active");
   assert!(
     runtime
-      .refresh_license_v1(RuntimeLicenseRefreshInput {
-        workspace_id: workspace.clone(),
-        key: key.clone(),
-        expected_validate_key: "generation".into(),
-        recurring: "monthly".into(),
-        license: payload.clone().into(),
-      })
+      .refresh_license_v1(
+        &mut pool.acquire().await.unwrap(),
+        RuntimeLicenseRefreshInput {
+          workspace_id: workspace.clone(),
+          key: key.clone(),
+          expected_validate_key: "generation".into(),
+          recurring: "monthly".into(),
+          license: payload.clone().into(),
+        }
+      )
       .await
       .unwrap()
       .is_some()
@@ -484,13 +487,16 @@ async fn license_install_revoke_rollback_and_stale_fences() {
   let (other_identity, _) =
     crate::entitlement::signed_test_license_with_id(&workspace, &format!("other-license:{workspace}"));
   let identity_error = match runtime
-    .refresh_license_v1(RuntimeLicenseRefreshInput {
-      workspace_id: workspace.clone(),
-      key: key.clone(),
-      expected_validate_key: "generation".into(),
-      recurring: "monthly".into(),
-      license: other_identity.into(),
-    })
+    .refresh_license_v1(
+      &mut pool.acquire().await.unwrap(),
+      RuntimeLicenseRefreshInput {
+        workspace_id: workspace.clone(),
+        key: key.clone(),
+        expected_validate_key: "generation".into(),
+        recurring: "monthly".into(),
+        license: other_identity.into(),
+      },
+    )
     .await
   {
     Err(error) => error,
@@ -514,13 +520,16 @@ async fn license_install_revoke_rollback_and_stale_fences() {
     .unwrap();
   assert!(
     runtime
-      .refresh_license_v1(RuntimeLicenseRefreshInput {
-        workspace_id: workspace.clone(),
-        key: key.clone(),
-        expected_validate_key: "generation".into(),
-        recurring: "monthly".into(),
-        license: payload.clone().into(),
-      })
+      .refresh_license_v1(
+        &mut pool.acquire().await.unwrap(),
+        RuntimeLicenseRefreshInput {
+          workspace_id: workspace.clone(),
+          key: key.clone(),
+          expected_validate_key: "generation".into(),
+          recurring: "monthly".into(),
+          license: payload.clone().into(),
+        }
+      )
       .await
       .unwrap()
       .is_none()
@@ -582,7 +591,13 @@ async fn license_install_revoke_rollback_and_stale_fences() {
     recurring: "yearly".into(),
     license: payload.clone().into(),
   };
-  assert!(runtime.refresh_license_v1(stale).await.unwrap().is_none());
+  assert!(
+    runtime
+      .refresh_license_v1(&mut pool.acquire().await.unwrap(), stale)
+      .await
+      .unwrap()
+      .is_none()
+  );
   assert!(
     !runtime
       .revoke_installed_license_v1(workspace.clone(), key.clone(), "stale".into())
@@ -817,6 +832,7 @@ async fn authoritative_byok_and_mixed_owner_storage_use_current_facts() {
       metadata: serde_json::json!({
         "paidFrom": now + chrono::Duration::days(7),
       }),
+      issued_at: None,
       starts_at: None,
       expires_at: None,
       grace_until: None,
@@ -1098,4 +1114,72 @@ async fn authoritative_byok_and_mixed_owner_storage_use_current_facts() {
       .to_string()
       .contains("workspace_owner_not_found")
   );
+}
+
+#[tokio::test]
+async fn community_seat_admission_does_not_change_billing() {
+  use crate::{
+    entitlement::signed_test_license_for_seats,
+    license::tests::LicenseServer,
+    runtime::types::{
+      RuntimeSeatReservationInput, RuntimeSeatReservationTarget, RuntimeSeatReviewInput,
+    },
+  };
+
+  let _guard = DATABASE_TEST_LOCK.lock().await;
+  let Some(runtime) = runtime_from_database_url().await.unwrap() else {
+    return;
+  };
+  std::sync::Arc::get_mut(&mut runtime.config.write().unwrap())
+    .unwrap()
+    .deployment = Deployment::SelfHosted;
+  let (owner, workspace) = fixture(&runtime).await;
+  let (reviewer, _) = fixture(&runtime).await;
+  let pool = runtime.pool().await.unwrap();
+  let key = format!("license:{workspace}");
+  let generation = uuid::Uuid::new_v4().to_string();
+  let issued = Utc::now() - chrono::Duration::minutes(8);
+  let signed = |seats, minutes| {
+    signed_test_license_for_seats(&workspace, &key, seats, issued + chrono::Duration::minutes(minutes)).0
+  };
+  runtime
+    .install_license_v1(RuntimeLicenseInstallInput {
+      workspace_id: workspace.clone(),
+      license: signed(1, 0).into(),
+      key: Some(key.clone()),
+      validate_key: generation.clone(),
+      recurring: "monthly".into(),
+      activation: true,
+    })
+    .await
+    .unwrap();
+
+  let server = LicenseServer::new(&key);
+  assert!(
+    runtime
+      .reserve_workspace_review_seat_v1(RuntimeSeatReviewInput {
+        workspace_id: workspace.clone(),
+        target_user_id: reviewer.clone(),
+        inviter_user_id: owner.clone(),
+      })
+      .await
+      .unwrap()
+  );
+  assert!(server.requests().is_empty());
+  let invite = || RuntimeSeatReservationInput {
+    workspace_id: workspace.clone(),
+    actor_user_id: owner.clone(),
+    targets: vec![RuntimeSeatReservationTarget {
+      email: format!("{workspace}@example.com"),
+    }],
+  };
+  // Community never changes the billed quantity to admit a member.
+  let _decision = runtime.reserve_workspace_seats_v1(invite()).await.unwrap();
+  assert!(server.requests().is_empty());
+  let quantity: i32 = sqlx::query_scalar("SELECT quantity FROM installed_licenses WHERE workspace_id=$1")
+    .bind(&workspace)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+  assert_eq!(quantity, 1);
 }

@@ -3,7 +3,7 @@ use sqlx::{Postgres, Transaction};
 
 use super::{
   super::{RuntimeError, RuntimeResult},
-  chargeable_invitation_statuses, load_decision_time, resolve_quota_charge, storage_usage,
+  load_decision_time, resolve_quota_charge, storage_usage,
 };
 use crate::runtime::Deployment;
 
@@ -38,7 +38,7 @@ pub(in crate::runtime::backend_runtime) async fn load_command_quota_in(
     return Ok(None);
   };
   sqlx::query(if exclusive {
-    "SELECT id FROM users WHERE id=$1 FOR UPDATE"
+    "SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE"
   } else {
     "SELECT id FROM users WHERE id=$1 FOR SHARE"
   })
@@ -47,7 +47,7 @@ pub(in crate::runtime::backend_runtime) async fn load_command_quota_in(
   .await
   .map_err(|error| RuntimeError::database("lock command quota owner", error))?;
   let workspace_exists = sqlx::query(if exclusive {
-    "SELECT id FROM workspaces WHERE id=$1 FOR UPDATE"
+    "SELECT id FROM workspaces WHERE id=$1 FOR NO KEY UPDATE"
   } else {
     "SELECT id FROM workspaces WHERE id=$1 FOR SHARE"
   })
@@ -72,18 +72,7 @@ pub(in crate::runtime::backend_runtime) async fn load_command_quota_in(
   let now = load_decision_time(tx, "load command quota decision clock").await?;
   let subject = resolve_quota_charge(tx, deployment, workspace_id, owner_id, now).await?;
   let used_storage = storage_usage(tx, workspace_id, &subject, deployment, now).await?;
-  let chargeable_statuses = chargeable_invitation_statuses();
-  let charged_seats: i64 = sqlx::query_scalar(
-    r#"SELECT
-      (SELECT count(*) FROM workspace_members WHERE workspace_id=$1 AND state='active')
-      + (SELECT count(*) FROM workspace_invitations WHERE workspace_id=$1
-        AND status::text = ANY($2))"#,
-  )
-  .bind(workspace_id)
-  .bind(chargeable_statuses.as_slice())
-  .fetch_one(&mut **tx)
-  .await
-  .map_err(|error| RuntimeError::database("load command seat usage", error))?;
+  let charged_seats = super::occupied_seats(&mut **tx, workspace_id).await?;
   Ok(Some(CommandQuotaSnapshot {
     grant: subject.grant,
     usage: QuotaUsage {

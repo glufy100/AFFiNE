@@ -1,9 +1,12 @@
+import { HttpStatus } from '@nestjs/common';
+
 import {
   AccessDenied,
   BadRequest,
   DocUpdateInvalid,
   DocUpdateTooLarge,
   DocValidationUnavailable,
+  HttpRequestError,
   NotFound,
   SpaceAccessDenied,
   UserFriendlyError,
@@ -239,16 +242,7 @@ export class BackendRuntimeCoreOperations {
   ensureWorkspaceLifecycleV1(workspaceId: string, protocolVersion?: 1 | 2) {
     return this.measured(
       'ensureWorkspaceLifecycleV1',
-      async () => {
-        const active = await this.getWorkspaceLifecycleActiveV1();
-        if (
-          protocolVersion !== undefined &&
-          active !== (protocolVersion === 2)
-        ) {
-          throw new WorkspaceSyncUnavailable();
-        }
-        if (active) await this.workspaceLifecycle.ensure(workspaceId);
-      },
+      () => this.workspaceLifecycle.ensure(workspaceId, protocolVersion),
       { workspaceId }
     );
   }
@@ -633,6 +627,20 @@ export class BackendRuntimeCoreOperations {
         case 'blob_source_invalid':
         case 'blob_source_type_invalid':
           throw new BadRequest('Invalid blob source');
+        case 'blob_source_changed': {
+          const conflict = new HttpRequestError({
+            message: 'Blob source changed',
+          });
+          conflict.status = HttpStatus.CONFLICT;
+          throw conflict;
+        }
+        case 'blob_access_unavailable':
+        case 'blob_ref_parse_overloaded':
+        case 'blob_ref_parse_unavailable':
+        case 'blob_stream_limit':
+          throw new WorkspaceSyncUnavailable(
+            'Blob access is temporarily unavailable.'
+          );
       }
       throw new BackendRuntimeError(
         match[1],
