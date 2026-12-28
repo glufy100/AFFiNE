@@ -6,13 +6,42 @@ import type { DatabaseBlockModel } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 
 import {
+  readDashboardCells,
+  readDashboardSheet,
+} from '../../blocksuite/chart/dashboard-sheet-data';
+import {
   chartBlockFlavour,
   type ChartBlockModel,
 } from '../../blocksuite/chart/model';
+import {
+  databaseScheduleFieldCompatible,
+  displayedScheduleTasks,
+  maxDuration,
+  parseDay,
+  readTasks,
+  resolveScheduleFields,
+  type ScheduleField,
+} from '../../blocksuite/linked-data/gantt-data';
+import {
+  isScheduleLayout,
+  linkedDataFlavour,
+  type LinkedDataModel,
+} from '../../blocksuite/linked-data/model';
 import { parsePlacement } from './canvas-layout';
 import { type ChartOptions, chartRange, readSheetChart } from './chart-model';
-import { chartReference, links, type LinkSpec } from './live-values';
-import { coordinates, type SheetMap } from './model';
+import {
+  chartReference,
+  links,
+  type LinkSpec,
+  onProjection,
+} from './live-values';
+import {
+  address,
+  columnName,
+  coordinates,
+  sheetCalculator,
+  type SheetMap,
+} from './model';
 import { cellAt, contains, merges, region } from './sheet-layout';
 
 export const maxPinnedDatabaseRows = 500;
@@ -128,6 +157,29 @@ export function pinnedDatabaseProjection(
 
 export type PinnedDatabaseView = 'sheet' | 'canvas-grid';
 
+/** Only native scalar schedule fields have an unambiguous write-through.
+ * The server/MCP adapter shares these semantic constraints with the UI. */
+export function validPinnedScheduleValue(
+  kind: ScheduleField | undefined,
+  type: string,
+  value: unknown
+) {
+  if (!kind) return true;
+  if (!databaseScheduleFieldCompatible(type, kind)) return false;
+  if (kind === 'start' || kind === 'deadline') {
+    if (value === null) return true;
+    return (
+      typeof value === 'number' &&
+      Number.isFinite(value) &&
+      parseDay(scalar('date', value).value) !== undefined
+    );
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) return false;
+  if (kind === 'duration')
+    return Number.isInteger(value) && value >= 0 && value <= maxDuration;
+  return kind === 'progress' && value >= 0 && value <= 100;
+}
+
 /** Mirror the rows and fields actually displayed in Chart Data. A filter or
  * unused range is not a writable representation merely because it is stored. */
 function hasChartDataAddress(options: ChartOptions, cell: string) {
@@ -150,17 +202,190 @@ function hasChartDataAddress(options: ChartOptions, cell: string) {
   return fields.some(addresses => addresses.slice(0, count).includes(cell));
 }
 
+type PinnedResolutionOptions = {
+  /** For MCP: only inspect the explicitly authorized selected pin, not
+   * ambient UI projections or unrelated formula/linked dependencies. */
+  scheduleSourceOnly?: boolean;
+};
+function narrowScheduleData(
+  map: SheetMap,
+  link: PinnedDatabaseSpec,
+  source?: Store
+) {
+  const area = region(link.range);
+  if (!area || links(map).length !== 1) return;
+  for (const [key, value] of map)
+    if (coordinates(key) && value.trimStart().startsWith('=')) return;
+  const projection = pinnedDatabaseProjection(
+    source,
+    link,
+    area.b.column - area.a.column + 1,
+    area.b.row - area.a.row + 1
+  );
+  const cells = new Map<string, string>();
+  const errors = new Set<string>();
+  for (let row = area.a.row; row <= area.b.row; row++)
+    for (let column = area.a.column; column <= area.b.column; column++) {
+      const key = address(row, column);
+      const result = projection.read(row - area.a.row, column - area.a.column);
+      cells.set(key, result.value);
+      if (result.missing) errors.add(key);
+    }
+  const keys = new Set([...map.keys(), ...cells.keys()]);
+  const calculated = sheetCalculator(
+    cell => {
+      const value = cells.get(cell);
+      if (value === undefined) return map.get(cell);
+      return value.startsWith('=') || value.startsWith("'")
+        ? "'" + value
+        : value;
+    },
+    () => keys,
+    'raw',
+    cell => errors.has(cell)
+  );
+  return readDashboardCells(keys, calculated, cell => errors.has(cell));
+}
+
+/** One transient schedule scan per source projection / destination edit.
+ * Both map edits and projection publications invalidate all cached data,
+ * including explicit access revocation and last binding release. No source
+ * values are persisted; MCP never uses this ambient cache. */
+type ScheduleDataset = ReturnType<typeof readDashboardSheet>;
+type ScheduleMapping = {
+  mapping: ReturnType<typeof resolveScheduleFields>;
+  visibleRows: Set<string>;
+};
+const scheduleCache = new WeakMap<
+  SheetMap,
+  {
+    data?: ScheduleDataset;
+    mappings: Map<string, ScheduleMapping>;
+  }
+>();
+function mappedSchedule(
+  data: ScheduleDataset,
+  configured: LinkedDataModel['props']['ganttFields'],
+  filter: string
+): ScheduleMapping {
+  const actual = { fields: data.fields, rows: data.scheduleRows };
+  const mapping = resolveScheduleFields(actual, configured);
+  const normalized = filter.trim().toLocaleLowerCase();
+  const visibleRows = new Set(
+    displayedScheduleTasks(readTasks(actual, mapping))
+      .filter(
+        row =>
+          !normalized ||
+          [row.title, row.id, row.status].some(text =>
+            text.toLocaleLowerCase().includes(normalized)
+          )
+      )
+      .map(row => row.key)
+  );
+  return { mapping, visibleRows };
+}
+function mountedScheduleMapping(
+  destination: Store,
+  map: SheetMap,
+  configured: LinkedDataModel['props']['ganttFields'],
+  filter: string
+) {
+  let entry = scheduleCache.get(map);
+  if (!entry) {
+    const fresh: NonNullable<ReturnType<typeof scheduleCache.get>> = {
+      mappings: new Map(),
+    };
+    const clear = () => {
+      fresh.data = undefined;
+      fresh.mappings.clear();
+    };
+    map.observe(clear);
+    onProjection(map, clear);
+    scheduleCache.set(map, fresh);
+    entry = fresh;
+  }
+  const data = (entry.data ??= readDashboardSheet(destination));
+  const key = JSON.stringify([configured, filter]);
+  const existing = entry.mappings.get(key);
+  if (existing) return existing;
+  const resolved = mappedSchedule(data, configured, filter);
+  // UI descriptors can change often (e.g. search filter typing).
+  if (entry.mappings.size >= 64) entry.mappings.clear();
+  entry.mappings.set(key, resolved);
+  return resolved;
+}
+
 function pinnedPlacement(
   destination: Store,
   map: SheetMap,
   cell: string,
-  view: string
-): { fingerprint: string; model?: ChartBlockModel } | undefined {
+  view: string,
+  link: PinnedDatabaseSpec,
+  options?: PinnedResolutionOptions,
+  authorizedSource?: Store
+):
+  | {
+      fingerprint: string;
+      model?: ChartBlockModel | LinkedDataModel;
+      scheduleKind?: ScheduleField;
+    }
+  | undefined {
   if (view === 'sheet') return { fingerprint: view };
   if (view === 'canvas-grid') {
     if (parsePlacement(map.get('canvasPlacement'), 300, 180))
       return { fingerprint: view };
     return;
+  }
+
+  // A schedule can edit the local sheet's pin, not a chain through a
+  // different sheet page. Re-resolve its actual mapped visible row/field.
+  const schedulePrefix = 'schedule:' + destination.id + ':';
+  if (view.startsWith(schedulePrefix)) {
+    const model = destination.getModelById(view.slice(schedulePrefix.length));
+    if (model?.flavour !== linkedDataFlavour || !model.parent) return;
+    const schedule = model as LinkedDataModel;
+    const { kind, source, layout, ganttFields, filter } = schedule.props;
+    if (
+      kind !== 'database' ||
+      !source?.sheet ||
+      source.docId !== destination.id ||
+      source.workspaceId !== destination.workspace.id ||
+      !isScheduleLayout(layout)
+    )
+      return;
+    const pos = coordinates(cell);
+    if (!pos || pos.row === 0) return;
+    if (options?.scheduleSourceOnly && !ganttFields) return;
+    let displayed: ScheduleMapping;
+    if (options?.scheduleSourceOnly) {
+      const data = narrowScheduleData(map, link, authorizedSource);
+      if (!data) return;
+      displayed = mappedSchedule(
+        data,
+        ganttFields,
+        authorizedSource ? filter : ''
+      );
+    } else
+      displayed = mountedScheduleMapping(destination, map, ganttFields, filter);
+    const { mapping, visibleRows } = displayed;
+    const column = columnName(pos.column);
+    const scheduleKind = (
+      ['start', 'deadline', 'duration', 'progress'] as const
+    ).find(name => mapping[name] === column);
+    if (!scheduleKind || !visibleRows.has(String(pos.row + 1))) return;
+    return {
+      model: schedule,
+      scheduleKind,
+      fingerprint: JSON.stringify([
+        view,
+        schedule.parent?.id,
+        source,
+        layout,
+        mapping,
+        filter,
+        ganttFields,
+      ]),
+    };
   }
 
   // Chart references and external ranges are deliberately read-only here.
@@ -238,12 +463,12 @@ function pinnedPlacement(
 export function pinnedDatabaseTarget(
   destination: Store,
   cell: string,
-  view: string
+  view: string,
+  options?: PinnedResolutionOptions,
+  authorizedSource?: Store
 ) {
   if (!destination.spaceDoc.share.has(spreadsheetKey)) return;
   const map = spreadsheetMap(destination.spaceDoc);
-  const placement = pinnedPlacement(destination, map, cell, view);
-  if (!placement) return;
   const pos = coordinates(cell);
   if (!pos) return;
   const matching = links(map).filter(link => {
@@ -257,9 +482,20 @@ export function pinnedDatabaseTarget(
     !area ||
     link.columns.length !== area.b.column - area.a.column + 1 ||
     link.rowIds.length + (link.header === false ? 0 : 1) !==
-      area.b.row - area.a.row + 1
+      area.b.row - area.a.row + 1 ||
+    link.columns.length * (area.b.row - area.a.row + 1) > 50000
   )
     return;
+  const placement = pinnedPlacement(
+    destination,
+    map,
+    cell,
+    view,
+    link,
+    options,
+    authorizedSource
+  );
+  if (!placement) return;
   const linkKey = 'link:' + link.range;
   const rawLink = map.get(linkKey);
   if (!rawLink) return;
@@ -276,6 +512,7 @@ export function pinnedDatabaseTarget(
     pos,
     placementFingerprint: placement.fingerprint,
     placementModel: placement.model,
+    scheduleKind: placement.scheduleKind,
   };
 }
 
@@ -284,10 +521,12 @@ export function resolvePinnedDatabaseCell(
   destination: Store,
   source: Store | undefined,
   cell: string,
-  view: string
+  view: string,
+  options?: PinnedResolutionOptions
 ) {
-  const target = pinnedDatabaseTarget(destination, cell, view);
-  if (!target || !source || source.id !== target.link.sourceDocId) return;
+  if (!source || source.workspace.id !== destination.workspace.id) return;
+  const target = pinnedDatabaseTarget(destination, cell, view, options, source);
+  if (!target || source.id !== target.link.sourceDocId) return;
   const {
     link,
     linkKey,
@@ -297,6 +536,7 @@ export function resolvePinnedDatabaseCell(
     pos,
     placementFingerprint,
     placementModel,
+    scheduleKind,
   } = target;
   const map = spreadsheetMap(destination.spaceDoc);
   const model = source.getModelById(link.databaseId);
@@ -308,7 +548,9 @@ export function resolvePinnedDatabaseCell(
     !row ||
     row.parent?.id !== db.id ||
     !column ||
-    !pinnedDatabaseScalarTypes.has(column.type)
+    !pinnedDatabaseScalarTypes.has(column.type) ||
+    (scheduleKind &&
+      !databaseScheduleFieldCompatible(column.type, scheduleKind))
   )
     return;
   const rawValue = db.props.cells[rowId]?.[columnId]?.value;
@@ -326,6 +568,7 @@ export function resolvePinnedDatabaseCell(
     rawLink,
     placementFingerprint,
     placementModel,
+    scheduleKind,
     writer: JSON.stringify([
       destination.id,
       'sheet-db',

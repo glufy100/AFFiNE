@@ -34,6 +34,7 @@ import {
   captureLiveCell,
   type LinkSpec,
   liveCellAuthority,
+  liveCellIdentity,
   projections,
   toggleLiveCellAuthority,
   writeLiveCell,
@@ -42,7 +43,9 @@ import { calculateSheet } from './model';
 import {
   parsePinnedDatabaseValue,
   pinnedDatabaseProjection,
+  pinnedDatabaseTarget,
   resolvePinnedDatabaseCell,
+  validPinnedScheduleValue,
 } from './pinned-database-projection';
 
 const extensions = getStoreManager().config.init().value.get('store');
@@ -394,6 +397,168 @@ describe('pinned database relation', () => {
     } finally {
       binding.release();
     }
+  });
+
+  it('edits real mapped schedule scalars with constraints, local transfer, filtering and draft CAS', async () => {
+    const f = fixture();
+    const mapping = { title: 'H', duration: 'A', start: 'C', progress: 'D' };
+    f.map.set('H1', 'Title');
+    f.map.set('H2', 'First task');
+    f.map.set('H3', 'Second task');
+    const props = {
+      kind: 'database',
+      layout: 'gantt',
+      source: {
+        workspaceId: f.destination.store.workspace.id,
+        docId: f.destination.store.id,
+        blockId: '',
+        sheet: true,
+      },
+      ganttFields: mapping,
+    };
+    const id = f.destination.store.addBlock(
+      'affine:linked-data',
+      props,
+      f.destination.note
+    );
+    const model = f.destination.store.getModelById(id)!;
+    const alias = 'schedule:' + f.destination.store.id + ':' + id;
+    const binding = bindSources(f.destination.store, f.docs, f.guard);
+    try {
+      await binding.ready;
+      const writable = (cell: string) =>
+        canWriteLiveCell(f.map, cell, undefined, alias);
+      const write = (
+        cell: string,
+        next: string,
+        before: string,
+        draft?: () => boolean
+      ) => writeLiveCell(f.map, cell, next, before, undefined, draft, alias);
+      expect(writable('A2')).toBe(true);
+      expect(writable('B2')).toBe(false);
+      expect(writable('C1')).toBe(false);
+      expect(
+        canWriteLiveCell(
+          f.map,
+          'A2',
+          undefined,
+          'schedule:' + f.destination.store.id + ':forged'
+        )
+      ).toBe(false);
+      expect(await write('A2', '1.5', '8')).toBe(false);
+      expect(await write('A2', '3651', '8')).toBe(false);
+      expect(await write('A2', '0', '8')).toBe(true);
+      expect(f.data.cellValueGet(f.second, f.cost)).toBe(0);
+      expect(await write('D2', '101', '75')).toBe(false);
+      expect(await write('D2', '80', '75')).toBe(true);
+      expect(await write('C2', '2027-01-03', '2026-12-28')).toBe(true);
+      expect(assignDatabaseAuthority(f.db, f.second, f.cost, 'native')).toBe(
+        true
+      );
+      expect(writable('A2')).toBe(false);
+      expect(liveCellAuthority(f.map, 'A2', alias).editable).toBe(true);
+      expect(await toggleLiveCellAuthority(f.map, 'A2', alias)).toBe(true);
+      expect(await write('A2', '4', '0')).toBe(true);
+      expect(f.data.cellValueChange(f.second, f.cost, 5)).toBe(false);
+      expect(await toggleLiveCellAuthority(f.map, 'A2', alias)).toBe(true);
+      const captured = captureLiveCell(f.map, 'C2', alias);
+      const identity = liveCellIdentity(f.map, 'C2', alias);
+      f.data.cellValueChange(
+        f.second,
+        f.date,
+        new Date(2027, 0, 3, 12).getTime()
+      );
+      expect(captured?.()).toBe(false);
+      expect(liveCellIdentity(f.map, 'C2', alias)).not.toBe(identity);
+      expect(await write('C2', '2027-01-04', '2027-01-03', captured)).toBe(
+        false
+      );
+      f.destination.store.updateBlock(model, { filter: 'Second task' });
+      expect(writable('A2')).toBe(false);
+      expect(writable('A3')).toBe(true);
+      f.destination.store.updateBlock(model, {
+        filter: '',
+        layout: 'calendar',
+      });
+      expect(writable('A2')).toBe(true);
+      f.destination.store.updateBlock(model, { layout: 'kanban' });
+      expect(writable('A2')).toBe(true);
+      f.destination.store.updateBlock(model, {
+        ganttFields: { ...mapping, progress: 'B' },
+      });
+      expect(writable('B2')).toBe(false);
+      expect(writable('D2')).toBe(false);
+      f.destination.store.updateBlock(model, {
+        source: { ...props.source, docId: f.source.store.id },
+      });
+      expect(writable('A2')).toBe(false);
+      expect(f.map.has('A2')).toBe(false);
+    } finally {
+      binding.release();
+    }
+  });
+
+  it('resolves an explicit source-only schedule without ambient projection and refuses unrelated data', () => {
+    const f = fixture();
+    f.map.delete('link:G1:G3');
+    f.map.delete('E1');
+    f.map.delete('F1');
+    f.map.set('H1', 'Title');
+    f.map.set('H2', 'First task');
+    f.map.set('H3', 'Second task');
+    const id = f.destination.store.addBlock(
+      'affine:linked-data',
+      {
+        kind: 'database',
+        layout: 'gantt',
+        source: {
+          workspaceId: f.destination.store.workspace.id,
+          docId: f.destination.store.id,
+          blockId: '',
+          sheet: true,
+        },
+        ganttFields: { title: 'H', duration: 'A', start: 'C', progress: 'D' },
+      },
+      f.destination.note
+    );
+    const alias = 'schedule:' + f.destination.store.id + ':' + id;
+    const scoped = { scheduleSourceOnly: true };
+    expect(projections(f.map)).toBeUndefined();
+    const metadata = pinnedDatabaseTarget(
+      f.destination.store,
+      'A2',
+      alias,
+      scoped
+    );
+    const actual = resolvePinnedDatabaseCell(
+      f.destination.store,
+      f.source.store,
+      'A2',
+      alias,
+      scoped
+    );
+    expect(metadata?.scheduleKind).toBe('duration');
+    expect(actual?.scheduleKind).toBe('duration');
+    expect(actual?.placementFingerprint).toBe(metadata?.placementFingerprint);
+    expect(actual?.rawValue).toBe(8);
+    expect(validPinnedScheduleValue('duration', 'number', 0)).toBe(true);
+    expect(validPinnedScheduleValue('duration', 'number', 1.5)).toBe(false);
+    const model = f.destination.store.getModelById(id)!;
+    f.destination.store.updateBlock(model, { filter: 'Second task' });
+    expect(
+      resolvePinnedDatabaseCell(
+        f.destination.store,
+        f.source.store,
+        'A2',
+        alias,
+        scoped
+      )
+    ).toBeUndefined();
+    f.destination.store.updateBlock(model, { filter: '' });
+    f.map.set('E1', '=SUM(A2:A3)');
+    expect(
+      pinnedDatabaseTarget(f.destination.store, 'A2', alias, scoped)
+    ).toBeUndefined();
   });
 
   it('rejects stale drafts, changed target metadata, same-display date collisions and revoked permissions', async () => {

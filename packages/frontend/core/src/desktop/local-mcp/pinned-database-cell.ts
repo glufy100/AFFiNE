@@ -2,6 +2,7 @@ import { captureDatabaseProperty } from '@affine/core/blocksuite/linked-data/dat
 import {
   pinnedDatabaseTarget,
   resolvePinnedDatabaseCell,
+  validPinnedScheduleValue,
 } from '@affine/core/components/spreadsheet/pinned-database-projection';
 import { spreadsheetKey } from '@affine/core/modules/doc/spreadsheet-storage';
 import { DatabaseBlockDataSource } from '@blocksuite/affine/blocks/database';
@@ -64,7 +65,9 @@ function withPinned<T>(
         'No pinned database relation on this page.',
         'INVALID_TARGET'
       );
-    const first = pinnedDatabaseTarget(destination, cell, view);
+    const first = pinnedDatabaseTarget(destination, cell, view, {
+      scheduleSourceOnly: true,
+    });
     if (!first)
       throw new McpError(
         'Choose an existing pinned scalar data cell, not a header.',
@@ -83,13 +86,20 @@ function withPinned<T>(
       }
       assertReadableNow(access, destination.id);
       assertReadableNow(access, source.id);
-      const target = resolvePinnedDatabaseCell(destination, source, cell, view);
+      const target = resolvePinnedDatabaseCell(
+        destination,
+        source,
+        cell,
+        view,
+        { scheduleSourceOnly: true }
+      );
       if (
         !target ||
         target.rawLink !== first.rawLink ||
         target.linkKey !== first.linkKey ||
         target.placementFingerprint !== first.placementFingerprint ||
         target.placementModel !== first.placementModel ||
+        target.scheduleKind !== first.scheduleKind ||
         target.rowId !== first.rowId ||
         target.columnId !== first.columnId ||
         source.workspace.id !== destination.workspace.id
@@ -99,7 +109,13 @@ function withPinned<T>(
           'INVALID_TARGET'
         );
       const current = () => {
-        const next = resolvePinnedDatabaseCell(destination, source, cell, view);
+        const next = resolvePinnedDatabaseCell(
+          destination,
+          source,
+          cell,
+          view,
+          { scheduleSourceOnly: true }
+        );
         return (
           !!next &&
           next.rawLink === target.rawLink &&
@@ -109,6 +125,7 @@ function withPinned<T>(
           next.columnType === target.columnType &&
           next.placementFingerprint === target.placementFingerprint &&
           next.placementModel === target.placementModel &&
+          next.scheduleKind === target.scheduleKind &&
           next.writer === target.writer &&
           !next.blocked
         );
@@ -168,6 +185,7 @@ function describe(loaded: Loaded) {
     rowId: target.rowId,
     columnId: target.columnId,
     columnType: target.columnType,
+    scheduleField: target.scheduleKind,
     value: target.rawValue ?? null,
     displayValue: target.value,
     authority,
@@ -226,7 +244,15 @@ export async function changePinnedDatabaseCell(
       actual,
       target.writer
     );
-    if (args.action === 'write' && !validScalar(target.columnType, args.value))
+    if (
+      args.action === 'write' &&
+      (!validScalar(target.columnType, args.value) ||
+        !validPinnedScheduleValue(
+          target.scheduleKind,
+          target.columnType,
+          args.value
+        ))
+    )
       throw new McpError(
         'Invalid typed scalar for pinned property.',
         'CELL_VALIDATION'
@@ -273,7 +299,8 @@ export async function changePinnedDatabaseCell(
       destination,
       source,
       loaded.cell,
-      loaded.view
+      loaded.view,
+      { scheduleSourceOnly: true }
     );
     const raw =
       new DatabaseBlockDataSource(target.db).cellValueGet(
@@ -291,6 +318,7 @@ export async function changePinnedDatabaseCell(
       next.writer !== target.writer ||
       next.placementFingerprint !== target.placementFingerprint ||
       next.placementModel !== target.placementModel ||
+      next.scheduleKind !== target.scheduleKind ||
       next.db !== target.db ||
       next.row !== target.row ||
       (args.action === 'write' && !Object.is(raw, args.value)) ||

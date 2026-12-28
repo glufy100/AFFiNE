@@ -25,7 +25,8 @@ export const dashboardSheet = ConfigExtensionFactory<{
   schedule?: (
     store: Store,
     canWrite: () => boolean,
-    destination: { docId: string; blockId: string }
+    destination: { docId: string; blockId: string },
+    authorityEnabled?: boolean
   ) => ScheduleSource;
 }>('affine:dashboard-sheet');
 

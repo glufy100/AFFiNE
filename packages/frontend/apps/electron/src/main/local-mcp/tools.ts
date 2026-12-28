@@ -1173,18 +1173,19 @@ const tools = [
   tool(
     'inspect_native_source_lock',
     'read',
-    'Inspect whether a real native or linked text/simple-table cell permits only original-source editing, without reading text contents. Local workspaces only.',
+    'Inspect authority and eligibility on a real native or linked text/simple-table field without returning text contents or private owner IDs. Local workspaces only.',
     { ...doc, representation: todoRepresentation, field: nativeSourceField }
   ),
   tool(
     'change_native_source_lock',
     'edit',
-    'Preview selecting or releasing original-native-source-only editing. No text write, no alias exclusive owner. Apply with both revisions and expectedSourceDocId; local workspace and edit permission on both pages required.',
+    'Preview selecting or releasing original-native-source-only editing, or owner:representation for an actual linked plain paragraph. No text write or arbitrary owner ID. Apply with both revisions and expectedSourceDocId; local workspace and edit permission on both pages required.',
     {
       ...doc,
       representation: todoRepresentation,
       field: nativeSourceField,
       locked: z.boolean(),
+      owner: z.enum(['native', 'representation']).optional(),
       preview: z.boolean().optional(),
       expectedSourceRevision: id.optional(),
       expectedSourceDocId: id.optional(),
@@ -1193,13 +1194,13 @@ const tools = [
   tool(
     'list_native_source_locks',
     'read',
-    'List native-only text/table locks by stable source IDs, without reading text content. Local workspaces only.',
+    'List native or linked text/table locks by stable source IDs, without reading text content. Local workspaces only.',
     { ...doc, offset }
   ),
   tool(
     'inspect_pinned_database_cell',
     'read',
-    'Inspect an actual local pinned spreadsheet database cell by its destination cell and sheet/canvas-grid view. Returns the canonical typed scalar, row and column identities, revisions and masked authority.',
+    'Inspect an actual local pinned spreadsheet database cell by its destination cell and sheet/canvas-grid, direct chart Data or actual same-page schedule view. Schedules require an explicit local mapping and one pinned relation with literal dependencies. Returns the canonical typed scalar, row and column identities, revisions and masked authority.',
     {
       ...doc,
       cell,
@@ -1210,7 +1211,7 @@ const tools = [
             .string()
             .max(256)
             .regex(
-              /^chart-(?:block):[^\s]+$|^chart:(?:sheet|canvas):chart:[^\s]+$/
+              /^chart-(?:block):[^\s]+$|^chart:(?:sheet|canvas):chart:[^\s]+$|^schedule:[^\s:]+:[^\s:]+$/
             ),
         ])
         .optional(),
@@ -1230,7 +1231,7 @@ const tools = [
             .string()
             .max(256)
             .regex(
-              /^chart-(?:block):[^\s]+$|^chart:(?:sheet|canvas):chart:[^\s]+$/
+              /^chart-(?:block):[^\s]+$|^chart:(?:sheet|canvas):chart:[^\s]+$|^schedule:[^\s:]+:[^\s:]+$/
             ),
         ])
         .optional(),

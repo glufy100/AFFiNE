@@ -12,14 +12,14 @@ Community 3fff809f and Classic e3b31bdf.
 ## Confirmed locally
 
 - The stable-production web build and full TypeScript project build pass at the
-  sixth checkpoint; each local implementation checkpoint also passed the
+  eighth checkpoint; each local implementation checkpoint also passed the
   repository's commit hooks, staged formatting/lint and global lint.
 - Real Chromium and WebKit browser scenarios cover pinned native database
-  selection, stable row identities, typed writes in Tableur and Endless,
+  selection, stable row identities, typed writes in Tableur, Note chart and Endless, as well as Gantt/Calendar/Kanban,
   transfer and recovery of local scalar authority, chart/KPI recalculation,
-  component instances (source labels, styles, geometry, linked values and
-  authorized projection revocation), frame titles, notes, tables, native
-  task checked authority and local lifecycle.
+  component instances (source labels, styles, geometry, linked values and shared literal edits,
+  authorized projection revocation and actual document duplication), frame titles, notes, tables,
+  plain-paragraph and native task checked authority and local lifecycle.
 - Responsive phone/tablet browser emulations, first-run English/French demo,
   native table and list regression scenarios, snapshot import/restore and
   canvas performance probes have been tested. These tests use fictional

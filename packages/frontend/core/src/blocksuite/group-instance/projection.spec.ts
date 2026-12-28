@@ -3,7 +3,9 @@ import 'fake-indexeddb/auto';
 
 import { initDocFromProps } from '@affine/core/blocksuite/initialization';
 import { getStoreManager } from '@affine/core/blocksuite/manager/store';
+import { prepareDuplicateReferences } from '@affine/core/modules/doc/duplicate-references';
 import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
+import { getAFFiNEWorkspaceSchema } from '@affine/core/modules/workspace/global-schema';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
   canvasBindingStorageKey,
@@ -14,7 +16,8 @@ import {
   shapeStyleBindingKey,
   ShapeType,
 } from '@blocksuite/affine/model';
-import type { Store } from '@blocksuite/affine/store';
+import { replaceIdMiddleware } from '@blocksuite/affine/shared/adapters';
+import { Slice, type Store, Transformer } from '@blocksuite/affine/store';
 import { TestWorkspace } from '@blocksuite/affine/store/test';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
@@ -46,6 +49,9 @@ function setup() {
     source: create('source'),
     destination: create('destination'),
     sheet: create('sheet'),
+    workspace,
+    extensions,
+    create,
   };
 }
 
@@ -503,4 +509,96 @@ describe('canonical group-bound literal cell editing', () => {
     expect(concurrent?.write('stale')).toBe(false);
     expect(data.get('A1')).toBe('external');
   });
+});
+
+it('round-trips native component snapshots with local group remap and external references preserved', async () => {
+  const { source, destination, workspace, extensions, create } = setup();
+  const local = diagram(source);
+  const external = diagram(destination);
+  const sourceRef = {
+    workspaceId: workspace.id,
+    docId: source.id,
+    groupId: local.id,
+  };
+  const externalRef = {
+    workspaceId: workspace.id,
+    docId: destination.id,
+    groupId: external.id,
+  };
+  const bounds = { x: 10, y: 20, width: 480, height: 320 };
+  expect(insertGroupInstance(source, sourceRef, bounds)).toBeTruthy();
+  expect(
+    insertGroupInstance(source, externalRef, { ...bounds, x: 540 })
+  ).toBeTruthy();
+  const target = create('duplicate');
+  const previous = [...target.root!.children];
+  const preparedIds = new Map<string, string>();
+  using transformer = new Transformer({
+    schema: getAFFiNEWorkspaceSchema(),
+    blobCRUD: workspace.blobSync,
+    docCRUD: {
+      create: id => workspace.createDoc(id).getStore({ extensions }),
+      get: id => workspace.getDoc(id)?.getStore({ extensions }) ?? null,
+      delete: id => workspace.removeDoc(id),
+    },
+    middlewares: [replaceIdMiddleware(workspace.idGenerator, preparedIds)],
+  });
+  const snapshot = transformer.sliceToSnapshot(
+    Slice.fromModels(source, [...source.root!.children])
+  );
+  expect(snapshot).toBeDefined();
+  if (!snapshot) throw new Error('Missing component snapshot');
+  const surface = snapshot.content.find(
+    block => block.flavour === 'affine:surface'
+  );
+  const refs = surface?.children.filter(
+    block => block.flavour === componentInstanceFlavour
+  );
+  expect(refs?.length).toBe(2);
+  expect(refs?.map(block => block.props.source)).toEqual([
+    sourceRef,
+    externalRef,
+  ]);
+  for (const block of refs ?? []) {
+    expect(Object.keys(block.props).sort()).toEqual(
+      ['index', 'lockedBySelf', 'rotate', 'source', 'xywh'].sort()
+    );
+    expect(JSON.stringify(block.props)).not.toContain('Router');
+    expect(block.children).toEqual([]);
+  }
+  prepareDuplicateReferences(
+    snapshot,
+    target.id,
+    workspace.idGenerator,
+    preparedIds
+  );
+  const copy = await transformer.snapshotToSlice(
+    snapshot,
+    target,
+    target.root!.id
+  );
+  expect(copy?.data.content.length).toBe(snapshot.content.length);
+  previous.forEach(block => target.deleteBlock(block));
+  const instances = target
+    .getModelsByFlavour(componentInstanceFlavour)
+    .filter(
+      (model): model is ComponentInstanceModel =>
+        model instanceof ComponentInstanceModel
+    );
+  expect(instances.map(model => model.props.source)).toEqual([
+    { ...sourceRef, docId: target.id },
+    externalRef,
+  ]);
+  expect(inspectGroup(target, local.id)).toMatchObject({
+    shapeCount: 2,
+    connectorCount: 1,
+  });
+  expect(
+    captureGroupLabel(target, local.id, local.a)?.write('Only clone')
+  ).toBe(true);
+  expect(projectGroup(target, local.id)?.shapes[0]?.label).toBe('Only clone');
+  expect(projectGroup(source, local.id)?.shapes[0]?.label).toBe('Router');
+  expect(projectGroup(destination, external.id)?.shapes[0]?.label).toBe(
+    'Router'
+  );
 });

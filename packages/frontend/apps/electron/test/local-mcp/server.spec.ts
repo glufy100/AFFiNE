@@ -429,6 +429,28 @@ describe('local MCP', () => {
         all
       )
     ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_native_source_lock',
+        {
+          ...lock,
+          owner: 'representation',
+          locked: true,
+        },
+        all
+      )?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_native_source_lock',
+        {
+          ...lock,
+          owner: 'arbitrary-doc',
+          locked: true,
+        },
+        all
+      )
+    ).toBeUndefined();
     const cell = { docId: 'D', cell: 'a2' };
     expect(
       parseCall('inspect_pinned_database_cell', cell, read)?.permission
@@ -530,6 +552,13 @@ describe('local MCP', () => {
       parseCall(
         'inspect_pinned_database_cell',
         { docId: 'D', cell: 'A2', view: 'chart:canvas:chart:K' },
+        read
+      )?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'inspect_pinned_database_cell',
+        { docId: 'D', cell: 'A2', view: 'schedule:D:B' },
         read
       )?.permission
     ).toBe('read');

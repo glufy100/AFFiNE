@@ -217,7 +217,76 @@ it('validates stable row IDs and scalar columns before applying only metadata', 
   await expect(
     inspectPinnedDatabaseCell(access, { ...chart, view: 'chart-block:fake' })
   ).rejects.toMatchObject({ code: 'INVALID_TARGET' });
+  map.set('B1', 'Task');
+  map.set('B2', 'First');
+  map.set('B3', 'Second');
+  const ganttId = dest.addBlock(
+    'affine:linked-data',
+    {
+      kind: 'database',
+      layout: 'gantt',
+      source: {
+        workspaceId: dest.workspace.id,
+        docId: dest.id,
+        blockId: 'spreadsheet',
+        sheet: true,
+      },
+      ganttFields: { title: 'B', duration: 'A' },
+    },
+    dest.getModelsByFlavour(['affine:note'])[0]
+  );
+  const gantt = { ...pinned, view: 'schedule:' + dest.id + ':' + ganttId };
+  expect(await inspectPinnedDatabaseCell(access, gantt)).toMatchObject({
+    scheduleField: 'duration',
+    value: 22,
+    rowId: b,
+  });
+  await expect(
+    changePinnedDatabaseCell(access, { ...gantt, action: 'write', value: 2.5 })
+  ).rejects.toMatchObject({ code: 'CELL_VALIDATION' });
+  await expect(
+    changePinnedDatabaseCell(access, { ...gantt, action: 'write', value: 4000 })
+  ).rejects.toMatchObject({ code: 'CELL_VALIDATION' });
+  await apply({ ...gantt, action: 'select_authority' });
+  await apply({ ...gantt, action: 'write', value: 27 });
+  expect(data.cellValueGet(b, column)).toBe(27);
+  expect((await inspectPinnedDatabaseCell(access, pinned)).authority).toBe(
+    'other'
+  );
+  await apply({ ...gantt, action: 'release_authority' });
+  await expect(
+    inspectPinnedDatabaseCell(access, {
+      ...gantt,
+      view: 'schedule:other:' + ganttId,
+    })
+  ).rejects.toMatchObject({ code: 'INVALID_TARGET' });
+  // MCP does not evaluate ambient projections or formula dependencies to
+  // decide a schedule row's eligibility.
+  map.set('C2', '=1+1');
+  await expect(inspectPinnedDatabaseCell(access, gantt)).rejects.toMatchObject({
+    code: 'INVALID_TARGET',
+  });
+  map.delete('C2');
+  const ganttModel = dest.getModelById(ganttId);
+  if (!ganttModel) throw new Error('Missing gantt');
+  dest.updateBlock(ganttModel, { filter: 'Second' });
+  await expect(inspectPinnedDatabaseCell(access, gantt)).rejects.toMatchObject({
+    code: 'INVALID_TARGET',
+  });
+  dest.updateBlock(ganttModel, { filter: 'First' });
+  expect(await inspectPinnedDatabaseCell(access, gantt)).toMatchObject({
+    scheduleField: 'duration',
+    value: 27,
+  });
+  denied.add('Doc_Update:' + source.id);
+  await expect(
+    changePinnedDatabaseCell(access, { ...gantt, action: 'write', value: 28 })
+  ).rejects.toMatchObject({ code: 'DOCUMENT_READ_ONLY' });
+  denied.clear();
   denied.add('Doc_Read:' + source.id);
+  await expect(inspectPinnedDatabaseCell(access, gantt)).rejects.toMatchObject({
+    code: 'DOCUMENT_UNAVAILABLE',
+  });
   await expect(inspectPinnedDatabaseCell(access, pinned)).rejects.toMatchObject(
     { code: 'DOCUMENT_UNAVAILABLE' }
   );

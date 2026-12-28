@@ -457,10 +457,15 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
         (!block || access.store.getModelById(block.id) === block);
       const sheet = this.std.getOptional(dashboardSheet.identifier);
       const data = source.sheet
-        ? sheet?.schedule?.(access.store, writable, {
-            docId: this.store.id,
-            blockId: this.model.id,
-          })
+        ? sheet?.schedule?.(
+            access.store,
+            writable,
+            {
+              docId: this.store.id,
+              blockId: this.model.id,
+            },
+            authorityEnabled
+          )
         : block?.flavour === 'affine:database'
           ? scheduleDatabase(
               block as DatabaseBlockModel,

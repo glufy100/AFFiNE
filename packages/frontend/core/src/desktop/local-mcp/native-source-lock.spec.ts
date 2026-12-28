@@ -179,6 +179,68 @@ it('locks actual native or linked text/table identity without exposing text, ver
   ).rejects.toMatchObject({ code: 'BLOCK_LOCKED' });
   await apply({ ...native, locked: false });
   expect(nativeSourceWriter(model, native.field)).toBeUndefined();
+
+  // Only a real linked plain paragraph can select itself.
+  const aliasRequest = {
+    ...linked,
+    owner: 'representation' as const,
+    locked: true,
+  };
+  expect(await inspectNativeSourceLock(access, linked)).toMatchObject({
+    aliasEligible: true,
+    canSelectAlias: true,
+    aliasSelected: false,
+  });
+  await apply(aliasRequest);
+  expect(await inspectNativeSourceLock(access, linked)).toMatchObject({
+    aliasSelected: true,
+    writable: true,
+    canReleaseAlias: true,
+  });
+  expect(await inspectNativeSourceLock(access, native)).toMatchObject({
+    writable: false,
+    canRelease: true,
+    aliasSelected: false,
+  });
+  const otherAlias = destination.addBlock(
+    'affine:linked-data',
+    {
+      kind: 'sync',
+      source: {
+        workspaceId: source.workspace.id,
+        docId: source.id,
+        blockId: id,
+      },
+    },
+    other
+  );
+  const otherRequest = {
+    ...aliasRequest,
+    representation: { kind: 'linked' as const, blockId: otherAlias },
+  };
+  await expect(
+    changeNativeSourceLock(access, otherRequest)
+  ).rejects.toMatchObject({ code: 'BLOCK_LOCKED' });
+  await expect(
+    changeNativeSourceLock(access, { ...otherRequest, locked: false })
+  ).rejects.toMatchObject({ code: 'BLOCK_LOCKED' });
+  await expect(
+    changeNativeSourceLock(access, {
+      ...cell,
+      owner: 'representation',
+      locked: true,
+    })
+  ).rejects.toMatchObject({ code: 'BLOCK_LOCKED' });
+  denied.add('Doc_Update:' + source.id);
+  await expect(
+    changeNativeSourceLock(access, { ...aliasRequest, locked: false })
+  ).rejects.toMatchObject({ code: 'DOCUMENT_READ_ONLY' });
+  denied.clear();
+  await apply({ ...aliasRequest, locked: false });
+  expect(nativeSourceWriter(model, native.field)).toBeUndefined();
+  await apply(aliasRequest);
+  await apply({ ...native, locked: false });
+  expect(nativeSourceWriter(model, native.field)).toBeUndefined();
   denied.add('Doc_Read:' + source.id);
   await expect(inspectNativeSourceLock(access, linked)).rejects.toMatchObject({
     code: 'DOCUMENT_UNAVAILABLE',

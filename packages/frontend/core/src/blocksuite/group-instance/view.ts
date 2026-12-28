@@ -278,6 +278,7 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
   private candidate?: string;
   private choosing = false;
   private pageLimit = 40;
+  private groupOffset = 0;
   private draft?: Draft;
   private editing: false | 'label' | 'style' | 'geometry' | 'linkedCell' =
     false;
@@ -471,6 +472,7 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
     this.choosing = true;
     this.candidate = undefined;
     this.pageLimit = 40;
+    this.groupOffset = 0;
     this.error = false;
     this.draft = undefined;
     this.editing = false;
@@ -725,6 +727,7 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
           @change=${(event: Event) => {
             this.candidate =
               (event.currentTarget as HTMLSelectElement).value || undefined;
+            this.groupOffset = 0;
             this.requestUpdate();
           }}
         >
@@ -748,6 +751,7 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
     const back = html`<button
       @click=${() => {
         this.candidate = undefined;
+        this.groupOffset = 0;
         this.requestUpdate();
       }}
     >
@@ -756,12 +760,21 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
     const access = this.access;
     if (access.status !== 'ready') return html`${back}${this.message()}`;
     const surface = getSurfaceBlock(access.store);
-    const groups = (surface?.elementModels ?? [])
-      .filter(
-        (element): element is GroupElementModel =>
-          element instanceof GroupElementModel
+    const candidates = (surface?.elementModels ?? []).filter(
+      (element): element is GroupElementModel =>
+        element instanceof GroupElementModel
+    );
+    const groupPageSize = 40;
+    const offset = Math.min(
+      this.groupOffset,
+      Math.max(
+        0,
+        Math.floor((candidates.length - 1) / groupPageSize) * groupPageSize
       )
-      .slice(0, 100)
+    );
+    this.groupOffset = offset;
+    const groups = candidates
+      .slice(offset, offset + groupPageSize)
       .filter(group => inspectGroup(access.store, group.id));
     return html`${back}<strong>${label('chooseGroup')}</strong>
       ${
@@ -777,6 +790,32 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
             )
           : html`<p>${label('empty')}</p>`
       }
+      <div class="component-toolbar">
+        ${
+          offset > 0
+            ? html`<button
+                @click=${() => {
+                  this.groupOffset = offset - groupPageSize;
+                  this.requestUpdate();
+                }}
+              >
+                ${label('previousGroups')}
+              </button>`
+            : nothing
+        }
+        ${
+          offset + groupPageSize < candidates.length
+            ? html`<button
+                @click=${() => {
+                  this.groupOffset = offset + groupPageSize;
+                  this.requestUpdate();
+                }}
+              >
+                ${label('moreGroups')}
+              </button>`
+            : nothing
+        }
+      </div>
       <small class="component-hint">${label('unsupported')}</small>`;
   }
 
@@ -1069,7 +1108,13 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
       ? ref
       : undefined;
     const services = this.services;
-    const picking = this.editable() && (!source || this.choosing);
+    const editable = this.editable();
+    if (!editable && this.choosing) {
+      this.choosing = false;
+      this.candidate = undefined;
+      this.draft = undefined;
+    }
+    const picking = editable && (!source || this.choosing);
     if (picking && !source) this.choosing = true;
     const requested = picking ? this.candidate : source?.docId;
     this.observe(services ? requested : undefined);
@@ -1128,7 +1173,7 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
               ? this.picker(services)
               : source
                 ? this.linked(source)
-                : this.message()
+                : html`<p role="status">${label('missing')}</p>`
             : html`<p role="status">${label('missing')}</p>`
         }
         ${this.error ? html`<p role="alert" class="component-error">${label('error')}</p>` : nothing}

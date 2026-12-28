@@ -1,6 +1,7 @@
 import { AIChatBlockSchema } from '@affine/core/blocksuite/ai/blocks/ai-chat-block/model';
 import { TranscriptionBlockSchema } from '@affine/core/blocksuite/ai/blocks/transcription-block/model';
 import { ChartBlockSchema } from '@affine/core/blocksuite/chart/model';
+import { ComponentInstanceSchema } from '@affine/core/blocksuite/group-instance/model';
 import {
   ActionButtonBlockSchema,
   LinkedDataBlockSchema,
@@ -17,6 +18,7 @@ export function getAFFiNEWorkspaceSchema() {
       ...AffineSchemas,
       AIChatBlockSchema,
       ChartBlockSchema,
+      ComponentInstanceSchema,
       LinkedDataBlockSchema,
       ActionButtonBlockSchema,
       TranscriptionBlockSchema,

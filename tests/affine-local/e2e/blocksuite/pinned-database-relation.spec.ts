@@ -398,3 +398,154 @@ test('a pinned database relation recalculates visible sheet, chart and dashboard
     })
   ).toEqual({ a2: false, a3: false, formula: '=SUM(A2:A3)' });
 });
+
+test('mapped pinned task duration writes through Gantt, calendar and Kanban with explicit authority transfer', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await waitForEditorLoad(page);
+  const nativeUrl = page.url();
+  const source = await page
+    .locator('affine-database')
+    .first()
+    .evaluate(el => {
+      const { model, store } = el as unknown as BlockElement;
+      const cost = model.props.columns.find(
+        c => c.name === 'Cost' && c.type === 'number'
+      );
+      if (!cost || model.children.length !== 2)
+        throw new Error('Demo budget missing');
+      return {
+        sourceDocId: store.id,
+        databaseId: model.id,
+        rowIds: [model.children[1].id, model.children[0].id],
+        columns: [cost.id],
+      };
+    });
+  await clickNewPageButton(page, 'Pinned project');
+  await waitForEditorLoad(page);
+  const destinationUrl = page.url();
+  await page.locator('affine-page-root').evaluate((el, source) => {
+    const { model, store } = el as unknown as BlockElement;
+    const note = model.children.find(child => child.flavour === 'affine:note');
+    if (!note) throw new Error('Note missing');
+    const map = store.spaceDoc.getMap('affine:spreadsheet');
+    store.spaceDoc.transact(() => {
+      map.set(
+        'link:A1:A3',
+        JSON.stringify({ ...source, range: 'A1:A3', header: true })
+      );
+      for (const [k, v] of Object.entries({
+        B1: 'Task',
+        B2: 'Prepare',
+        B3: 'Deploy',
+        C1: 'Start',
+        C2: '2027-01-01',
+        C3: '2027-01-01',
+        D1: 'Progress',
+        D2: '25',
+        D3: '0',
+      }))
+        map.set(k, v);
+      for (const layout of ['gantt', 'calendar', 'kanban'])
+        store.addBlock(
+          'affine:linked-data',
+          {
+            kind: 'database',
+            layout,
+            source: {
+              workspaceId: store.workspace.id,
+              docId: store.id,
+              blockId: '',
+              sheet: true,
+            },
+            ganttFields: {
+              title: 'B',
+              start: 'C',
+              duration: 'A',
+              progress: 'D',
+            },
+          },
+          note
+        );
+    });
+  }, source);
+  const panels = page.locator('affine-linked-data');
+  await expect(panels).toHaveCount(3);
+  const gantt = panels.nth(0);
+  const calendar = panels.nth(1);
+  const kanban = panels.nth(2);
+  const duration = (panel: typeof gantt) =>
+    panel.getByRole('spinbutton', { name: 'Duration · Prepare', exact: true });
+  const authority = (panel: typeof gantt) =>
+    panel.getByRole('checkbox', {
+      name: 'Source of truth · Duration · Prepare',
+      exact: true,
+    });
+  await expect(duration(gantt)).toHaveValue('8');
+  await expect(duration(gantt)).toBeEditable();
+  await duration(gantt).fill('9');
+  await duration(gantt).press('Tab');
+  await expect(duration(calendar)).toHaveValue('9');
+  await expect(duration(kanban)).toHaveValue('9');
+  await expect(calendar.locator('.gt-cards')).toContainText(
+    'Prepare · 2027-01-10'
+  );
+  await expect(kanban.locator('.gt-board')).toContainText('Prepare');
+  // Transfer the canonical native DB property's owner across schedule views.
+  await authority(gantt).check();
+  await expect(duration(calendar)).not.toBeEditable();
+  await expect(authority(calendar)).toBeEnabled();
+  await authority(calendar).check();
+  await expect(authority(gantt)).not.toBeChecked();
+  await expect(duration(gantt)).not.toBeEditable();
+  await expect(duration(calendar)).toBeEditable();
+  await duration(calendar).fill('10');
+  await duration(calendar).press('Tab');
+  await expect(duration(kanban)).toHaveValue('10');
+  await authority(kanban).check();
+  await expect(duration(kanban)).toBeEditable();
+  await duration(kanban).fill('11');
+  await duration(kanban).press('Tab');
+  await expect(duration(gantt)).toHaveValue('11');
+  await page.getByTestId('switch-spreadsheet-mode-button').click();
+  const sheet = page.getByRole('region', { name: 'Document spreadsheet' });
+  await expect(sheet.locator('[data-address="A2"]')).toHaveText('11');
+  await sheet.locator('[data-address="A2"]').click();
+  await expect(sheet.getByLabel('Value or formula')).not.toBeEditable();
+  await page.getByTestId('switch-page-mode-button').click();
+  await authority(kanban).uncheck();
+  await expect(duration(gantt)).toBeEditable();
+  // The local spreadsheet holds only the relation metadata, not copied values.
+  expect(
+    await page.locator('affine-page-root').evaluate(el => {
+      const { store } = el as unknown as BlockElement;
+      return store.spaceDoc.getMap('affine:spreadsheet').has('A2');
+    })
+  ).toBe(false);
+  await page.goto(nativeUrl);
+  await waitForEditorLoad(page);
+  await expect
+    .poll(() =>
+      page
+        .locator('affine-database')
+        .first()
+        .evaluate((el, source) => {
+          const { model } = el as unknown as {
+            model: {
+              props: {
+                cells: Record<string, Record<string, { value?: number }>>;
+              };
+            };
+          };
+          return model.props.cells[source.rowIds[0]]?.[source.columns[0]]
+            ?.value;
+        }, source)
+    )
+    .toBe(11);
+  await page.goto(destinationUrl);
+  await waitForEditorLoad(page);
+  await expect(duration(gantt)).toHaveValue('11');
+  await expect(duration(gantt)).toBeEditable();
+});

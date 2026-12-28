@@ -97,6 +97,13 @@
 - MCP : inspection/édition de membres de groupes et cellules partagées avec révisions appariées/triples, adaptateur de placement graphique pour les cellules épinglées, récupération et protection des propriétaires de sources. Les exports ne matérialisent pas les projections privées.
 - TypeScript et build web stable validés. Toutes les verticales du lot passent les scénarios réels Chromium et WebKit après correction de la saisie clavier sur les graphiques flottants dans Endless. Les régressions de texte natif et de graphiques habituels passent.
 
+## Huitième lot : planification et compatibilité
+
+- Gantt, Calendrier et Kanban de la même feuille peuvent modifier les propriétés scalaires épinglées réellement mappées : dates de début/échéance, durée entière et avancement. Le lien est validé par identifiants stables et la valeur native demeure canonique ; transfert local d'autorité explicite, même si le verrou appartient actuellement à une autre représentation. Les valeurs calculées, titres non compatibles, lignes filtrées, valeurs invalides et chaînes transitives restent hors de ce contrat.
+- MCP : édition de ces propriétés via une représentation de planning réelle et ses révisions, sans s'appuyer sur le cache d'interface. Pour les paragraphes simples compatibles, sélection explicite d'une représentation locale et récupération autorisée sans révéler les identifiants de propriétaires.
+- Compatibilité des instances de groupe : inscription du schéma dans le transformateur global, aller-retour JSON natif sans données projetées et remappage des références locales, conservation des sources externes, sélecteur paginé, référence invalide affichée indisponible au lieu d'un chargement continu.
+- TypeScript, build web stable, tests de modèle ciblés et scénarios navigateur Chromium/WebKit passés. Le test real Gantt→Calendrier→Kanban modifie la durée native, transfère et libère l’autorité, préserve la donnée et la géométrie des instances après duplication/rechargement.
+
 ## Étapes
 
 1. Contrat commun des sources et champs typés, identifiants stables, graphe acyclique et projections autorisées. Réutiliser les mécanismes existants ; éviter un deuxième moteur de formules. Aucune fuite des données dans les pages partagées.

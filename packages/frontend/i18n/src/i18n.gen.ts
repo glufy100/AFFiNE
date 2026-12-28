@@ -11401,9 +11401,17 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.component-instance.missing"](): string;
     /**
-      * `No eligible group on this page.`
+      * `No eligible group in this selection.`
       */
     ["com.affine.component-instance.empty"](): string;
+    /**
+      * `Previous groups`
+      */
+    ["com.affine.component-instance.previousGroups"](): string;
+    /**
+      * `More groups`
+      */
+    ["com.affine.component-instance.moreGroups"](): string;
     /**
       * `Only bounded native shape groups with internal connectors are supported.`
       */

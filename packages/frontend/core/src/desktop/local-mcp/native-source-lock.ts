@@ -3,12 +3,13 @@ import {
   LinkedDataModel,
 } from '@affine/core/blocksuite/linked-data/model';
 import {
-  assignNativeSourceLock,
   assignNativeSourceWriter,
+  databaseViewWriter,
   type NativeSourceField,
   nativeSourceRecords,
   nativeSourceText,
   nativeSourceWriter,
+  plainParagraphAliasEligible,
 } from '@blocksuite/affine/model';
 import type { BlockModel, Store } from '@blocksuite/affine/store';
 
@@ -60,6 +61,7 @@ function resolve(store: Store, args: Request) {
     if (model instanceof LinkedDataModel) {
       const { kind, source, layout } = model.props;
       if (
+        model.parent &&
         source &&
         source.workspaceId === store.workspace.id &&
         !source.sheet &&
@@ -92,6 +94,8 @@ type Loaded = {
   model: BlockModel;
   field: NativeSourceField;
   native: boolean;
+  writer?: string;
+  eligible: () => boolean;
   canWrite: () => boolean;
 };
 function withNative<T>(
@@ -145,12 +149,23 @@ function withNative<T>(
           'Existing canonical text/table field unavailable.',
           'INVALID_TARGET'
         );
+      const writer = current.native
+        ? undefined
+        : databaseViewWriter(destination.id, current.placement.id);
+      const eligible = () =>
+        !!writer &&
+        args.field.kind === 'text' &&
+        plainParagraphAliasEligible(model);
       const canWrite = () =>
         access.docs.localDatabaseAuthorityEnabled === true &&
         access.services?.synced !== true &&
         access.grants?.().edit === true &&
         !source.readonly &&
         !destination.readonly &&
+        native(source, model.id, args.field) === model &&
+        resolve(destination, args)?.placement === current.placement &&
+        resolve(destination, args)?.sourceDocId === source.id &&
+        resolve(destination, args)?.sourceBlockId === model.id &&
         unlocked(model) &&
         unlocked(current.placement) &&
         [source.id, destination.id].every(
@@ -166,6 +181,8 @@ function withNative<T>(
         model,
         field: args.field,
         native: current.native,
+        writer,
+        eligible,
         canWrite,
       });
     };
@@ -175,7 +192,16 @@ function withNative<T>(
   });
 }
 function describe(loaded: Loaded) {
-  const { destination, source, model, field, native, canWrite } = loaded;
+  const {
+    destination,
+    source,
+    model,
+    field,
+    native,
+    writer,
+    eligible,
+    canWrite,
+  } = loaded;
   const owner = nativeSourceWriter(model, field);
   const locked = owner !== undefined;
   const aliasOwned = typeof owner === 'string';
@@ -196,7 +222,16 @@ function describe(loaded: Loaded) {
     canChangeLock: canWrite() && (!aliasOwned || native),
     canRelease: canWrite() && (!aliasOwned || native),
     canSelectNative: canWrite() && !aliasOwned,
-    writable: canWrite() && !aliasOwned && (native || !locked),
+    aliasEligible: eligible(),
+    aliasSelected: !!writer && owner === writer,
+    canSelectAlias:
+      canWrite() && eligible() && (owner === undefined || owner === writer),
+    canReleaseAlias: canWrite() && eligible() && owner === writer,
+    writable:
+      canWrite() &&
+      (aliasOwned
+        ? !!writer && owner === writer && eligible()
+        : native || !locked),
   };
 }
 export async function inspectNativeSourceLock(access: Access, args: Request) {
@@ -235,23 +270,40 @@ export async function changeNativeSourceLock(
       );
     const before = describe(loaded);
     const owner = nativeSourceWriter(model, field);
-    if (typeof owner === 'string' && (!loaded.native || args.locked))
+    const alias = args.owner === 'representation';
+    if (
+      alias &&
+      (!loaded.writer ||
+        !loaded.eligible() ||
+        (args.locked
+          ? owner !== undefined && owner !== loaded.writer
+          : owner !== loaded.writer))
+    )
+      throw new McpError(
+        'Choose an eligible linked plain paragraph with shared or selected authority.',
+        'BLOCK_LOCKED'
+      );
+    if (!alias && typeof owner === 'string' && (!loaded.native || args.locked))
       throw new McpError(
         'An exclusive linked source owns this field. Release from the canonical original first.',
         'BLOCK_LOCKED'
       );
-    if (preview) return { ...before, preview, proposedLocked: args.locked };
+    if (preview)
+      return {
+        ...before,
+        preview,
+        proposedLocked: args.locked,
+        proposedOwner: args.locked
+          ? alias
+            ? 'representation'
+            : 'native'
+          : 'shared',
+      };
     const text = nativeSourceText(model, field);
+    const next = args.locked ? (alias ? loaded.writer : true) : undefined;
     if (
-      !(typeof owner === 'string'
-        ? assignNativeSourceWriter(model, field, text, owner, undefined)
-        : assignNativeSourceLock(
-            model,
-            field,
-            text,
-            before.locked,
-            args.locked
-          ))
+      !canWrite() ||
+      !assignNativeSourceWriter(model, field, text, owner, next)
     )
       throw new McpError(
         'Field changed. Inspect before retrying.',
@@ -260,7 +312,7 @@ export async function changeNativeSourceLock(
     if (
       source.getModelById(model.id) !== model ||
       nativeSourceText(model, field) !== text ||
-      nativeSourceWriter(model, field) !== (args.locked ? true : undefined)
+      nativeSourceWriter(model, field) !== next
     )
       throw new McpError(
         'Concurrent field change. Inspect before retrying.',

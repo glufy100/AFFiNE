@@ -479,3 +479,208 @@ test('two linked group instances share canonical edits and authorized sheet valu
   );
   await originalTab.close();
 });
+
+test('document duplicate preserves native group instance references and bounds, with a paged source picker', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await page.goto('/');
+  await waitForEditorLoad(page);
+  await newCanvas(page, 'External component source');
+  const external = await page.evaluate(() => {
+    const surface = document.querySelector(
+      'affine-edgeless-root'
+    )?.surfaceBlockModel;
+    if (!surface) throw new Error('Missing external canvas');
+    const shape = surface.addElement({
+      type: 'shape',
+      shapeType: 'rect',
+      xywh: '[1400,500,150,100]',
+      text: 'External',
+    });
+    const group = surface.addElement({
+      type: 'group',
+      title: 'External definition',
+      children: { [shape]: true },
+    });
+    return { doc: surface.store.id, group };
+  });
+  const original = await newCanvas(page, 'Local component source');
+  const local = await page.evaluate(() => {
+    const surface = document.querySelector(
+      'affine-edgeless-root'
+    )?.surfaceBlockModel;
+    if (!surface) throw new Error('Missing local canvas');
+    for (let i = 0; i < 40; i++) {
+      const shape = surface.addElement({
+        type: 'shape',
+        shapeType: 'rect',
+        xywh: '[' + (3000 + i * 160) + ',500,100,70]',
+        text: 'Other',
+      });
+      surface.addElement({
+        type: 'group',
+        title: 'Other group ' + i,
+        children: { [shape]: true },
+      });
+    }
+    const shape = surface.addElement({
+      type: 'shape',
+      shapeType: 'rect',
+      xywh: '[1400,500,150,100]',
+      text: 'Local original',
+    });
+    const group = surface.addElement({
+      type: 'group',
+      title: 'Local definition',
+      children: { [shape]: true },
+    });
+    return { doc: surface.store.id, group, shape };
+  });
+  const tool = page.getByLabel('Place linked component', { exact: true });
+  const instances = page.locator('affine-component-instance');
+  const add = async (
+    center: [number, number],
+    docId: string,
+    title: string,
+    paginated = false
+  ) => {
+    await setViewportZoom(page, 1);
+    await setViewportCenter(page, center);
+    await tool.click();
+    const picker = instances.filter({
+      has: page.getByLabel('Choose source page', { exact: true }),
+    });
+    await expect(picker).toHaveCount(1);
+    const id = await picker.getAttribute('data-block-id');
+    const instance = instances.and(
+      page.locator("[data-block-id='" + id + "']")
+    );
+    await instance
+      .getByLabel('Choose source page', { exact: true })
+      .selectOption(docId);
+    if (paginated) {
+      await expect(
+        instance.getByRole('button', { name: 'More groups', exact: true })
+      ).toBeVisible();
+      await expect(
+        instance.getByRole('button', { name: title, exact: true })
+      ).toHaveCount(0);
+      await instance
+        .getByRole('button', { name: 'More groups', exact: true })
+        .click();
+      await expect(
+        instance.getByRole('button', { name: 'Previous groups', exact: true })
+      ).toBeVisible();
+    }
+    await instance.getByRole('button', { name: title, exact: true }).click();
+    await expect(instance.locator('svg.projection')).toBeVisible();
+  };
+  await add([1300, 500], local.doc, 'Local definition', true);
+  await add([1900, 500], external.doc, 'External definition');
+  await setViewportZoom(page, 0.75);
+  await setViewportCenter(page, [1600, 500]);
+  const references = () =>
+    page.evaluate(() => {
+      const store = document.querySelector('affine-edgeless-root')
+        ?.surfaceBlockModel?.store;
+      if (!store) throw new Error('Missing canvas');
+      return {
+        doc: store.id,
+        instances: store
+          .getModelsByFlavour('affine:component-instance')
+          .map(model => {
+            const props = model.props as {
+              source: { docId: string; groupId: string; workspaceId: string };
+              xywh: string;
+            };
+            return { source: props.source, bounds: props.xywh };
+          }),
+      };
+    });
+  const before = await references();
+  expect(before.instances).toHaveLength(2);
+  await page.getByTestId('header-dropDownButton').click();
+  await page.getByTestId('editor-option-menu-duplicate').press('Enter');
+  await page.waitForURL(url => url.href !== original);
+  await waitForEditorLoad(page);
+  if (!(await page.locator('affine-edgeless-root').count()))
+    await page.getByTestId('switch-edgeless-mode-button').click();
+  await expect(page.locator('affine-edgeless-root')).toBeVisible({
+    timeout: 15000,
+  });
+  await setViewportZoom(page, 0.75);
+  await setViewportCenter(page, [1600, 500]);
+  await expect(instances).toHaveCount(2);
+  const copy = await references();
+  expect(copy.doc).not.toBe(before.doc);
+  expect(copy.instances.map(item => item.bounds)).toEqual(
+    before.instances.map(item => item.bounds)
+  );
+  expect(copy.instances.map(item => item.source)).toEqual(
+    before.instances.map(item =>
+      item.source.docId === local.doc
+        ? { ...item.source, docId: copy.doc }
+        : item.source
+    )
+  );
+  await expect(instances.filter({ hasText: 'Local original' })).toHaveCount(1);
+  await expect(instances.filter({ hasText: 'External' })).toHaveCount(1);
+  const localId = await instances
+    .filter({ hasText: 'Local original' })
+    .getAttribute('data-block-id');
+  const localInstance = instances.and(
+    page.locator("[data-block-id='" + localId + "']")
+  );
+  await localInstance
+    .getByRole('button', { name: 'Edit labels', exact: true })
+    .click();
+  await localInstance
+    .getByRole('button', { name: 'Local original', exact: true })
+    .click();
+  await localInstance
+    .getByRole('textbox', { name: 'Edit labels', exact: true })
+    .fill('Clone only');
+  await localInstance
+    .getByRole('button', { name: 'Save', exact: true })
+    .click();
+  await expect(localInstance.locator('svg.projection')).toContainText(
+    'Clone only'
+  );
+  await page.goto(original);
+  await expect(page.locator('affine-edgeless-root')).toBeVisible({
+    timeout: 15000,
+  });
+  await setViewportZoom(page, 0.75);
+  await setViewportCenter(page, [1600, 500]);
+  await expect(instances.filter({ hasText: 'Local original' })).toHaveCount(1);
+  await expect(instances.filter({ hasText: 'Clone only' })).toHaveCount(0);
+  // A locked instance with an invalid foreign-workspace reference cannot be
+  // repaired from its picker. It must display unavailable rather than an
+  // unending source-loading status.
+  const invalid = await page.evaluate(() => {
+    const surface = document.querySelector(
+      'affine-edgeless-root'
+    )?.surfaceBlockModel;
+    if (!surface) throw new Error('Missing source canvas');
+    return surface.store.addBlock(
+      'affine:component-instance',
+      {
+        xywh: '[2550,350,480,320]',
+        lockedBySelf: true,
+        source: {
+          workspaceId: 'foreign-workspace',
+          docId: 'irrelevant',
+          groupId: 'irrelevant',
+        },
+      },
+      surface.id
+    );
+  });
+  await setViewportCenter(page, [2750, 500]);
+  const locked = instances.and(
+    page.locator("[data-block-id='" + invalid + "']")
+  );
+  await expect(locked.getByRole('status')).toContainText('Source unavailable');
+  await expect(locked.getByText('Loading source…')).toHaveCount(0);
+});

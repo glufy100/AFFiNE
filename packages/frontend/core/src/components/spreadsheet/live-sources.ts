@@ -49,6 +49,7 @@ import {
   pinnedDatabaseProjection,
   pinnedDatabaseTarget,
   resolvePinnedDatabaseCell,
+  validPinnedScheduleValue,
 } from './pinned-database-projection';
 import { editSheet } from './sheet-history';
 import {
@@ -257,9 +258,65 @@ function createBinding(
   }
   const unregisterWriter = registerCellWriter(map, {
     canWrite: canEdit,
+    identity(cell, view) {
+      const pinned = pinnedTarget(cell, undefined, view);
+      if (!pinned) {
+        if (!view.startsWith('schedule:')) return;
+        const literal = target(cell, undefined, view, false);
+        if (!literal) return;
+        const owner = cellAuthority(literal.canonical, literal.key);
+        return JSON.stringify([
+          generation,
+          literal.id,
+          literal.key,
+          literal.raw,
+          owner === undefined
+            ? 'shared'
+            : owner === literal.writer
+              ? 'selected'
+              : 'other',
+        ]);
+      }
+      const owner = databaseCellAuthority(
+        pinned.db,
+        pinned.rowId,
+        pinned.columnId
+      );
+      return JSON.stringify([
+        generation,
+        pinned.writer,
+        pinned.rawLink,
+        pinned.placementFingerprint,
+        pinned.rawValue,
+        owner === undefined
+          ? 'shared'
+          : owner === pinned.writer
+            ? 'selected'
+            : 'other',
+      ]);
+    },
     capture(cell, view) {
       const pinned = pinnedTarget(cell, undefined, view);
-      if (!pinned) return;
+      if (!pinned) {
+        if (!view.startsWith('schedule:')) return;
+        const literal = target(cell, undefined, view, false);
+        if (!literal) return;
+        const token = generation;
+        const owner = cellAuthority(literal.canonical, literal.key);
+        return () => {
+          const current = target(cell, undefined, view, false);
+          return (
+            !closed &&
+            token === generation &&
+            !!current &&
+            current.source === literal.source &&
+            current.canonical === literal.canonical &&
+            current.key === literal.key &&
+            current.raw === literal.raw &&
+            cellAuthority(current.canonical, current.key) === owner
+          );
+        };
+      }
       const token = generation;
       const authority = databaseCellAuthority(
         pinned.db,
@@ -357,6 +414,11 @@ function createBinding(
         const parsed = parsePinnedDatabaseValue(pinned.columnType, value);
         if (
           !parsed ||
+          !validPinnedScheduleValue(
+            pinned.scheduleKind,
+            pinned.columnType,
+            parsed.value
+          ) ||
           pinned.value !== expected ||
           !canWrite(sheetRules(map), cell, value)
         )

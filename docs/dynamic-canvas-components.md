@@ -1,4 +1,4 @@
-# Dynamic canvas labels and the next connector/component phases
+# Dynamic canvas labels and components
 
 ## Native connector labels
 
@@ -44,9 +44,10 @@ The metadata `connector-style:<elementId>:strokeWidth` or
 source page and cell. There are separate writer identities for the label,
 width and color. Both native renderers, endpoint markers and line hit-test
 use the local effective style. Neither the connector's authored Yjs props
-nor its route geometry are rewritten. The normal style picker stays available: bound fields show an effective
-read-only value, and unrelated authored fields remain editable. Removing the
-link restores the previous authored style and re-enables its native control.
+nor its route geometry are rewritten. The normal style picker stays
+available: bound fields show an effective read-only value, and unrelated
+authored fields remain editable. Removing the link restores the previous
+authored style and re-enables its native control.
 
 ## Typed shape properties
 
@@ -99,7 +100,7 @@ after releasing authority before deleting or ungrouping the group.
 An Endless frame can link its title to a spreadsheet cell through the same
 Link/Edit controls as a group. The `frame-label:<blockId>` reference and
 `frame:<blockId>` writer allow up to 100 frame title links per page, independently
-of the other canvas label limits. This links only the title — frame placement,
+of the other canvas label limits. This links only the title; frame placement,
 child membership, presentation order and geometry are not source-controlled.
 
 The authorized local name appears in the canvas frame title, frame panel,
@@ -114,15 +115,24 @@ membership, and can proceed normally once exclusive ownership is released
 and the links removed. The title of a linked frame is not a permanent
 snapshot of a private source.
 
+Legacy Note slash-menu and keyboard-menu references to frames and groups, as
+well as legacy surface-reference cards, retain authored labels. These menus do
+not guarantee the current authorized linked title. In particular, the existing
+legacy surface-reference resolver is not a permission-scoped live-value
+observer; do not expose a projected private source from that resolver.
+
 ## Deletion and history safeguards
 
 Before deleting canvas objects, the native CRUD preflights all selected
-objects, nested group descendants (including complete mindmap node subtrees) and their incident connectors. A single
-bound label or style prevents the entire operation. This also applies to
-keyboard deletion, toolbar deletion, cut, eraser and the direct native
-surface mutation. Invalid or inaccessible binding metadata remains
-protected. A mindmap branch is removed together with its descendants, incident connectors and membership in one native mutation, not by deferred deletion. Transfer exclusive authority to the original cell or another
-representation, then explicitly unlink before deletion.
+objects, nested group descendants (including complete mindmap node
+subtrees) and their incident connectors. A single bound label or style
+prevents the entire operation. This also applies to keyboard deletion,
+toolbar deletion, cut, eraser and the direct native surface mutation. Invalid
+or inaccessible binding metadata remains protected. A mindmap branch is
+removed together with its descendants, incident connectors and membership
+in one native mutation, not by deferred deletion. Transfer exclusive
+authority to the original cell or another representation, then explicitly
+unlink before deletion.
 
 History and restore are conservatively blocked for a page with any bound
 canvas representation: an older undo item could otherwise remove an object
@@ -130,44 +140,26 @@ created before its link and leave canonical authority stranded. Unlink
 before running history operations that might remove it. These are local
 mutation constraints, not a CRDT filter for remote or external edits.
 
-## Next phase B: synchronized diagram components
+## Synchronized diagram components
 
-A native `GroupElementModel` in the source document is the definition. A
-placed instance references the source document ID and original group ID, with
-its own geometry and optional explicit named instance properties. It is not a
-persistent copy of the original group's content.
+The supported native linked component MVP is implemented. A native
+`GroupElementModel` defines the canonical diagram; each placed instance stores
+only the explicit source reference and an independent local placement. The
+bounded projection uses a permission-scoped observer rather than the legacy
+surface-reference resolver.
 
-1. Create an instance block/view in Edgeless that renders a **bounded local
-   projection** of that group's descendants. Subscribe to the named source
-   through `observeSource` and release/revoke the preview immediately when
-   source read permission or visibility changes. Avoid using the existing
-   `surface-ref` cross-document scan: it searches all loaded documents and
-   its Edgeless presentation is a placeholder, neither of which is the
-   permission-scoped source contract. Reuse native preview rendering where
-   possible, filtered to only the selected group's descendants, internal
-   connectors, and required bounds.
-2. Provide **Link group / Place instance / Open definition** in the native UI
-   and corresponding explicit MCP preview and instantiate tools. Store
-   reference + local transform only, not rendered label values, copied source
-   model snapshots, attachments, or unauthorized neighboring objects. Verify
-   source read and destination update permissions before mutation; reject
-   missing groups, unsupported descendants, cycles, and oversized instances.
-3. In a subsequent checkpoint allow direct editing of canonical fields from
-   every instance. Each edit resolves a stable original descendant ID, validates
-   both documents and expected source revision, and uses authorized source
-   writes. For linked cells, reuse the existing canonical authority mechanism
-   with an instance-specific writer identity. Instance position/size remains
-   local, and explicit per-instance overrides are separate from canonical edits.
-4. Integrate dependency/audit checks, scoped export, duplication and deletion.
-   A portable/static component interchange remains an independent copy of
-   explicit authored information and **must not include projected private
-   labels or hidden sources**. A synchronized instance remains a reference
-   when copied, never a captured private projection. Directly opening the
-   canonical definition is always available if authorized.
-5. Tests: two instances across documents, source geometry/style/data changing
-   in both, editing from a permitted instance, exclusive authority, instances
-   with independent transforms, source access revoked in a shared destination,
-   no source payload or hidden neighbors in serialized instance/export,
-   cycle/revision conflicts, reload and collaboration, mobile layout.
+An eligible instance supports editing authored shape labels, typed styles,
+source geometry and selected descendants' plain literal bound spreadsheet
+values. Changes write through to the authorized canonical object or cell and
+other permitted views update without copying the source payload into the
+instance. Editing a formula, protected cell, or already-authoritative bound
+cell from an instance is refused; the instance does not offer ownership
+transfer for that cell. Connector route preview is simplified, nested linked
+instances and unsupported members are refused, and portable exports do not
+contain private projections. Full connector fidelity, exclusive instance
+property authority and the remaining export paths are follow-up work.
 
-The synchronized group-instance phase remains follow-up implementation work.
+See [Native linked component instances](dynamic-group-instances.md) for the
+actual supported scope, validation limits, MCP tools, lifecycle and test
+evidence. The same release gates apply: local browser verification does not
+establish synchronized or mixed-version behavior or native device parity.

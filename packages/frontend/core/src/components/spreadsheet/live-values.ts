@@ -67,6 +67,7 @@ export function protectedChart(map: SheetMap, key: string) {
 export type CellWriter = {
   canWrite(cell: string, sourceDocId?: string, view?: string): boolean;
   capture?(cell: string, view: string): (() => boolean) | undefined;
+  identity?(cell: string, view: string): string | undefined;
   authority(
     cell: string,
     view: string,
@@ -99,6 +100,11 @@ export function registerCellWriter(map: SheetMap, writer: CellWriter) {
 /** Capture identity as well as displayed value when a grid draft starts. */
 export function captureLiveCell(map: SheetMap, cell: string, view: string) {
   return writers.get(map)?.capture?.(cell, view);
+}
+
+/** Ephemeral draft identity: never persisted or returned through MCP. */
+export function liveCellIdentity(map: SheetMap, cell: string, view: string) {
+  return writers.get(map)?.identity?.(cell, view);
 }
 
 export function canWriteLiveCell(

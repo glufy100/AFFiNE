@@ -58,14 +58,26 @@ test('Gantt reads live sheet data, edits the canonical cell and survives a mode 
     exact: true,
   });
   await duration.fill('5');
-  await duration.blur();
+  await duration.press('Tab');
   await expect(panel.locator('.gt-heading')).toContainText('2027-01-08');
   await sheetButton.click();
   await expect(sheet.locator('[data-address="D2"]')).toHaveText('5');
   await noteButton.click();
+  // Lock the original sheet first, then transfer to the Gantt placement.
+  await sheetButton.click();
+  await sheet.locator('[data-address="D2"]').click();
+  const sheetLock = page.getByRole('button', {
+    name: 'Source of truth',
+    exact: true,
+  });
+  await sheetLock.click();
+  await expect(sheetLock).toHaveAttribute('aria-pressed', 'true');
+  await noteButton.click();
+  await expect(duration).not.toBeEditable();
   const authority = panel.getByRole('checkbox', {
     name: 'Source of truth · Duration · Prepare',
   });
+  await expect(authority).toBeEnabled();
   await authority.check();
   await expect(authority).toBeChecked();
   await sheetButton.click();

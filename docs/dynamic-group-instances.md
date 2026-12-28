@@ -2,12 +2,14 @@
 
 A component is an explicitly selected native Edgeless group in a source
 document. Place a linked component from the Edgeless toolbar, then choose the
-source page and a compatible group. Each instance owns only its placement
+source page and a compatible group. The picker checks one page of up to 40
+groups at a time with previous/next controls. Each instance owns only its placement
 (bounds, canvas index and lock flag) plus the workspace/page/group identifiers.
 It never stores the source diagram or a snapshot of its text.
 
 The instance subscribes to the named document using the same permission-scoped
-source observer as other linked blocks. Only that source is open, never all
+source observer as other linked blocks. Only that definition and, if present,
+its selected descendants' explicitly named sheet sources are opened, never all
 documents. Trash, permission revocation, missing groups and unsupported
 members clear the projection instead of retaining its previous content.
 **Open definition** selects the named group in its original Edgeless document.
@@ -80,8 +82,11 @@ members clear the projection instead of retaining its previous content.
 The group remains the only canonical object; deleting an instance does not
 delete the group. If its source disappears, an instance is unavailable until
 an authorized source is available again or the reference is explicitly changed.
-Duplication keeps external references external, while same-page references
-follow the copied group identity. Portable component exports do not capture
+The component schema is registered in both live stores and the shared
+snapshot transformer. Duplication keeps external references external, while
+same-page references follow the copied group identity. If a reference is
+invalid or unsupported, a read-only instance explicitly shows source
+unavailable. Portable component exports do not capture
 source projections; SVG exports use an explicit placeholder where no
 authorized source-render path is available.
 
@@ -102,16 +107,23 @@ existing exclusive authority or protected/formula cells are refused.
 
 ## Checks
 
-Eight focused TestWorkspace tests verify native creation, two placements and
-canonical label/style/geometry write-through with unchanged destination Yjs
-data, native connector rerouting, prospective geometry bounds, rejection of
-unsupported/external members or locked connectors, typed value constraints,
-coupled fill visibility, and stale/locked/bound edits refused.
-The expanded real `group-instance.spec.ts` passed without retries on Chromium
-(29.7 s) and WebKit (44.3 s): two native toolbar placements in a separate
-document, canonical label, fill visibility/color, border color/thickness and
-source X/Y/width/height edits from one instance. Both previews and the
-original native connector endpoint update, the independent placement
-transforms remain unchanged, source changes persist after reload, and both
-views clear after trashing the fictitious source. Browser engines are
-simulated; this is not a physical mobile or desktop app test.
+Fourteen focused group tests verify native creation, canonical label/style/
+geometry edits, connector rerouting, bounded shape and sheet projections,
+third-source lease revocation, protected-cell/literal editing and stale
+reference rejection, plus real native snapshot round-trip and same-page
+group remapping without copying projected values. The shared global schema
+test verifies component registration. Before the schema fix, the real
+snapshot test reproduced a missing component-instance flavour schema;
+after registration all 15 targeted tests pass.
+
+The expanded real phase 7 group scenario ran on Chromium (39.7 s) and WebKit
+(56.6 s after allowing additional cross-tab startup time; initial WebKit
+attempt timed out during original document load). It verifies two native
+toolbar placements, canonical label/style/geometry and connector endpoint
+edits, reload, the named sheet's literal/formula/color/width updates, direct
+shared literal write-through, formula and authority protection, discard of
+an unsaved draft on source trash, authored fallback and clearing of both
+previews when the original group document is trashed. No destination Yjs
+write, copied source values or changed placement transforms.
+
+Browser engines are simulated, not physical mobile or desktop app tests.
