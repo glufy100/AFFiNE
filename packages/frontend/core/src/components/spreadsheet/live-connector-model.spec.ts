@@ -13,6 +13,8 @@ import {
   canvasBindingStorageKey,
   ConnectorMode,
   connectorStyleBindingKey,
+  GroupElementModel,
+  MindmapElementModel,
   shapeStyleBindingKey,
 } from '@blocksuite/affine/model';
 import { TestWorkspace } from '@blocksuite/affine/store/test';
@@ -174,4 +176,107 @@ it('projects shape styles without geometry or Yjs changes and guards raw bound f
   map.delete(key);
   expect(() => surface.updateElement(id, { filled: true })).not.toThrow();
   expect(() => surface.deleteElement(id)).not.toThrow();
+});
+
+it('preflights mindmap node subtrees before removing their bound descendants or incident connectors', () => {
+  const workspace = new TestWorkspace({ id: 'mindmap-guard' });
+  workspace.meta.initialize();
+  const extensions = getStoreManager().config.init().value.get('store');
+  const store = workspace.createDoc('mindmap-guard').getStore({ extensions });
+  initDocFromProps(store, undefined, {});
+  const surface = getSurfaceBlock(store)!;
+  const id = surface.addElement({
+    type: 'mindmap',
+    children: {
+      text: 'Root',
+      children: [{ text: 'Branch', children: [{ text: 'Bound leaf' }] }],
+    },
+  });
+  const mindmap = surface.getElementById(id);
+  expect(mindmap).toBeInstanceOf(MindmapElementModel);
+  if (!(mindmap instanceof MindmapElementModel))
+    throw new Error('Missing mindmap');
+  const branch = mindmap.tree.children[0];
+  const leaf = branch.children[0];
+  const wire = surface.addElement({
+    type: 'connector',
+    mode: ConnectorMode.Straight,
+    source: { id: leaf.id, position: [1, 0.5] },
+    target: { position: [300, 50] },
+  });
+  const map = store.spaceDoc.getMap(canvasBindingStorageKey);
+  const key = connectorStyleBindingKey(wire, 'strokeWidth');
+  map.set(key, 'malformed-but-protected');
+  expect(surface.deletionClosure([branch.id])).toEqual(
+    expect.arrayContaining([branch.id, leaf.id, wire])
+  );
+  expect(surface.checkDeletion([branch.id])).toMatch(/unlink canvas values/);
+  const before = Y.encodeStateAsUpdate(store.spaceDoc);
+  expect(() => surface.deleteElement(branch.id)).toThrow(
+    /unlink canvas values/
+  );
+  // oxlint-disable-next-line unicorn/prefer-dom-node-remove
+  expect(() => mindmap.removeChild(branch.element)).toThrow(
+    /unlink canvas values/
+  );
+  expect(Y.encodeStateAsUpdate(store.spaceDoc)).toEqual(before);
+  expect(mindmap.children.has(branch.id)).toBe(true);
+  expect(mindmap.children.has(leaf.id)).toBe(true);
+  map.delete(key);
+  const updates: Uint8Array[] = [];
+  store.spaceDoc.on('update', update => updates.push(update));
+  // oxlint-disable-next-line unicorn/prefer-dom-node-remove
+  mindmap.removeChild(branch.element);
+  expect(mindmap.children.has(branch.id)).toBe(false);
+  expect(mindmap.children.has(leaf.id)).toBe(false);
+  expect(surface.hasElementById(branch.id)).toBe(false);
+  expect(surface.hasElementById(leaf.id)).toBe(false);
+  expect(surface.hasElementById(wire)).toBe(false);
+  expect(updates).toHaveLength(1);
+});
+
+it('keeps group title projection local and prevents native rename, deletion and history removal', () => {
+  const workspace = new TestWorkspace({ id: 'group-title' });
+  workspace.meta.initialize();
+  const extensions = getStoreManager().config.init().value.get('store');
+  const store = workspace.createDoc('group-title').getStore({ extensions });
+  initDocFromProps(store, undefined, {});
+  const surface = getSurfaceBlock(store)!;
+  const first = surface.addElement({ type: 'shape', xywh: '[0,0,100,100]' });
+  const second = surface.addElement({ type: 'shape', xywh: '[120,0,100,100]' });
+  const id = surface.addElement({
+    type: 'group',
+    children: { [first]: true, [second]: true },
+    title: 'Original module',
+  });
+  const group = surface.getElementById(id);
+  if (!(group instanceof GroupElementModel))
+    throw new Error('Missing native group');
+  const map = store.spaceDoc.getMap(canvasBindingStorageKey);
+  const key = 'group-label:' + id;
+  map.set(key, JSON.stringify({ sourceDocId: 'other', cell: 'A1' }));
+  const before = Y.encodeStateAsUpdate(store.spaceDoc);
+  const bound = group.xywh;
+  group.liveLabel = 'Private module title';
+  expect(group.displayTitle).toBe('Private module title');
+  expect(group.title.toString()).toBe('Original module');
+  expect(group.xywh).toBe(bound);
+  expect(group.childIds).toEqual([first, second]);
+  expect(() => surface.updateElement(id, { title: 'Wrong' })).toThrow(
+    /linked group title/
+  );
+  expect(() => surface.deleteElement(id)).toThrow(/unlink canvas values/);
+  expect(
+    store.checkMutation({ kind: 'canvas-delete', elementIds: [id] })
+  ).toMatch(/unlink canvas values/);
+  expect(store.history.undoManager.undo()).toBeNull();
+  expect(Y.encodeStateAsUpdate(store.spaceDoc)).toEqual(before);
+  group.liveLabel = undefined;
+  expect(group.displayTitle).toBe('Original module');
+  expect(Y.encodeStateAsUpdate(store.spaceDoc)).toEqual(before);
+  map.delete(key);
+  expect(() =>
+    surface.updateElement(id, { title: 'Unlinked module' })
+  ).not.toThrow();
+  expect(group.displayTitle).toBe('Unlinked module');
 });

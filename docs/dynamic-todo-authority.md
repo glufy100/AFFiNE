@@ -28,7 +28,10 @@ paste that could recreate the protected task. The ordinary text field of a
 protected todo remains editable. MCP native checked mutations use the same
 Store guard, with preflight before a combined text/check mutation. Clones do
 not inherit authority records. Recovery controls are only exposed in local
-workspace mode, not shared/server workspaces.
+workspace mode, not shared/server workspaces. The MCP exposes matching
+inspect/change/list/recover tools with paired page revisions for checked and
+authority changes and masked owner identities. It does not bypass native
+model identity checks or remove malformed raw records without a source list.
 
 This is a **local editor mutation policy**, not a server-side permission or a
 filter on incoming CRDT updates. Plain/rich-text and simple-table cell

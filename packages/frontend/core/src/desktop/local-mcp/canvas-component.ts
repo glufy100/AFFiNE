@@ -94,7 +94,12 @@ export function exportCanvasComponent(
     )
       warnings.push('A non-shape member or external connector was omitted.');
   }
-  if ([...shapes, ...links].some(element => bindings.has(element.id)))
+  if (
+    [...selected, ...shapes.map(e => e.id), ...links.map(e => e.id)].some(id =>
+      bindings.has(id)
+    ) ||
+    args.elementIds.some(id => bindings.has(id))
+  )
     warnings.push(
       'Live canvas labels were reduced to their static fallback; references and projected values were omitted.'
     );

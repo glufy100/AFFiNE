@@ -41,12 +41,14 @@ import {
   type SourceServices,
 } from '../linked-data/source';
 import {
+  type ComponentBounds,
   componentInstanceFlavour,
   type ComponentInstanceModel,
   type ComponentSource,
   validComponentSource,
 } from './model';
 import {
+  captureGroupGeometry,
   captureGroupLabel,
   captureGroupShapeProperty,
   type GroupProjection,
@@ -129,14 +131,40 @@ export function renderGroupProjection(projection: GroupProjection) {
   </svg>`;
 }
 
-type Draft = {
+type DraftBase = {
   source: ComponentSource;
   sourceStore: Access & { status: 'ready' };
+  memberId: string;
+};
+type ValueDraft = DraftBase & {
   capture: NonNullable<ReturnType<typeof captureGroupLabel>>;
   field: 'label' | GroupShapeField;
-  memberId: string;
   value: string;
 };
+type GeometryDraft = DraftBase & {
+  capture: NonNullable<ReturnType<typeof captureGroupGeometry>>;
+  field: 'geometry';
+  value: Record<keyof ComponentBounds, string>;
+};
+type Draft = ValueDraft | GeometryDraft;
+const geometryFields = [
+  { key: 'x', name: 'geometryX', min: -1_000_000, max: 1_000_000 },
+  { key: 'y', name: 'geometryY', min: -1_000_000, max: 1_000_000 },
+  { key: 'width', name: 'geometryWidth', min: 10, max: 10_000 },
+  { key: 'height', name: 'geometryHeight', min: 10, max: 10_000 },
+] as const;
+
+function requestedGeometry(draft: GeometryDraft): ComponentBounds | undefined {
+  const result: ComponentBounds = { x: 0, y: 0, width: 0, height: 0 };
+  for (const { key, min, max } of geometryFields) {
+    const raw = draft.value[key];
+    if (!/^[+-]?\d+(?:\.\d+)?$/.test(raw)) return;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < min || n > max) return;
+    result[key] = n;
+  }
+  return result;
+}
 
 const stop = (event: Event) => event.stopPropagation();
 
@@ -217,6 +245,14 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .component-geometry {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px;
+    }
+    .component-geometry label {
+      font-size: 11px;
+    }
     .component-error {
       color: var(--affine-error-color, #b91c1c);
     }
@@ -231,7 +267,7 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
   private choosing = false;
   private pageLimit = 40;
   private draft?: Draft;
-  private editing: false | 'label' | 'style' = false;
+  private editing: false | 'label' | 'style' | 'geometry' = false;
   private error = false;
   private pending = false;
   private pageKeys = '';
@@ -503,6 +539,42 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
     this.requestUpdate();
   }
 
+  private editGeometry(
+    source: ComponentSource,
+    access: Access & { status: 'ready' },
+    memberId: string
+  ) {
+    if (
+      !this.sourceReady(source, access) ||
+      !this.editable() ||
+      !access.editable ||
+      access.store.readonly
+    )
+      return;
+    const capture = captureGroupGeometry(
+      access.store,
+      source.groupId,
+      memberId
+    );
+    if (!capture) return;
+    const { x, y, width, height } = capture.expected;
+    this.draft = {
+      source,
+      sourceStore: access,
+      capture,
+      memberId,
+      field: 'geometry',
+      value: {
+        x: String(x),
+        y: String(y),
+        width: String(width),
+        height: String(height),
+      },
+    };
+    this.error = false;
+    this.requestUpdate();
+  }
+
   private async saveDraft() {
     const draft = this.draft;
     const services = this.services;
@@ -513,16 +585,29 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
       this.sourceReady(draft.source, draft.sourceStore) &&
       this.access.status === 'ready' &&
       this.access.editable;
+    // Capture exactly what the user submitted, not a later input event
+    // occurring while the asynchronous permission refresh is in flight.
+    const desired =
+      draft.field === 'geometry' ? requestedGeometry(draft) : draft.value;
+    if (desired === undefined) {
+      this.error = true;
+      this.requestUpdate();
+      return;
+    }
     this.pending = true;
+    this.requestUpdate();
     try {
-      const ok =
+      const permitted =
         (await authorizeSourceEdit(
           services,
           [draft.source.docId, this.store.id],
           current
-        )) &&
-        current() &&
-        draft.capture.write(draft.value);
+        )) && current();
+      const ok =
+        permitted &&
+        (draft.field === 'geometry'
+          ? typeof desired !== 'string' && draft.capture.write(desired)
+          : typeof desired === 'string' && draft.capture.write(desired));
       this.error = !ok;
       if (this.draft === draft) this.draft = undefined;
     } catch {
@@ -651,6 +736,20 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
               </button>`
             : nothing
         }
+        ${
+          writable && project.shapes.some(shape => shape.geometryEditable)
+            ? html`<button
+                @click=${() => {
+                  this.editing =
+                    this.editing === 'geometry' ? false : 'geometry';
+                  this.draft = undefined;
+                  this.requestUpdate();
+                }}
+              >
+                ${label('editGeometry')}
+              </button>`
+            : nothing
+        }
         ${!writable ? html`<small>${label('readonly')}</small>` : nothing}
       </div>
       ${renderGroupProjection(project)}
@@ -665,54 +764,54 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
                 }}
               >
                 ${
-                  draft.field === 'filled'
-                    ? html`<select
-                        aria-label=${label('filled')}
-                        .value=${draft.value}
-                        ?disabled=${this.pending}
-                        @change=${(event: Event) => {
-                          draft.value = (
-                            event.currentTarget as HTMLSelectElement
-                          ).value;
-                        }}
-                      >
-                        <option value="true">${label('fillVisible')}</option>
-                        <option value="false">${label('fillHidden')}</option>
-                      </select>`
-                    : draft.field === 'strokeWidth'
-                      ? html`<input
-                          type="number"
-                          aria-label=${label('strokeWidth')}
-                          min="1"
-                          max="16"
-                          step="any"
-                          required
+                  draft.field === 'geometry'
+                    ? html`<div class="component-geometry">
+                          ${geometryFields.map(
+                            ({ key, name, min, max }) => html` <label
+                              >${label(name)}
+                              <input
+                                type="number"
+                                aria-label=${label(name)}
+                                .value=${draft.value[key]}
+                                required
+                                min=${min}
+                                max=${max}
+                                step="any"
+                                ?disabled=${this.pending}
+                                @input=${(event: Event) => {
+                                  draft.value[key] = (
+                                    event.currentTarget as HTMLInputElement
+                                  ).value;
+                                }}
+                              />
+                            </label>`
+                          )}
+                        </div>
+                        <small class="component-hint"
+                          >${label('geometryFit')}</small
+                        >`
+                    : draft.field === 'filled'
+                      ? html`<select
+                          aria-label=${label('filled')}
                           .value=${draft.value}
                           ?disabled=${this.pending}
-                          @input=${(event: Event) => {
+                          @change=${(event: Event) => {
                             draft.value = (
-                              event.currentTarget as HTMLInputElement
+                              event.currentTarget as HTMLSelectElement
                             ).value;
                           }}
-                        />`
-                      : draft.field === 'label'
+                        >
+                          <option value="true">${label('fillVisible')}</option>
+                          <option value="false">${label('fillHidden')}</option>
+                        </select>`
+                      : draft.field === 'strokeWidth'
                         ? html`<input
-                            aria-label=${label('edit')}
-                            maxlength="512"
-                            .value=${draft.value}
-                            ?disabled=${this.pending}
-                            @input=${(event: Event) => {
-                              draft.value = (
-                                event.currentTarget as HTMLInputElement
-                              ).value;
-                            }}
-                          />`
-                        : html`<input
-                            aria-label=${label(draft.field)}
-                            maxlength="7"
-                            pattern="#[0-9a-fA-F]{6}"
+                            type="number"
+                            aria-label=${label('strokeWidth')}
+                            min="1"
+                            max="16"
+                            step="any"
                             required
-                            placeholder="#RRGGBB"
                             .value=${draft.value}
                             ?disabled=${this.pending}
                             @input=${(event: Event) => {
@@ -721,6 +820,32 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
                               ).value;
                             }}
                           />`
+                        : draft.field === 'label'
+                          ? html`<input
+                              aria-label=${label('edit')}
+                              maxlength="512"
+                              .value=${draft.value}
+                              ?disabled=${this.pending}
+                              @input=${(event: Event) => {
+                                draft.value = (
+                                  event.currentTarget as HTMLInputElement
+                                ).value;
+                              }}
+                            />`
+                          : html`<input
+                              aria-label=${label(draft.field)}
+                              maxlength="7"
+                              pattern="#[0-9a-fA-F]{6}"
+                              required
+                              placeholder="#RRGGBB"
+                              .value=${draft.value}
+                              ?disabled=${this.pending}
+                              @input=${(event: Event) => {
+                                draft.value = (
+                                  event.currentTarget as HTMLInputElement
+                                ).value;
+                              }}
+                            />`
                 }
                 <div class="component-toolbar">
                   <button type="submit" ?disabled=${this.pending}>
@@ -748,17 +873,28 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
                       ${shape.label || label('edit') + ' ' + (index + 1)}
                     </button>`
                   )}`
-              : html`${project.shapes.flatMap((shape, index) =>
-                  shape.styleFields.map(
-                    field => html`<button
-                      class="component-choice"
-                      @click=${() => this.editStyle(source, access, shape.id, field)}
-                    >
-                      ${shape.label || label('shape') + ' ' + (index + 1)} ·
-                      ${label(field)}
-                    </button>`
-                  )
-                )}`
+              : this.editing === 'geometry'
+                ? html`${project.shapes
+                    .filter(shape => shape.geometryEditable)
+                    .map(
+                      (shape, index) => html`<button
+                        class="component-choice"
+                        @click=${() => this.editGeometry(source, access, shape.id)}
+                      >
+                        ${shape.label || label('shape') + ' ' + (index + 1)}
+                      </button>`
+                    )}`
+                : html`${project.shapes.flatMap((shape, index) =>
+                    shape.styleFields.map(
+                      field => html`<button
+                        class="component-choice"
+                        @click=${() => this.editStyle(source, access, shape.id, field)}
+                      >
+                        ${shape.label || label('shape') + ' ' + (index + 1)} ·
+                        ${label(field)}
+                      </button>`
+                    )
+                  )}`
           : nothing
       }`;
   }

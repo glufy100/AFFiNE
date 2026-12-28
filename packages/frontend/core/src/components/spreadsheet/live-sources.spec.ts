@@ -5,6 +5,7 @@ import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import type { GuardService } from '@affine/core/modules/permissions';
 import {
   ConnectorElementModel,
+  GroupElementModel,
   ShapeElementModel,
 } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
@@ -22,6 +23,7 @@ import {
   canWriteLiveCell,
   connectorLabelBindings,
   connectorStyleBindingKey,
+  groupLabelBindings,
   liveCellAuthority,
   parseConnectorStyleValue,
   parseShapeStyleValue,
@@ -47,7 +49,7 @@ vi.mock('@blocksuite/affine/blocks/surface', () => ({
 }));
 vi.mock('../../blocksuite/chart/table-source', () => ({}));
 
-function fixture(withConnector = false, withShape = false) {
+function fixture(withConnector = false, withShape = false, withGroup = false) {
   const destDoc = new Doc();
   const sourceDoc = new Doc();
   const destination = {
@@ -129,20 +131,32 @@ function fixture(withConnector = false, withShape = false) {
     strokeColorBound: { value: false, writable: true },
     isLocked: { value: () => false },
   });
-  if (withConnector || withShape) {
+  const group = Object.create(GroupElementModel.prototype) as GroupElementModel;
+  Object.defineProperties(group, {
+    id: { value: 'module' },
+    title: { value: { toString: () => 'Authored module' } },
+    liveLabel: { value: undefined, writable: true },
+    editLiveLabel: { value: undefined, writable: true },
+    isLocked: { value: () => false },
+  });
+  if (withConnector || withShape || withGroup) {
     surfaceMocks.set(destination, {
       getElementById: id =>
         id === 'wire' && withConnector
           ? connector
           : id === 'node' && withShape
             ? shape
-            : undefined,
+            : id === 'module' && withGroup
+              ? group
+              : undefined,
       getElementsByType: kind =>
         kind === 'connector' && withConnector
           ? [connector]
           : kind === 'shape' && withShape
             ? [shape]
-            : [],
+            : kind === 'group' && withGroup
+              ? [group]
+              : [],
     });
   }
   if (withConnector) {
@@ -161,6 +175,7 @@ function fixture(withConnector = false, withShape = false) {
     binding,
     connector,
     shape,
+    group,
     destDoc,
     sourceDoc,
     destMap,
@@ -185,6 +200,50 @@ function fixture(withConnector = false, withShape = false) {
 }
 
 describe('live spreadsheet sources', () => {
+  it('projects group titles through authorized cells and separate ownership without copying into authored data', async () => {
+    const f = fixture(true, false, true);
+    try {
+      f.destMap.set(
+        canvasLabelBindingKey('group', 'module'),
+        JSON.stringify({ sourceDocId: 'source', cell: 'A1', prefix: 'Rack ' })
+      );
+      f.read.next(true);
+      await vi.waitFor(() => expect(f.group.displayTitle).toBe('Rack 42'));
+      const before = f.destMap.toJSON();
+      expect(f.group.editLiveLabel).toBeTypeOf('function');
+      expect(
+        await toggleLiveCellAuthority(f.destMap, 'A1', 'group:module', 'source')
+      ).toBe(true);
+      expect(
+        canWriteLiveCell(f.destMap, 'A1', 'source', 'connector:wire')
+      ).toBe(false);
+      expect(
+        await writeLiveCell(
+          f.destMap,
+          'A1',
+          '51',
+          '42',
+          'source',
+          undefined,
+          'group:module'
+        )
+      ).toBe(true);
+      await vi.waitFor(() => expect(f.group.displayTitle).toBe('Rack 51'));
+      expect(f.connector.liveLabel).toBe('Rate 51 Mbps');
+      expect(f.group.title.toString()).toBe('Authored module');
+      f.read.next(false);
+      await vi.waitFor(() =>
+        expect(f.group.displayTitle).toBe('Source unavailable')
+      );
+      expect(f.group.editLiveLabel).toBeUndefined();
+      expect(f.destMap.toJSON()).toEqual(before);
+      expect(groupLabelBindings(f.destMap).size).toBe(1);
+      expect(canvasLabelBindings(f.destMap).get('module')?.kind).toBe('group');
+    } finally {
+      f.dispose();
+    }
+  });
+
   it('projects typed shape styles and formula results with independent authority and safe revocation', async () => {
     const f = fixture(true, true);
     try {
@@ -405,6 +464,13 @@ describe('live spreadsheet sources', () => {
       expect(canvasLabelBindings(map).get('shape-98')?.kind).toBe('shape');
       expect(canvasLabelBindings(map).get('wire')?.kind).toBe('connector');
       expect(canvasLabelBindings(map).has('extra')).toBe(false);
+      for (let i = 0; i < 101; i++)
+        map.set(canvasLabelBindingKey('group', 'module-' + i), binding);
+      expect(groupLabelBindings(map).size).toBe(100);
+      expect(canvasLabelBindings(map).size).toBe(200);
+      expect(canvasLabelBindings(map).get('wire')?.kind).toBe('connector');
+      expect(canvasLabelBindings(map).get('module-99')?.kind).toBe('group');
+      expect(canvasLabelBindings(map).has('module-100')).toBe(false);
     } finally {
       doc.destroy();
     }

@@ -10,6 +10,7 @@ import {
   canvasStyleBindingKey,
   type CanvasStyleField,
   ConnectorElementModel,
+  GroupElementModel,
   type ShapeElementModel,
 } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
@@ -20,6 +21,7 @@ import {
   canvasLabelBindings,
   cellAuthority,
   connectorStyleBindings,
+  groupLabelBindings,
   shapeStyleBindings,
 } from './live-values';
 import { coordinates } from './model';
@@ -27,7 +29,7 @@ import { editSheet } from './sheet-history';
 
 export function openShapeBindingDialog(
   store: Store,
-  shape: ShapeElementModel | ConnectorElementModel,
+  shape: ShapeElementModel | ConnectorElementModel | GroupElementModel,
   docs: DocsService,
   guard: GuardService,
   fieldKind?: CanvasStyleField
@@ -41,7 +43,13 @@ export function openShapeBindingDialog(
     store.spaceDoc.share.has(spreadsheetKey)
       ? spreadsheetMap(store.spaceDoc)
       : undefined;
-  const kind = shape instanceof ConnectorElementModel ? 'connector' : 'shape';
+  const kind =
+    shape instanceof ConnectorElementModel
+      ? 'connector'
+      : shape instanceof GroupElementModel
+        ? 'group'
+        : 'shape';
+  if (kind === 'group' && fieldKind) return;
   if (
     fieldKind &&
     !(
@@ -54,7 +62,11 @@ export function openShapeBindingDialog(
   const styleBindings =
     kind === 'shape' ? shapeStyleBindings : connectorStyleBindings;
   const key = fieldKind
-    ? canvasStyleBindingKey(kind, shape.id, fieldKind)
+    ? canvasStyleBindingKey(
+        kind === 'shape' ? 'shape' : 'connector',
+        shape.id,
+        fieldKind
+      )
     : canvasLabelBindingKey(kind, shape.id);
   const view = kind + ':' + shape.id + (fieldKind ? ':' + fieldKind : '');
   const initialMap = existingMap();
@@ -316,8 +328,13 @@ export function openShapeBindingDialog(
       if (
         !remove &&
         !before &&
-        (fieldKind ? styleBindings(map).size : canvasLabelBindings(map).size) >=
-          100
+        (fieldKind
+          ? styleBindings(map).size
+          : kind === 'group'
+            ? groupLabelBindings(map).size
+            : [...canvasLabelBindings(map).values()].filter(
+                ref => ref.kind !== 'group'
+              ).length) >= 100
       )
         throw new Error('Too many linked labels');
       const change = () => {

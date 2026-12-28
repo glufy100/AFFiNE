@@ -3,6 +3,7 @@ import {
   canvasLabelBindings,
   cellAuthority,
   connectorLabelBindings,
+  groupLabelBindings,
   shapeLabelBindings,
 } from '@affine/core/components/spreadsheet/live-values';
 import { coordinates } from '@affine/core/components/spreadsheet/model';
@@ -13,6 +14,7 @@ import {
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
   ConnectorElementModel,
+  GroupElementModel,
   ShapeElementModel,
 } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
@@ -36,12 +38,16 @@ function existingMap(store: Store) {
 
 function bindingFor(
   map: ReturnType<typeof existingMap>,
-  kind: 'shape' | 'connector',
+  kind: 'shape' | 'connector' | 'group',
   id: string
 ) {
   if (!map) return;
   return (
-    kind === 'shape' ? shapeLabelBindings(map) : connectorLabelBindings(map)
+    kind === 'shape'
+      ? shapeLabelBindings(map)
+      : kind === 'group'
+        ? groupLabelBindings(map)
+        : connectorLabelBindings(map)
   ).get(id);
 }
 
@@ -63,10 +69,21 @@ export async function bindCanvasLabel(
         ? 'shape'
         : element instanceof ConnectorElementModel
           ? 'connector'
-          : undefined;
+          : element instanceof GroupElementModel
+            ? 'group'
+            : undefined;
     if (!kind)
-      throw new McpError('Select a shape or connector.', 'INVALID_TARGET');
-    return { kind, binding: bindingFor(map, kind, args.elementId) } as const;
+      throw new McpError(
+        'Select a shape, connector or group.',
+        'INVALID_TARGET'
+      );
+    const binding = bindingFor(map, kind, args.elementId);
+    if (map?.has(canvasLabelBindingKey(kind, args.elementId)) && !binding)
+      throw new McpError(
+        'Malformed or excessive binding metadata; review in the editor.',
+        'INVALID_SOURCE'
+      );
+    return { kind, binding } as const;
   });
   const kind = original.kind;
   const old = original.binding;
@@ -94,10 +111,12 @@ export async function bindCanvasLabel(
           !element ||
           element.isLocked() ||
           (kind === 'shape' && !(element instanceof ShapeElementModel)) ||
-          (kind === 'connector' && !(element instanceof ConnectorElementModel))
+          (kind === 'connector' &&
+            !(element instanceof ConnectorElementModel)) ||
+          (kind === 'group' && !(element instanceof GroupElementModel))
         )
           throw new McpError(
-            'Select an unlocked shape or connector.',
+            'Select an unlocked shape, connector or group.',
             'INVALID_TARGET'
           );
         const current = existingMap(store);
@@ -137,7 +156,13 @@ export async function bindCanvasLabel(
               'Conflicting canvas label metadata.',
               'INVALID_TARGET'
             );
-          if (!activeBinding && active.size >= 100)
+          if (
+            !activeBinding &&
+            (kind === 'group'
+              ? groupLabelBindings(current).size
+              : [...active.values()].filter(binding => binding.kind !== 'group')
+                  .length) >= 100
+          )
             throw new McpError(
               'Too many linked canvas labels.',
               'CANVAS_LIMIT'

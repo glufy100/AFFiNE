@@ -375,6 +375,67 @@ affine-table-cell:hover .spreadsheet-reference-edit,
   opacity: 1;
 }
 
+/* Keep the native source-recovery button separate from the existing
+   reference action. Both use compact overlay slots in even the narrowest
+   native table cell; the regular cell text is not reflowed by a lock. */
+affine-table-cell
+  > td
+  > rich-text:has(> .native-source-release)
+  > .inline-editor {
+  padding-inline-end: 0;
+}
+
+affine-table-cell > td > rich-text > .native-source-release {
+  inset-inline-end: 31px;
+  inset-block-start: 3px;
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+affine-table-cell:hover > td > rich-text > .native-source-release,
+affine-table-cell:focus-within > td > rich-text > .native-source-release,
+affine-table-cell > td > rich-text > .native-source-release:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* A formula-reference preview hides the original text, not the source
+   recovery control. Allow release even if the original owner replaced the
+   text with a reference while it was designated the exclusive source. */
+.spreadsheet-reference-cell > td > rich-text:has(> .native-source-release) {
+  opacity: 1;
+}
+
+.spreadsheet-reference-cell
+  > td
+  > rich-text:has(> .native-source-release)
+  > .inline-editor {
+  opacity: 0;
+}
+
+.spreadsheet-reference-cell:hover
+  > td:has(> rich-text > .native-source-release)
+  > .spreadsheet-reference-value,
+.spreadsheet-reference-cell
+  > td:has(> rich-text > .native-source-release:focus-visible)
+  > .spreadsheet-reference-value {
+  inset-inline-end: 55px;
+}
+
+@media (pointer: coarse) {
+  affine-table-cell > td > rich-text > .native-source-release {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .spreadsheet-reference-cell
+    > td:has(> rich-text > .native-source-release)
+    > .spreadsheet-reference-value {
+    inset-inline-end: 55px;
+  }
+}
+
 .spreadsheet-reference-value {
   inset: 3px 25px 3px 3px;
   padding: 0 9px;

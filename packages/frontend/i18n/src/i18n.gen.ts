@@ -1324,6 +1324,18 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.calendar"](): string;
     /**
+      * `Original is the only editable source`
+      */
+    ["com.affine.linked-data.nativeSourceOnly"](): string;
+    /**
+      * `Restore shared editing`
+      */
+    ["com.affine.linked-data.nativeSourceRelease"](): string;
+    /**
+      * `Release native source-of-truth locks before deleting this page.`
+      */
+    ["com.affine.linked-data.nativeSourceLifecycle"](): string;
+    /**
       * `Source of truth`
       */
     ["com.affine.linked-data.ganttAuthority"](): string;
@@ -1539,6 +1551,10 @@ export function useAFFiNEI18N(): {
       * `Release database source-of-truth fields before deleting this page.`
       */
     ["com.affine.spreadsheet.database-release-before-delete"](): string;
+    /**
+      * `Referenced data unavailable. Calculation is incomplete.`
+      */
+    ["com.affine.spreadsheet.pinned-incomplete"](): string;
     /**
       * `Action`
       */
@@ -11416,6 +11432,30 @@ export function useAFFiNEI18N(): {
       * `Shape`
       */
     ["com.affine.component-instance.shape"](): string;
+    /**
+      * `Edit source geometry`
+      */
+    ["com.affine.component-instance.editGeometry"](): string;
+    /**
+      * `Source X`
+      */
+    ["com.affine.component-instance.geometryX"](): string;
+    /**
+      * `Source Y`
+      */
+    ["com.affine.component-instance.geometryY"](): string;
+    /**
+      * `Source width`
+      */
+    ["com.affine.component-instance.geometryWidth"](): string;
+    /**
+      * `Source height`
+      */
+    ["com.affine.component-instance.geometryHeight"](): string;
+    /**
+      * `Resizing may enlarge the shape to fit its authored text. Instance placement stays unchanged.`
+      */
+    ["com.affine.component-instance.geometryFit"](): string;
     /**
       * `An internal error occurred.`
       */

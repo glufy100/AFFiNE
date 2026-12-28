@@ -17,6 +17,7 @@ export type LinkSpec = {
   range: string;
   sourceRange?: string;
   databaseId?: string;
+  rowIds?: string[];
   columns?: string[];
   header?: boolean;
 };
@@ -185,6 +186,8 @@ type Values = {
   issues: string[];
   // Unreadable sources are inconclusive, not proof of a damaged link.
   inaccessibleIssues?: Set<number>;
+  // Pinned references are real formula reference errors, not literal text.
+  referenceErrors?: Set<string>;
 };
 // Values are never written into the destination Y.Doc. They are scoped to
 // this client's live, authorized document handles and discarded on release.
@@ -240,7 +243,7 @@ export type ShapeLabelBinding = {
   suffix?: string;
 };
 
-export type CanvasLabelKind = 'shape' | 'connector';
+export type CanvasLabelKind = 'shape' | 'connector' | 'group';
 export type CanvasLabelBinding = ShapeLabelBinding & { kind: CanvasLabelKind };
 
 export function canvasLabelBindingKey(
@@ -288,6 +291,9 @@ export function connectorLabelBindings(map: SheetMap) {
   return labelBindings(map, 'connector');
 }
 
+export function groupLabelBindings(map: SheetMap) {
+  return labelBindings(map, 'group');
+}
 export function canvasLabelBindings(map: SheetMap) {
   const bindings = new Map<string, CanvasLabelBinding>();
   for (const [id, binding] of shapeLabelBindings(map))
@@ -295,6 +301,9 @@ export function canvasLabelBindings(map: SheetMap) {
   for (const [id, binding] of connectorLabelBindings(map)) {
     if (bindings.size >= 100) break;
     if (!bindings.has(id)) bindings.set(id, { ...binding, kind: 'connector' });
+  }
+  for (const [id, binding] of groupLabelBindings(map)) {
+    if (!bindings.has(id)) bindings.set(id, { ...binding, kind: 'group' });
   }
   return bindings;
 }

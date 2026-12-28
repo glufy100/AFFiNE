@@ -1,8 +1,11 @@
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
+import { normalizeShapeBound } from '@blocksuite/affine/gfx/shape';
+import { Bound } from '@blocksuite/affine/global/gfx';
 import {
   canvasBindingStorageKey,
   ColorScheme,
   ConnectorElementModel,
+  ConnectorMode,
   GroupElementModel,
   parseShapeStyleValue,
   ShapeElementModel,
@@ -24,6 +27,7 @@ const maxExtent = 10_000;
 type GroupMembers = {
   group: GroupElementModel;
   shapes: ShapeElementModel[];
+  parents: Map<string, string[]>;
   connectors: { edge: ConnectorElementModel; points: Point[] }[];
   memberCount: number;
   bounds: ComponentBounds;
@@ -40,8 +44,26 @@ function safeCoordinate(n: number) {
   return Number.isFinite(n) && Math.abs(n) <= maxCoordinate;
 }
 
-function shapeBounds(shape: ShapeElementModel) {
-  const { x, y, w, h, rotate } = shape;
+type ShapeGeometry = Pick<ShapeElementModel, 'x' | 'y' | 'w' | 'h' | 'rotate'>;
+type GeometryOverride = { memberId: string; bound: Bound };
+
+function geometryOf(
+  shape: ShapeElementModel,
+  override?: GeometryOverride
+): ShapeGeometry {
+  return shape.id === override?.memberId
+    ? {
+        x: override.bound.x,
+        y: override.bound.y,
+        w: override.bound.w,
+        h: override.bound.h,
+        rotate: shape.rotate,
+      }
+    : shape;
+}
+
+function shapeBounds(shape: ShapeElementModel, geometry = geometryOf(shape)) {
+  const { x, y, w, h, rotate } = geometry;
   if (
     ![x, y, rotate].every(safeCoordinate) ||
     ![w, h].every(n => Number.isFinite(n) && n >= 1 && n <= maxExtent) ||
@@ -69,7 +91,7 @@ function isPoint(point: unknown): point is Point {
   );
 }
 
-function relativePoint(shape: ShapeElementModel, anchor: unknown): Point {
+function relativePoint(shape: ShapeGeometry, anchor: unknown): Point {
   const [x, y] =
     isPoint(anchor) && anchor.every(n => n >= 0 && n <= 1)
       ? anchor
@@ -89,7 +111,8 @@ function relativePoint(shape: ShapeElementModel, anchor: unknown): Point {
  * to their authored endpoint/waypoint polyline in this first preview. */
 function edgePoints(
   edge: ConnectorElementModel,
-  shapes: Map<string, ShapeElementModel>
+  shapes: Map<string, ShapeElementModel>,
+  override?: GeometryOverride
 ): Point[] | undefined {
   const a = edge.source.id && shapes.get(edge.source.id);
   const b = edge.target.id && shapes.get(edge.target.id);
@@ -104,35 +127,41 @@ function edgePoints(
   )
     return undefined;
   return [
-    relativePoint(a, edge.source.position),
+    relativePoint(geometryOf(a, override), edge.source.position),
     ...points,
-    relativePoint(b, edge.target.position),
+    relativePoint(geometryOf(b, override), edge.target.position),
   ];
 }
 
 /** Do not use descendantElements: a malformed cycle or external child can
  * recursively resolve arbitrary surface elements. This traversal is explicit,
  * bounded, and permits only native groups/shapes/internal connectors. */
-function resolveGroup(store: Store, id: string): GroupMembers | undefined {
+function resolveGroup(
+  store: Store,
+  id: string,
+  override?: GeometryOverride
+): GroupMembers | undefined {
   const surface = getSurfaceBlock(store);
   const group = surface?.getElementById(id);
   if (!surface || !(group instanceof GroupElementModel)) return;
   const seen = new Set<string>([id]);
   const shapes = new Map<string, ShapeElementModel>();
+  const parents = new Map<string, string[]>();
   const connectors: ConnectorElementModel[] = [];
   const bounds: ComponentBounds[] = [];
-  const visit = (parent: GroupElementModel, depth: number): boolean => {
-    if (depth > maxDepth || !parent.children) return false;
+  const visit = (parent: GroupElementModel, ancestors: string[]): boolean => {
+    if (ancestors.length > maxDepth || !parent.children) return false;
     for (const childId of parent.children.keys()) {
       if (seen.has(childId) || seen.size >= maxMembers + 1) return false;
       seen.add(childId);
       const child = surface.getElementById(childId);
       if (child instanceof GroupElementModel) {
-        if (!visit(child, depth + 1)) return false;
+        if (!visit(child, [...ancestors, childId])) return false;
       } else if (child instanceof ShapeElementModel) {
-        const bound = shapeBounds(child);
+        const bound = shapeBounds(child, geometryOf(child, override));
         if (!bound) return false;
         shapes.set(childId, child);
+        parents.set(childId, ancestors);
         bounds.push(bound);
       } else if (child instanceof ConnectorElementModel) {
         connectors.push(child);
@@ -143,10 +172,10 @@ function resolveGroup(store: Store, id: string): GroupMembers | undefined {
     }
     return true;
   };
-  if (!visit(group, 1) || !shapes.size) return;
+  if (!visit(group, [id]) || !shapes.size) return;
   const routed: GroupMembers['connectors'] = [];
   for (const edge of connectors) {
-    const points = edgePoints(edge, shapes);
+    const points = edgePoints(edge, shapes, override);
     if (!points) return;
     routed.push({ edge, points });
     for (const [x, y] of points) bounds.push({ x, y, width: 0, height: 0 });
@@ -163,6 +192,7 @@ function resolveGroup(store: Store, id: string): GroupMembers | undefined {
   return {
     group,
     shapes: [...shapes.values()],
+    parents,
     connectors: routed,
     memberCount: seen.size - 1,
     bounds: { x, y, width, height },
@@ -333,6 +363,200 @@ function plainLabel(shape: ShapeElementModel) {
   );
 }
 
+function geometryContext(
+  store: Store,
+  resolved: GroupMembers,
+  shape: ShapeElementModel
+) {
+  const surface = getSurfaceBlock(store);
+  const path = resolved.parents.get(shape.id);
+  if (
+    !surface ||
+    !path ||
+    !path.length ||
+    resolved.group.group ||
+    shape.isLocked() ||
+    shape.hidden ||
+    hasLabelBinding(store, shape.id) ||
+    (shape.text && !plainLabel(shape))
+  )
+    return undefined;
+  // The native group's bounds and attached connector endpoints can also
+  // change. Explicitly reject connections outside this selected canonical
+  // tree, and reject nested paths whose native grouping differs from the
+  // authored tree. Don't change an external neighbor even indirectly.
+  if (shape.group?.id !== path.at(-1)) return undefined;
+  for (const [index, id] of path.entries()) {
+    const parent = surface.getElementById(id);
+    if (
+      !(parent instanceof GroupElementModel) ||
+      parent.hidden ||
+      parent.group?.id !== path[index - 1]
+    )
+      return undefined;
+  }
+  const allowed = new Set(resolved.connectors.map(({ edge }) => edge));
+  const incident = new Map<string, ConnectorElementModel>();
+  for (const id of [shape.id, ...path]) {
+    for (const edge of surface.getConnectors(id)) {
+      if (
+        !allowed.has(edge) ||
+        edge.isLocked() ||
+        edge.hidden ||
+        ![
+          ConnectorMode.Straight,
+          ConnectorMode.Orthogonal,
+          ConnectorMode.Curve,
+        ].includes(edge.mode) ||
+        [edge.source.position, edge.target.position].some(
+          position =>
+            position !== undefined &&
+            (!isPoint(position) || position.some(n => n < 0 || n > 1))
+        ) ||
+        (edge.hasStoredLabel() &&
+          (!Array.isArray(edge.labelXYWH) ||
+            edge.labelXYWH.length !== 4 ||
+            !edge.labelXYWH.every(safeCoordinate) ||
+            !Number.isFinite(edge.labelOffset?.distance) ||
+            edge.labelOffset.distance < 0 ||
+            edge.labelOffset.distance > 1))
+      )
+        return undefined;
+      incident.set(edge.id, edge);
+    }
+  }
+  const { fontSize, fontFamily, fontStyle, fontWeight, padding } = shape;
+  if (
+    !Number.isFinite(fontSize) ||
+    fontSize < 1 ||
+    fontSize > 144 ||
+    ![fontFamily, fontStyle, fontWeight].every(
+      value => typeof value === 'string' && value.length <= 256
+    ) ||
+    !Array.isArray(padding) ||
+    padding.length !== 2 ||
+    !padding.every(
+      value => Number.isFinite(value) && value >= 0 && value <= 1000
+    )
+  )
+    return undefined;
+  // In case dimensions acquire a binding in later schema versions, fail
+  // closed on raw metadata rather than editing its fallback geometry.
+  if (store.spaceDoc.share.has(canvasBindingStorageKey)) {
+    const map = store.spaceDoc.getMap(canvasBindingStorageKey);
+    if (
+      ['x', 'y', 'xywh', 'width', 'height'].some(field =>
+        map.has(`shape-style:${shape.id}:${field}`)
+      )
+    )
+      return undefined;
+  }
+  return JSON.stringify([
+    shape.xywh,
+    shape.rotate,
+    shape.text?.toString(),
+    fontSize,
+    fontFamily,
+    fontStyle,
+    fontWeight,
+    padding,
+    shape.maxWidth,
+    shape.textResizing,
+    path,
+    [...incident.values()]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map(edge => [
+        edge.id,
+        edge.source,
+        edge.target,
+        edge.mode,
+        edge.waypoints,
+      ]),
+  ]);
+}
+
+function safeGeometry(bounds: ComponentBounds) {
+  const { x, y, width, height } = bounds;
+  return (
+    [x, y, x + width, y + height].every(safeCoordinate) &&
+    [width, height].every(
+      value => Number.isFinite(value) && value >= 10 && value <= maxExtent
+    )
+  );
+}
+
+/** Geometry uses the same native text-size normalization as the canvas
+ * resize handler. A speculative projection is checked before a real source
+ * write, without changing any Yjs state or projected labels. The native
+ * surface connector watcher recalculates eligible attached edges. */
+export function captureGroupGeometry(
+  store: Store,
+  groupId: string,
+  memberId: string
+) {
+  const resolved = resolveGroup(store, groupId);
+  const shape = resolved?.shapes.find(member => member.id === memberId);
+  const surface = getSurfaceBlock(store);
+  if (!resolved || !shape || !surface || store.readonly) return undefined;
+  const snapshot = geometryContext(store, resolved, shape);
+  if (!snapshot) return undefined;
+  const text = shape.text;
+  const expected: ComponentBounds = {
+    x: shape.x,
+    y: shape.y,
+    width: shape.w,
+    height: shape.h,
+  };
+  return {
+    expected,
+    write: (next: ComponentBounds) => {
+      const current = resolveGroup(store, groupId);
+      if (
+        store.readonly ||
+        getSurfaceBlock(store) !== surface ||
+        !current ||
+        current.group !== resolved.group ||
+        current.shapes.find(member => member.id === memberId) !== shape ||
+        shape.text !== text ||
+        geometryContext(store, current, shape) !== snapshot ||
+        !safeGeometry(next)
+      )
+        return false;
+      const changedSize =
+        next.width !== expected.width || next.height !== expected.height;
+      let bound = new Bound(next.x, next.y, next.width, next.height);
+      try {
+        // Moving alone must preserve the existing actual dimensions. Native
+        // resizing may increase a requested dimension to fit authored text.
+        if (changedSize) bound = normalizeShapeBound(shape, bound);
+      } catch {
+        return false;
+      }
+      if (
+        !safeGeometry({
+          x: bound.x,
+          y: bound.y,
+          width: bound.w,
+          height: bound.h,
+        }) ||
+        !resolveGroup(store, groupId, { memberId, bound })
+      )
+        return false;
+      const xywh = bound.serialize();
+      if (shape.xywh === xywh) return true;
+      store.captureSync();
+      try {
+        surface.updateElement(memberId, { xywh });
+      } catch {
+        return false;
+      } finally {
+        store.captureSync();
+      }
+      return shape.xywh === xywh;
+    },
+  };
+}
+
 export type ProjectedShape = {
   id: string;
   bounds: ComponentBounds;
@@ -348,6 +572,7 @@ export type ProjectedShape = {
   color: string;
   editable: boolean;
   styleFields: GroupShapeField[];
+  geometryEditable: boolean;
 };
 type ProjectedEdge = {
   id: string;
@@ -401,6 +626,7 @@ export function projectGroup(
       styleFields: groupShapeFields.filter(field =>
         canEditStyle(store, shape, field)
       ),
+      geometryEditable: !!geometryContext(store, resolved, shape),
     })),
     connectors: resolved.connectors.map(({ edge, points }) => ({
       id: edge.id,

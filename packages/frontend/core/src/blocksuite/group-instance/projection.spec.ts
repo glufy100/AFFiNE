@@ -6,6 +6,7 @@ import { getStoreManager } from '@affine/core/blocksuite/manager/store';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
   canvasBindingStorageKey,
+  ConnectorElementModel,
   ConnectorMode,
   GroupElementModel,
   ShapeElementModel,
@@ -23,6 +24,7 @@ import {
   insertGroupInstance,
 } from './model';
 import {
+  captureGroupGeometry,
   captureGroupLabel,
   captureGroupShapeProperty,
   inspectGroup,
@@ -234,6 +236,139 @@ describe('native synchronized component group', () => {
     shape.lock();
     expect(stroke?.write('#123456')).toBe(false);
     expect(projectGroup(source, id)?.shapes[0]?.styleFields).toEqual([]);
+  });
+
+  it('moves canonical shape geometry and reroutes its native internal connector without touching placements', async () => {
+    const { source, destination } = setup();
+    const { id, a, edge, shape, surface } = diagram(source);
+    const wire = surface.getElementById(edge);
+    if (!(wire instanceof ConnectorElementModel))
+      throw new Error('Missing connector');
+    await Promise.resolve();
+    expect(wire.absolutePath[0]?.[0]).toBeCloseTo(120);
+    const ref = {
+      workspaceId: source.workspace.id,
+      docId: source.id,
+      groupId: id,
+    };
+    expect(
+      insertGroupInstance(destination, ref, {
+        x: 10,
+        y: 20,
+        width: 480,
+        height: 320,
+      })
+    ).toBeTruthy();
+    expect(
+      insertGroupInstance(destination, ref, {
+        x: 580,
+        y: 20,
+        width: 500,
+        height: 320,
+      })
+    ).toBeTruthy();
+    const unchanged = Y.encodeStateAsUpdate(destination.spaceDoc);
+    const sourceBefore = Y.encodeStateAsUpdate(source.spaceDoc);
+    const capture = captureGroupGeometry(source, id, a);
+    expect(capture?.expected).toEqual({ x: 20, y: 20, width: 100, height: 70 });
+    expect(capture?.write({ x: 100_000, y: 20, width: 100, height: 70 })).toBe(
+      false
+    );
+    expect(capture?.write({ x: 20, y: 20, width: 9, height: 70 })).toBe(false);
+    expect(
+      capture?.write({ x: 1_000_000, y: 20, width: 100, height: 70 })
+    ).toBe(false);
+    expect(Y.encodeStateAsUpdate(source.spaceDoc)).toEqual(sourceBefore);
+    expect(capture?.write({ x: 40, y: 30, width: 100, height: 70 })).toBe(true);
+    await Promise.resolve();
+    expect(shape.xywh).toBe('[40,30,100,70]');
+    expect(wire.absolutePath[0]?.[0]).toBeCloseTo(140);
+    expect(wire.absolutePath[0]?.[1]).toBeCloseTo(65);
+    expect(wire.source.id).toBe(a);
+    expect(projectGroup(source, id)?.connectors[0]?.points[0]).toEqual([
+      140, 65,
+    ]);
+    expect(Y.encodeStateAsUpdate(destination.spaceDoc)).toEqual(unchanged);
+    expect(capture?.write({ x: 50, y: 30, width: 100, height: 70 })).toBe(
+      false
+    );
+  });
+
+  it('resizes an authored unlabeled native shape through the normalizer and rejects stale connections', async () => {
+    const { source } = setup();
+    const surface = getSurfaceBlock(source);
+    if (!surface) throw new Error('Missing canvas');
+    const a = surface.addElement({
+      type: 'shape',
+      shapeType: ShapeType.Rect,
+      xywh: '[20,20,100,70]',
+    });
+    const b = addShape(source, 260, 'Switch');
+    const edge = surface.addElement({
+      type: 'connector',
+      mode: ConnectorMode.Straight,
+      source: { id: a, position: [1, 0.5] },
+      target: { id: b, position: [0, 0.5] },
+    });
+    const id = surface.addElement({
+      type: 'group',
+      title: 'Lab',
+      children: { [a]: true, [b]: true, [edge]: true },
+    });
+    const shape = surface.getElementById(a);
+    if (!(shape instanceof ShapeElementModel)) throw new Error('Missing shape');
+    const capture = captureGroupGeometry(source, id, a);
+    expect(capture?.write({ x: 30, y: 25, width: 180, height: 120 })).toBe(
+      true
+    );
+    await Promise.resolve();
+    expect(shape.xywh).toBe('[30,25,180,120]');
+    expect(
+      projectGroup(source, id)?.shapes.find(member => member.id === a)?.bounds
+    ).toEqual({ x: 30, y: 25, width: 180, height: 120 });
+    const stale = captureGroupGeometry(source, id, a);
+    const neighbor = addShape(source, 600, 'External');
+    const external = surface.addElement({
+      type: 'connector',
+      mode: ConnectorMode.Straight,
+      source: { id: a, position: [1, 0.5] },
+      target: { id: neighbor, position: [0, 0.5] },
+    });
+    expect(stale?.write({ x: 35, y: 25, width: 180, height: 120 })).toBe(false);
+    expect(captureGroupGeometry(source, id, a)).toBeUndefined();
+    expect(
+      projectGroup(source, id)?.shapes.find(member => member.id === a)
+        ?.geometryEditable
+    ).toBe(false);
+    surface.deleteElement(external);
+    const locked = captureGroupGeometry(source, id, a);
+    const wire = surface.getElementById(edge);
+    if (!(wire instanceof ConnectorElementModel))
+      throw new Error('Missing connector');
+    wire.lock();
+    expect(locked?.write({ x: 35, y: 25, width: 180, height: 120 })).toBe(
+      false
+    );
+    expect(captureGroupGeometry(source, id, a)).toBeUndefined();
+    expect(shape.xywh).toBe('[30,25,180,120]');
+  });
+
+  it('refuses geometry edits when the canonical shape text binding or group changes', () => {
+    const { source } = setup();
+    const { id, a, shape, group } = diagram(source);
+    const before = captureGroupGeometry(source, id, a);
+    const map = source.spaceDoc.getMap(canvasBindingStorageKey);
+    map.set('shape-label:' + a, 'malformed');
+    expect(before?.write({ x: 40, y: 20, width: 100, height: 70 })).toBe(false);
+    expect(captureGroupGeometry(source, id, a)).toBeUndefined();
+    map.delete('shape-label:' + a);
+    const stale = captureGroupGeometry(source, id, a);
+    shape.text?.insert(0, 'Changed ');
+    expect(stale?.write({ x: 40, y: 20, width: 100, height: 70 })).toBe(false);
+    const after = captureGroupGeometry(source, id, a);
+    group.children.delete(a);
+    expect(after?.write({ x: 40, y: 20, width: 100, height: 70 })).toBe(false);
+    expect(shape.xywh).toBe('[20,20,100,70]');
   });
 
   it('rejects unsupported/missing children and external route endpoints, never touches neighbors', () => {

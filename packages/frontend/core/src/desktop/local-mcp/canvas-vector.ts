@@ -40,6 +40,7 @@ import {
   connectorCrossingPaths,
   ConnectorElementModel,
   ConnectorMode,
+  GroupElementModel,
   NoteDisplayMode,
   PointStyle,
   ShapeElementModel,
@@ -555,6 +556,32 @@ export function vectorDiagram(
     }
   }
   for (const el of surface.elementModels) {
+    if (el instanceof GroupElementModel) {
+      const title = el.displayTitle;
+      const { x, y, w } = el;
+      if (title && [x, y, w].every(Number.isFinite)) {
+        const width = Math.min(480, Math.max(80, w));
+        const labelBox = { x, y: y - 24, width, height: 24 };
+        if (visible(labelBox)) {
+          include(x, y - 24);
+          include(x + width, y);
+          append(
+            shapes,
+            'text',
+            {
+              x,
+              y: y - 6,
+              'font-size': 14,
+              'font-weight': 600,
+              fill: ink,
+              'data-element-id': el.id,
+            },
+            title.slice(0, Math.floor(width / 7))
+          );
+        }
+      }
+      continue;
+    }
     if (el.type === 'connector' || el.type === 'group') continue;
     const box = { x: el.x, y: el.y, width: el.w, height: el.h };
     const { x, y, width: w, height: h } = box;

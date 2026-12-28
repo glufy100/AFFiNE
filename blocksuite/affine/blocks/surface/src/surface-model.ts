@@ -1,6 +1,8 @@
 import {
   type ConnectorElementModel,
   hasBoundCanvasStyle,
+  hasBoundGroupTitle,
+  MindmapElementModel,
   type SurfaceElementModelMap,
 } from '@blocksuite/affine-model';
 import { DisposableGroup } from '@blocksuite/global/disposable';
@@ -232,6 +234,11 @@ export class SurfaceBlockModel extends BaseSurfaceModel {
       if (model && isGfxGroupCompatibleModel(model)) {
         stack.push(...model.childIds);
       }
+      const group = this.getGroup(id);
+      if (group instanceof MindmapElementModel) {
+        const subtree = group.nodeMap.get(id);
+        if (subtree) stack.push(...subtree.children.map(node => node.id));
+      }
       stack.push(...this.getConnectors(id).map(connector => connector.id));
     }
     return [...closure];
@@ -268,6 +275,13 @@ export class SurfaceBlockModel extends BaseSurfaceModel {
     ) {
       throw new Error('Edit the linked canvas style at its source.');
     }
+    if (
+      element?.type === 'group' &&
+      'title' in props &&
+      hasBoundGroupTitle(this.store.spaceDoc, id)
+    ) {
+      throw new Error('Edit the linked group title at its source.');
+    }
     super.updateElement(id, props);
   }
 
@@ -275,10 +289,11 @@ export class SurfaceBlockModel extends BaseSurfaceModel {
     return !this.checkDeletion([id]);
   }
 
-  override deleteElement(id: string) {
-    const reason = this.checkDeletion([id]);
+  override deleteElements(ids: readonly string[]) {
+    const closure = this.deletionClosure(ids);
+    const reason = this.checkDeletion(closure);
     if (reason) throw new Error(reason);
-    super.deleteElement(id);
+    super.deleteElements(closure);
   }
 
   override getElementsByType<K extends keyof SurfaceElementModelMap>(

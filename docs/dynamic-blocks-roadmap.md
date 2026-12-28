@@ -69,6 +69,16 @@
 - Build stable et TypeScript passent. Les tests de groupe et de tâche passent sous Chromium et WebKit; les tests de styles de formes et connecteurs passent sous Chromium et WebKit. Les scénarios historiques de listes, paragraphes, Gantt et autorité de base continuent de passer.
 - Restent les verrous de texte enrichi/table natifs (pas d'exposition prématurée), la synchronisation native des espaces réseau avec modèle de conflit, les autres types de diagrammes et propriétés avancées, puis les builds et contrôles physiques multi-plateformes.
 
+## Cinquième lot : relations stables et autres propriétés natives
+
+- Textes et cellules de tableau natif : nouvelle restriction facultative **source originale seule** en espace local. L'original reste éditable, les projections liées deviennent en lecture seule (texte, tableau, Gantt, graphique Data). Récupération depuis la source. Ce n'est pas encore une autorité exclusive choisissable depuis n'importe quelle représentation pour le texte riche.
+- Graphiques liés à un tableau : l'édition passe désormais par le même adaptateur typé, contrôle des autorisations et de l'identité de cellule, sans réécrire aveuglément le contenu.
+- Les instances de groupes permettent de modifier la géométrie des formes source dans une portée bornée. Le moteur natif recalcule les connecteurs et les autres instances, et le placement de l'instance reste indépendant. Les dépendances externes non prises en charge et les connecteurs verrouillés bloquent cette action.
+- Titres de groupe dynamiques et édition via la cellule canonique. Protection structurelle des cartes mentales : suppression atomique d'une branche et de ses connecteurs, refuse les liaisons non libérées.
+- Relation base native → tableur épinglée par identifiants de lignes et propriétés, et non par position dans la base : le tri ne change pas la source logique. Lecture autorisée et calculs sans copie, références manquantes explicites. Première version créée via MCP, utilisée dans les différents modes ; écriture bidirectionnelle typée et sélecteur natif restent à ajouter.
+- MCP : inspection et modification d'autorité des tâches locales, récupération, outils de relation épinglée et titres de groupe, découverte adaptée aux droits. Les anciens liens positionnels restent compatibles.
+- TypeScript, build web stable et scénarios réels validés : source native de texte/tableau, géométrie et titre des groupes, projection épinglée et actualisation du dashboard sur Chromium et WebKit. Les limites de création MCP, écriture épinglée en lecture seule et source exclusive native seulement pour texte/tableau restent explicites.
+
 ## Étapes
 
 1. Contrat commun des sources et champs typés, identifiants stables, graphe acyclique et projections autorisées. Réutiliser les mécanismes existants ; éviter un deuxième moteur de formules. Aucune fuite des données dans les pages partagées.

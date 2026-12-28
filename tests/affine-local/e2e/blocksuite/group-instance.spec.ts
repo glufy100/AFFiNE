@@ -7,7 +7,10 @@ import {
   clickNewPageButton,
   waitForEditorLoad,
 } from '@affine-test/kit/utils/page-logic';
-import type { ShapeElementModel } from '@blocksuite/affine/model';
+import type {
+  ConnectorElementModel,
+  ShapeElementModel,
+} from '@blocksuite/affine/model';
 import { expect, type Page } from '@playwright/test';
 
 async function newCanvas(page: Page, title: string) {
@@ -18,7 +21,7 @@ async function newCanvas(page: Page, title: string) {
   return page.url();
 }
 
-test('two linked group instances share canonical label and style edits and clear the projection when the source is trashed', async ({
+test('two linked group instances share canonical label, style and geometry edits and clear the projection when the source is trashed', async ({
   page,
   context,
 }) => {
@@ -60,7 +63,7 @@ test('two linked group instances share canonical label and style edits and clear
       title: 'Lab components',
       children: { [a]: true, [b]: true, [link]: true },
     });
-    return { group, shape: a, doc: surface.store.id };
+    return { group, shape: a, edge: link, doc: surface.store.id };
   });
 
   const destination = await newCanvas(page, 'Lab component destination');
@@ -187,32 +190,82 @@ test('two linked group instances share canonical label and style edits and clear
     instances.locator('svg.projection rect[fill="#123456"]')
   ).toHaveCount(2);
 
+  // Change the source's geometry without resizing the two placed instances.
+  // The connector follows the moved endpoint using its native store watcher.
+  const placementBounds = () =>
+    instances.evaluateAll(elements =>
+      elements
+        .map(
+          element =>
+            (element as HTMLElement & { model: { props: { xywh: string } } })
+              .model.props.xywh
+        )
+        .sort()
+    );
+  const originalPlacements = await placementBounds();
+  await first
+    .getByRole('button', { name: 'Edit source geometry', exact: true })
+    .click();
+  await first
+    .getByRole('button', { name: 'Updated router', exact: true })
+    .click();
+  for (const [name, value] of [
+    ['Source X', '1420'],
+    ['Source Y', '530'],
+    ['Source width', '170'],
+    ['Source height', '120'],
+  ] as const) {
+    await first.getByRole('spinbutton', { name, exact: true }).fill(value);
+  }
+  await first.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(
+    instances.locator(
+      'svg.projection rect[fill="#123456"][x="1420"][y="530"][width="170"][height="120"]'
+    )
+  ).toHaveCount(2);
+  await expect(
+    instances.locator('svg.projection polyline[points="1590,590 1600,550"]')
+  ).toHaveCount(2);
+  expect(await placementBounds()).toEqual(originalPlacements);
+
   // Read the canonical fixture in a separate same-workspace tab. The
   // production picker/edit path above never copies the source payload.
   const originalTab = await context.newPage();
   await originalTab.goto(original);
   await expect(originalTab.locator('affine-edgeless-root')).toBeVisible();
   const readOriginal = () =>
-    originalTab.evaluate(id => {
-      const model = document
-        .querySelector('affine-edgeless-root')
-        ?.surfaceBlockModel?.getElementById(id) as ShapeElementModel | null;
+    originalTab.evaluate(({ shape, edge }) => {
+      const surface = document.querySelector(
+        'affine-edgeless-root'
+      )?.surfaceBlockModel;
+      const model = surface?.getElementById(shape) as ShapeElementModel | null;
+      const connector = surface?.getElementById(
+        edge
+      ) as ConnectorElementModel | null;
       return (
-        model && {
+        model &&
+        connector && {
           label: model.text?.toString(),
           fill: model.fillColor,
           filled: model.filled,
           stroke: model.strokeColor,
           width: model.strokeWidth,
+          xywh: model.xywh,
+          wireStart: [
+            connector.absolutePath[0]?.[0],
+            connector.absolutePath[0]?.[1],
+          ],
         }
       );
-    }, fixture.shape);
+    }, fixture);
   await expect.poll(readOriginal).toEqual({
     label: 'Updated router',
     fill: '#123456',
     filled: true,
     stroke: '#abcdef',
     width: 7,
+    xywh: '[1420,530,170,120]',
+    wireStart: [1590, 590],
   });
   await page.reload();
   await expect(page.locator('affine-edgeless-root')).toBeVisible();
@@ -228,6 +281,12 @@ test('two linked group instances share canonical label and style edits and clear
   await expect(
     instances.locator('svg.projection rect[fill="#123456"][stroke="#abcdef"]')
   ).toHaveCount(2);
+  await expect(
+    instances.locator(
+      'svg.projection rect[fill="#123456"][x="1420"][y="530"][width="170"][height="120"]'
+    )
+  ).toHaveCount(2);
+  expect(await placementBounds()).toEqual(originalPlacements);
   expect(page.url()).toBe(destination);
 
   // Move only the fictitious source page into the trash through the real

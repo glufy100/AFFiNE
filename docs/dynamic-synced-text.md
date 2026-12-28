@@ -14,8 +14,9 @@ captured identities, and the expected original value must still match. The
 adapter patches only the changed text range, retaining marks on untouched
 characters, and preserves native undo boundaries. Checking a synced todo
 updates the original list's checked property after equivalent permission,
-identity and expected-value validation. No lock or new independent data store
-is introduced.
+identity and expected-value validation. In local workspaces the checked property
+can additionally select one source-of-truth representation; this policy does not
+create an independent copy of the task. See dynamic-todo-authority.md.
 
 If a source changes concurrently, an authorized editor can refresh the latest
 value without overwriting it. A failed authorization discards the pending
@@ -23,7 +24,7 @@ edit and does not restore cached source text. Native block replacement or
 switching the selected source invalidates old edits, even if they had exactly
 the same visible value. Unavailable source behavior remains unchanged.
 
-Source-exclusive locks are intentionally not enabled for these objects: native
+Source-exclusive locks remain intentionally unavailable for text and simple-table values (apart from the separate local todo checked property): native
 rich-text/inline editing, structural split/merge, paste, row/column actions,
 undo, and remote mutations need comprehensive coverage before an exclusive
 writer can be guaranteed. This is a plain-text projection, not a complete

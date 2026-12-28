@@ -292,8 +292,17 @@ describe('local MCP', () => {
     ).toBeUndefined();
     expect(
       parseCall('place_canvas_group_instance', args, { ...read, create: true })
-        ?.permission
-    ).toBe('create');
+    ).toBeUndefined();
+    expect(
+      parseCall('place_canvas_group_instance', args, {
+        ...read,
+        create: true,
+        edit: true,
+      })
+    ).toMatchObject({
+      permission: 'create',
+      requiredGrants: ['create', 'edit'],
+    });
     expect(
       parseCall(
         'place_canvas_group_instance',
@@ -301,6 +310,83 @@ describe('local MCP', () => {
         { ...read, create: true, edit: true }
       )
     ).toBeUndefined();
+  });
+
+  it('hides local-only authorities in synced discovery and validates real todo/group/pinned relation schemas', () => {
+    const all = { create: true, edit: true, delete: true };
+    const names = describeTools(all, true).map(t => t.name);
+    for (const name of [
+      'inspect_todo_representation',
+      'change_todo_representation',
+      'list_todo_authorities',
+      'recover_todo_authority',
+      'inspect_database_representation',
+      'change_database_representation',
+      'list_database_authorities',
+      'recover_database_authority',
+    ])
+      expect(names).not.toContain(name);
+    const task = {
+      docId: 'D',
+      representation: { kind: 'linked', blockId: 'L' },
+    };
+    expect(
+      parseCall('inspect_todo_representation', task, read)?.permission
+    ).toBe('read');
+    expect(
+      parseCall('inspect_todo_representation', task, read, true)
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_todo_representation',
+        { ...task, action: 'write', checked: true },
+        all
+      )?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_todo_representation',
+        { ...task, action: 'write', checked: 'yes' },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_todo_representation',
+        {
+          ...task,
+          representation: { ...task.representation, writer: 'fake' },
+          action: 'select_authority',
+        },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'inspect_cell_representation',
+        { docId: 'D', representation: { kind: 'group', elementId: 'G' } },
+        read
+      )?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'batch_spreadsheet',
+        {
+          docId: 'D',
+          operations: [
+            {
+              kind: 'link',
+              range: 'A1:A3',
+              sourceDocId: 'D',
+              databaseId: 'DB',
+              rowIds: ['R1', 'R2'],
+              columns: ['C'],
+            },
+          ],
+        },
+        all
+      )?.permission
+    ).toBe('edit');
   });
 
   it('keeps creation, editing and deletion independent in discovery and execution', () => {

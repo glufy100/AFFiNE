@@ -6,6 +6,7 @@ import {
   canvasStyleBindingKey,
   type CanvasStyleField,
   ConnectorElementModel,
+  GroupElementModel,
   parseCanvasStyleValue,
   rawCanvasBindingElementId,
   ShapeElementModel,
@@ -36,6 +37,7 @@ import {
   shapeStyleBindings,
 } from './live-values';
 import { address, calculateSheet, coordinates, type SheetMap } from './model';
+import { pinnedDatabaseProjection } from './pinned-database-projection';
 import { editSheet } from './sheet-history';
 import { cellAt, contains, merges, region, writePolicy } from './sheet-layout';
 
@@ -108,9 +110,10 @@ function createBinding(
     generation = 0,
     previous = '',
     dirty = false;
-  type BoundLabelElement = ShapeElementModel | ConnectorElementModel;
+  type StyledElement = ShapeElementModel | ConnectorElementModel;
+  type BoundLabelElement = StyledElement | GroupElementModel;
   const projectedLabels = new Set<BoundLabelElement>();
-  const projectedStyles = new Set<BoundLabelElement>();
+  const projectedStyles = new Set<StyledElement>();
   const editableSources = new Set<string>();
   function target(
     cell: string,
@@ -278,13 +281,13 @@ function createBinding(
       return true;
     },
   });
-  function styleFields(model: BoundLabelElement): readonly CanvasStyleField[] {
+  function styleFields(model: StyledElement): readonly CanvasStyleField[] {
     return model instanceof ConnectorElementModel
       ? ['strokeWidth', 'stroke']
       : ['strokeWidth', 'strokeColor', 'fillColor'];
   }
   function applyStyle(
-    model: BoundLabelElement,
+    model: StyledElement,
     field: CanvasStyleField,
     bound: boolean,
     value?: number | string,
@@ -313,7 +316,7 @@ function createBinding(
       }
     }
   }
-  function clearStyle(model: BoundLabelElement) {
+  function clearStyle(model: StyledElement) {
     for (const field of styleFields(model)) applyStyle(model, field, false);
   }
   function clearCanvasLabels() {
@@ -330,7 +333,8 @@ function createBinding(
     const sources = new Map<string, (cell: string) => string>(),
       cells = new Map<string, string>(),
       issues: string[] = [],
-      inaccessibleIssues = new Set<number>();
+      inaccessibleIssues = new Set<number>(),
+      referenceErrors = new Set<string>();
     for (const [id, source] of handles)
       sources.set(
         id,
@@ -347,6 +351,32 @@ function createBinding(
           50000
       ) {
         issues.push('Invalid or oversized link ' + link.range);
+        continue;
+      }
+      // Presence (even malformed metadata) chooses pinned semantics.
+      // Never reinterpret a broken pinned relation as a positional one.
+      if (Object.hasOwn(link, 'rowIds')) {
+        const projection = pinnedDatabaseProjection(
+          source,
+          link,
+          target.b.column - target.a.column + 1,
+          target.b.row - target.a.row + 1
+        );
+        if (projection.broken) {
+          if (!source) inaccessibleIssues.add(issues.length);
+          issues.push('Unavailable pinned database source for ' + link.range);
+        }
+        for (let row = target.a.row; row <= target.b.row; row++) {
+          for (let col = target.a.column; col <= target.b.column; col++) {
+            const key = address(row, col);
+            const result = projection.read(
+              row - target.a.row,
+              col - target.a.column
+            );
+            cells.set(key, result.value);
+            if (result.missing) referenceErrors.add(key);
+          }
+        }
         continue;
       }
       const area = link.sourceRange ? region(link.sourceRange) : undefined;
@@ -416,7 +446,9 @@ function createBinding(
           : binding.kind === 'connector' &&
               model instanceof ConnectorElementModel
             ? model
-            : undefined;
+            : binding.kind === 'group' && model instanceof GroupElementModel
+              ? model
+              : undefined;
       if (!element) {
         issues.push('Missing bound ' + binding.kind + ' ' + id);
         continue;
@@ -466,7 +498,7 @@ function createBinding(
       ...connectorStyleBindings(map),
       ...shapeStyleBindings(map),
     ]);
-    const styled = new Set<BoundLabelElement>();
+    const styled = new Set<StyledElement>();
     // Scan reference keys, not every primitive on a large canvas.
     const styleIds = new Set([...projectedStyles].map(model => model.id));
     for (const key of map.keys()) {
@@ -544,7 +576,14 @@ function createBinding(
       if (!styled.has(model)) clearStyle(model);
     projectedStyles.clear();
     for (const model of styled) projectedStyles.add(model);
-    publish(map, { cells, sources, issues, charts, inaccessibleIssues });
+    publish(map, {
+      cells,
+      sources,
+      issues,
+      charts,
+      inaccessibleIssues,
+      referenceErrors,
+    });
   }
   function reset() {
     for (const fn of closeHandles) fn();

@@ -670,8 +670,12 @@ export class SurfaceBlockModel extends BlockModel<SurfaceBlockProps> {
     parentGroup = parentGroup ?? this.getGroup(element.id);
 
     if (parentGroup && !deleteElementIds.has(parentGroup.id)) {
-      // oxlint-disable-next-line unicorn/prefer-dom-node-remove
-      parentGroup.removeChild(element);
+      if (parentGroup instanceof GfxGroupLikeElementModel) {
+        parentGroup.removeChildForDeletion(element);
+      } else {
+        // oxlint-disable-next-line unicorn/prefer-dom-node-remove
+        parentGroup.removeChild(element);
+      }
     }
   }
 
@@ -763,25 +767,29 @@ export class SurfaceBlockModel extends BlockModel<SurfaceBlockProps> {
   }
 
   deleteElement(id: string) {
+    this.deleteElements([id]);
+  }
+
+  deleteElements(ids: readonly string[]) {
     if (this.store.readonly) {
       throw new Error('Cannot remove element in readonly mode');
     }
 
-    if (!this.hasElementById(id)) {
-      return;
-    }
+    if (!ids.some(id => this.hasElementById(id))) return;
 
     measureOperation('edgeless:delete-element', () => {
       const deleteElementIds = new Set<string>();
       const orderedDeleteIds: string[] = [];
       const deleteBlockIds = new Set<string>();
 
-      this._collectElementsToDelete(
-        id,
-        deleteElementIds,
-        orderedDeleteIds,
-        deleteBlockIds
-      );
+      for (const id of ids) {
+        this._collectElementsToDelete(
+          id,
+          deleteElementIds,
+          orderedDeleteIds,
+          deleteBlockIds
+        );
+      }
 
       if (orderedDeleteIds.length === 0) {
         return;

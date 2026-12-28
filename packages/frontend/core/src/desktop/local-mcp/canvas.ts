@@ -74,7 +74,11 @@ function hasBoundLabel(store: Store, id: string) {
   const map = spreadsheetMap(store.spaceDoc);
   // Even malformed or over-limit metadata must be explicitly unlinked
   // before deleting the element; never create a dangling authority owner.
-  return map.has('shape-label:' + id) || map.has('connector-label:' + id);
+  return (
+    map.has('shape-label:' + id) ||
+    map.has('connector-label:' + id) ||
+    map.has('group-label:' + id)
+  );
 }
 function requireUnboundLabel(store: Store, id: string) {
   if (hasBoundLabel(store, id))
@@ -168,9 +172,13 @@ export function canvasTool(
       lockedBySelf: el.lockedBySelf,
       hidden: el.hidden,
       title: el instanceof GroupElementModel ? el.title.toString() : undefined,
+      displayTitle:
+        el instanceof GroupElementModel ? el.displayTitle : undefined,
       text: el.yMap.get('text')?.toString(),
       liveLabel:
-        el instanceof ShapeElementModel || el instanceof ConnectorElementModel
+        el instanceof ShapeElementModel ||
+        el instanceof ConnectorElementModel ||
+        el instanceof GroupElementModel
           ? el.liveLabel
           : undefined,
       labelBinding:
@@ -462,6 +470,7 @@ export function canvasTool(
           ].some(v => v !== undefined)
         )
           throw new McpError('Groups support only a name and lock state.');
+        if (text !== undefined) requireUnboundLabel(store, elementId);
         store.transact(() => {
           if (text !== undefined)
             surface.updateElement(elementId, { title: new YText(text) });

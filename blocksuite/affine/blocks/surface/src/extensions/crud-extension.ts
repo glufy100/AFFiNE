@@ -1,5 +1,6 @@
 import {
   hasBoundCanvasStyle,
+  hasBoundGroupTitle,
   type SurfaceElementModelMap,
 } from '@blocksuite/affine-model';
 import {
@@ -134,6 +135,12 @@ export class EdgelessCRUDExtension extends Extension {
           id,
           Object.keys(props)
         )
+      )
+        return;
+      if (
+        element.type === 'group' &&
+        'title' in props &&
+        hasBoundGroupTitle(this.std.store.spaceDoc, id)
       )
         return;
       const key = getLastPropsKey(element.type, {

@@ -3,6 +3,7 @@ import {
   colors,
   type DashboardData,
   dashboardRows,
+  dashboardTileIncomplete,
   defaultTiles,
   pointsFor,
 } from '@affine/core/blocksuite/linked-data/dashboard-data';
@@ -16,6 +17,7 @@ import type { LinkedDataModel } from '@affine/core/blocksuite/linked-data/model'
 import { renderChart } from '@affine/core/components/spreadsheet/chart-image';
 import { hasSpreadsheetCells } from '@affine/core/components/spreadsheet/model';
 import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
+import { I18n } from '@affine/i18n';
 import type {
   DatabaseBlockModel,
   TableBlockModel,
@@ -235,7 +237,7 @@ export function drawLinkedView(
     return finish();
   }
   const data = sheetDashboard
-    ? readDashboardSheet(sheetDashboard)
+    ? readDashboardSheet(sheetDashboard, sheetDashboard.id === view.store.id)
     : tableDashboard
       ? tableData(block as TableBlockModel)
       : db
@@ -327,7 +329,15 @@ export function drawLinkedView(
         tile.title ||
         [label(tile.operation), field, group].filter(Boolean).join(' · ');
       const points = pointsFor(tile, rows);
-      if (field === undefined || group === undefined || !points.length) {
+      if (dashboardTileIncomplete(tile, data, rows, filter)) {
+        warnings.push({
+          elementId: view.id,
+          code: 'PINNED_REFERENCE_UNAVAILABLE',
+        });
+        message(
+          title + ' · ' + I18n['com.affine.spreadsheet.pinned-incomplete']()
+        );
+      } else if (field === undefined || group === undefined || !points.length) {
         message(
           title +
             ' · ' +

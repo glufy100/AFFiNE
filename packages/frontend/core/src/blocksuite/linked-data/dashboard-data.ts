@@ -3,6 +3,7 @@ import type { Order } from './model';
 export type DashboardData = {
   fields: { id: string; name: string }[];
   rows: Map<string, string>[];
+  referenceErrors?: Map<Map<string, string>, Set<string>>;
 };
 export const operations = [
   'count',
@@ -85,8 +86,10 @@ export function dashboardRows(
   const rows = data.rows.filter(
     row =>
       !needle ||
-      Array.from(row.values()).some(value =>
-        value.toLocaleLowerCase().includes(needle)
+      Array.from(row.entries()).some(
+        ([field, value]) =>
+          !data.referenceErrors?.get(row)?.has(field) &&
+          value.toLocaleLowerCase().includes(needle)
       )
   );
   if (key && (order === 'asc' || order === 'desc')) {
@@ -100,6 +103,34 @@ export function dashboardRows(
     );
   }
   return rows;
+}
+
+/** A metric with relevant unavailable pinned data may be incomplete.
+ * Suppress it rather than present a plausible partial total. An unrelated
+ * broken column does not suppress independently valid metrics. */
+export function dashboardTileIncomplete(
+  tile: Tile,
+  data: DashboardData,
+  rows: DashboardData['rows'],
+  filter: string
+) {
+  if (!data.referenceErrors?.size) return false;
+  const visible = new Set(rows);
+  if (filter.trim()) {
+    for (const [row, errors] of data.referenceErrors)
+      if (errors.size && !visible.has(row)) return true;
+  }
+  return rows.some(row => {
+    const errors = data.referenceErrors?.get(row);
+    if (!errors?.size) return false;
+    if (tile.display !== 'metric' && errors.has(tile.group)) return true;
+    if (tile.operation !== 'count') return errors.has(tile.field);
+    // Count refers to rows. A row containing only missing references has
+    // no confirmed observation; a different populated field can confirm it.
+    return [...row.entries()].every(
+      ([field, value]) => errors.has(field) || !value.trim()
+    );
+  });
 }
 
 // Aggregate each group once, ignoring blanks and formula errors for numerical

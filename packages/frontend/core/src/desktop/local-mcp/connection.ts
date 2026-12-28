@@ -170,6 +170,8 @@ class Connection {
             call.name === 'bind_shape_property' ||
             call.name === 'change_database_representation' ||
             call.name === 'recover_database_authority' ||
+            call.name === 'change_todo_representation' ||
+            call.name === 'recover_todo_authority' ||
             call.name === 'place_canvas_group_instance' ||
             call.name === 'create_report_template' ||
             call.name === 'change_cell_representation') &&

@@ -502,6 +502,13 @@ export abstract class GfxGroupLikeElementModel<
    */
   abstract removeChild(element: GfxCompatibleInterface): void;
 
+  /** Remove membership during a surface deletion that already owns the
+   * complete deletion set. Special groups can avoid recursive deletion. */
+  removeChildForDeletion(element: GfxCompatibleInterface) {
+    // oxlint-disable-next-line unicorn/prefer-dom-node-remove
+    this.removeChild(element);
+  }
+
   /**
    * Set the new value of the childIds
    * @param value the new value of the childIds

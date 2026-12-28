@@ -81,6 +81,7 @@ it('uses remapped primitive and database IDs while preserving external bindings 
     A2: 'router',
     B2: '=A2',
     'shape-label:old-shape': own('original'),
+    'group-label:old-group': own('original'),
     'shape-style:old-shape:fillColor': own('original'),
     'shape-style:old-shape:strokeColor': own('external'),
     'shape-style:old-shape:stroke': own('original'),
@@ -94,6 +95,7 @@ it('uses remapped primitive and database IDs while preserving external bindings 
       sourceDocId: 'original',
       databaseId: 'old-db',
       columns: ['column'],
+      rowIds: ['old-row', 'missing-row'],
     }),
     'link:C1:C2': JSON.stringify({
       range: 'C1:C2',
@@ -120,13 +122,19 @@ it('uses remapped primitive and database IDs while preserving external bindings 
         ? 'new-shape'
         : kind === 'connector' && id === 'old-wire'
           ? 'new-wire'
-          : undefined,
-    new Map([['old-db', 'new-db']])
+          : kind === 'group' && id === 'old-group'
+            ? 'new-group'
+            : undefined,
+    new Map([
+      ['old-db', 'new-db'],
+      ['old-row', 'new-row'],
+    ])
   );
   expect(result).toMatchObject({
     A2: 'router',
     B2: '=A2',
     'shape-label:new-shape': own('copy'),
+    'group-label:new-group': own('copy'),
     'shape-style:new-shape:fillColor': own('copy'),
     'shape-style:new-shape:strokeColor': own('external'),
     'connector-label:new-wire': own('external'),
@@ -144,6 +152,7 @@ it('uses remapped primitive and database IDs while preserving external bindings 
     sourceDocId: 'copy',
     databaseId: 'new-db',
     columns: ['column'],
+    rowIds: ['new-row', 'missing-clone-row:missing-row'],
   });
   expect(JSON.parse(result?.['chart:own'] ?? '{}')).toMatchObject({
     options: { sourceDocId: 'copy' },

@@ -1,9 +1,20 @@
+import {
+  assignNativeSourceLock,
+  type NativeSourceField,
+  nativeSourceLocked,
+  nativeSourceText,
+} from '@blocksuite/affine-model';
 import type {
   AffineInlineEditor,
   AffineTextAttributes,
 } from '@blocksuite/affine-shared/types';
 import { WithDisposable } from '@blocksuite/global/lit';
-import { ShadowlessElement } from '@blocksuite/std';
+import { LockIcon } from '@blocksuite/icons/lit';
+import {
+  type BlockComponent,
+  ConfigExtensionFactory,
+  ShadowlessElement,
+} from '@blocksuite/std';
 import {
   type AttributeRenderer,
   InlineEditor,
@@ -12,10 +23,10 @@ import {
   type InlineRangeProvider,
   type VLine,
 } from '@blocksuite/std/inline';
-import type { DeltaInsert } from '@blocksuite/store';
+import type { BlockModel, DeltaInsert } from '@blocksuite/store';
 import { Text } from '@blocksuite/store';
 import { effect, signal } from '@preact/signals-core';
-import { css, html, type TemplateResult } from 'lit';
+import { css, html, nothing, type TemplateResult } from 'lit';
 import { property, query } from 'lit/decorators.js';
 import { classMap } from 'lit/directives/class-map.js';
 import * as Y from 'yjs';
@@ -27,6 +38,12 @@ import { getPrefixText } from './utils.js';
 interface RichTextStackItem {
   meta: Map<'richtext-v-range', InlineRange | null>;
 }
+
+export const nativeSourceAuthorityConfig = ConfigExtensionFactory<{
+  releaseLabel(): string;
+  sourceLabel(): string;
+  authorize(model: BlockModel): Promise<boolean>;
+}>('native-source-authority-config');
 
 export class RichText extends WithDisposable(ShadowlessElement) {
   static override styles = css`
@@ -48,6 +65,31 @@ export class RichText extends WithDisposable(ShadowlessElement) {
       cursor: text;
     }
 
+    rich-text:has(> .native-source-release) {
+      position: relative;
+    }
+    rich-text:has(> .native-source-release) > .inline-editor {
+      padding-inline-end: 28px;
+      box-sizing: border-box;
+    }
+    rich-text .native-source-release {
+      position: absolute;
+      inset-inline-end: 2px;
+      inset-block-start: 2px;
+      z-index: 1;
+      width: 24px;
+      height: 24px;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      border: 1px solid var(--affine-border-color);
+      background: var(--affine-background-primary-color);
+      color: var(--affine-text-secondary-color);
+      border-radius: 4px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
     .inline-editor.readonly {
       cursor: default;
     }
@@ -57,6 +99,53 @@ export class RichText extends WithDisposable(ShadowlessElement) {
       white-space: pre !important;
     }
   `;
+
+  private authorityDoc?: Y.Doc;
+  private authorityLocked = false;
+  private get nativeAuthorityTarget() {
+    const block = this.closest<BlockComponent>('[data-block-id]');
+    const model = block?.model;
+    const config = block?.std?.getOptional(
+      nativeSourceAuthorityConfig.identifier
+    );
+    if (!model || !config || model.store.readonly || this.readonly) return;
+    let field: NativeSourceField = { kind: 'text' };
+    if (model.flavour === 'affine:table') {
+      const cell = this.closest<HTMLElement>('td[data-row-id][data-column-id]');
+      if (!cell?.dataset.rowId || !cell.dataset.columnId) return;
+      field = {
+        kind: 'cell',
+        rowId: cell.dataset.rowId,
+        columnId: cell.dataset.columnId,
+      };
+    }
+    const text = nativeSourceText(model, field);
+    return text && text === this._yText
+      ? { model, field, text, config }
+      : undefined;
+  }
+  private readonly refreshNativeAuthority = () => {
+    const target = this.nativeAuthorityTarget;
+    const locked = !!target && nativeSourceLocked(target.model, target.field);
+    if (this.authorityLocked !== locked) {
+      this.authorityLocked = locked;
+      this.requestUpdate();
+    }
+  };
+  private watchNativeAuthority() {
+    const doc = this.nativeAuthorityTarget?.model.store.spaceDoc;
+    if (this.authorityDoc !== doc) {
+      this.authorityDoc?.off('afterTransaction', this.refreshNativeAuthority);
+      this.authorityDoc = doc;
+      doc?.on('afterTransaction', this.refreshNativeAuthority);
+    }
+    this.refreshNativeAuthority();
+  }
+  override disconnectedCallback() {
+    this.authorityDoc?.off('afterTransaction', this.refreshNativeAuthority);
+    this.authorityDoc = undefined;
+    super.disconnectedCallback();
+  }
 
   #verticalScrollContainer: HTMLElement | null = null;
 
@@ -399,13 +488,41 @@ export class RichText extends WithDisposable(ShadowlessElement) {
       readonly: this.readonly,
     });
 
+    const target = this.nativeAuthorityTarget;
     return html`<div
-      contenteditable=${this.readonly ? 'false' : 'true'}
-      class=${classes}
-    ></div>`;
+        contenteditable=${this.readonly ? 'false' : 'true'}
+        class=${classes}
+      ></div>
+      ${
+        target && nativeSourceLocked(target.model, target.field)
+          ? html`<button
+              type="button"
+              class="native-source-release"
+              contenteditable="false"
+              aria-label=${target.config.releaseLabel()}
+              title=${target.config.sourceLabel() + ' · ' + target.config.releaseLabel()}
+              @mousedown=${(event: MouseEvent) => event.preventDefault()}
+              @click=${async (event: MouseEvent) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (await target.config.authorize(target.model))
+                  assignNativeSourceLock(
+                    target.model,
+                    target.field,
+                    target.text,
+                    true,
+                    false
+                  );
+              }}
+            >
+              ${LockIcon({ width: '16px', height: '16px' })}
+            </button>`
+          : nothing
+      }`;
   }
 
   override updated(changedProperties: Map<string | number | symbol, unknown>) {
+    this.watchNativeAuthority();
     const inlineEditor = this.inlineEditor;
     if (inlineEditor && this._yText && this._yText !== inlineEditor.yText) {
       this._unmount();

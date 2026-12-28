@@ -35,6 +35,7 @@ import {
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
   ConnectorElementModel,
+  GroupElementModel,
   ShapeElementModel,
 } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
@@ -155,9 +156,13 @@ export function resolveRepresentation(
       !binding ||
       binding.kind !== kind ||
       (kind === 'shape' && !(element instanceof ShapeElementModel)) ||
-      (kind === 'connector' && !(element instanceof ConnectorElementModel))
+      (kind === 'connector' && !(element instanceof ConnectorElementModel)) ||
+      (kind === 'group' && !(element instanceof GroupElementModel))
     )
-      fail('Choose an existing bound shape or connector.', 'INVALID_TARGET');
+      fail(
+        'Choose an existing bound shape, connector or group.',
+        'INVALID_TARGET'
+      );
     if (!element) fail('The canvas element is unavailable.', 'INVALID_TARGET');
     const cell = normalizedCell(binding.cell);
     return {

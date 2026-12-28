@@ -2,10 +2,14 @@
 import 'fake-indexeddb/auto';
 
 import { getStoreManager } from '@affine/core/blocksuite/manager/store';
+import { TableDataManager } from '@blocksuite/affine/blocks/table';
 import {
+  assignNativeSourceLock,
   assignTodoAuthority,
+  hasNativeSourceDocumentAuthority,
   hasTodoDocumentAuthority,
   type ListBlockModel,
+  nativeSourceLocked,
   nativeTodoWriter,
   type TableBlockModel,
   todoCheckedAuthority,
@@ -18,6 +22,7 @@ import { TestWorkspace } from '@blocksuite/affine/store/test';
 import { render } from 'lit';
 import { describe, expect, it, vi } from 'vitest';
 
+import { tableChartData } from '../chart/table-source';
 import { renderSync } from './content';
 import { scheduleTable } from './gantt-source';
 import { commitLiveInput, syncLiveInput } from './sync-input';
@@ -197,6 +202,187 @@ describe('local exclusive task completion', () => {
       render(null, root);
       root.remove();
     }
+  });
+});
+
+describe('native-only text and simple-table authority', () => {
+  it('keeps the original text editable, locks every alias, and recovers explicitly', async () => {
+    const { store, note } = fixture();
+    const id = store.addBlock(
+      'affine:paragraph',
+      { text: new Text('Original') },
+      note
+    );
+    const source = store.getModelById(id)!;
+    const root = document.createElement('div');
+    document.body.append(root);
+    try {
+      const edit = captureSyncText(source, () => true);
+      const another = captureSyncText(source, () => true);
+      render(
+        renderSync(
+          source,
+          () => true,
+          () => Promise.resolve(true),
+          'alias',
+          true
+        ),
+        root
+      );
+      const field = root.querySelector('textarea')!;
+      root.querySelector('button')!.click();
+      await vi.waitFor(() =>
+        expect(nativeSourceLocked(source, { kind: 'text' })).toBe(true)
+      );
+      expect(edit.write('Original', 'Alias')).toBe(false);
+      expect(another.toggleNativeLock()).toBe(false); // stale lock state
+      render(
+        renderSync(
+          source,
+          () => true,
+          () => Promise.resolve(true),
+          'alias',
+          true
+        ),
+        root
+      );
+      expect(field.readOnly).toBe(true);
+      source.text!.replace(0, source.text!.length, 'Native edit');
+      render(
+        renderSync(
+          source,
+          () => true,
+          () => Promise.resolve(true),
+          'alias',
+          true
+        ),
+        root
+      );
+      expect(field.value).toBe('Native edit');
+      expect(
+        store.checkMutation({ kind: 'delete', blockId: note })
+      ).toBeTruthy();
+      expect(hasNativeSourceDocumentAuthority(store.spaceDoc)).toBe(true);
+      expect(
+        assignNativeSourceLock(
+          source,
+          { kind: 'text' },
+          source.text!.yText,
+          true,
+          false
+        )
+      ).toBe(true);
+      expect(hasNativeSourceDocumentAuthority(store.spaceDoc)).toBe(false);
+      expect(
+        captureSyncText(source, () => true).write('Native edit', 'Shared edit')
+      ).toBe(true);
+    } finally {
+      render(null, root);
+      root.remove();
+    }
+  });
+
+  it('guards precisely one native simple-table cell across synced, schedule and chart projections with fresh chart authorization', async () => {
+    const { store, note } = fixture();
+    const id = store.addBlock(
+      'affine:table',
+      {
+        rows: {
+          header: { rowId: 'header', order: 'a' },
+          task: { rowId: 'task', order: 'b' },
+        },
+        columns: {
+          title: { columnId: 'title', order: 'a' },
+          duration: { columnId: 'duration', order: 'b' },
+        },
+        cells: {
+          'header:title': { text: new Text('Task') },
+          'header:duration': { text: new Text('Duration') },
+          'task:title': { text: new Text('A') },
+          'task:duration': { text: new Text('2') },
+        },
+      },
+      note
+    );
+    const table = store.getModelById(id) as TableBlockModel;
+    const cell = captureSyncCell(table, 'task', 'duration', () => true);
+    const options = {
+      sourceId: id,
+      title: 'Tasks',
+      type: 'bar' as const,
+      category: 'title',
+      measure: 'duration',
+      aggregation: 'sum' as const,
+      header: true,
+    };
+    const permission = vi.fn(() => Promise.resolve(false));
+    const placement = {
+      writer: 'chart',
+      current: () => true,
+      authorize: permission,
+    };
+    const chart = tableChartData(store, options, placement)!;
+    const chartCell = chart.rows[0].cells.find(
+      (_, index) => chart.columns[index] === 'Duration'
+    )!;
+    expect(await chartCell.write?.('8')).toBe(false);
+    expect(permission).toHaveBeenCalledOnce();
+    const deferred = Promise.withResolvers<boolean>();
+    const pendingChart = tableChartData(store, options, {
+      ...placement,
+      authorize: () => deferred.promise,
+    })!;
+    const pendingCell = pendingChart.rows[0].cells.find(
+      (_, index) => pendingChart.columns[index] === 'Duration'
+    )!;
+    const pending = pendingCell.write?.('9');
+    expect(cell.toggleNativeLock()).toBe(true);
+    deferred.resolve(true);
+    expect(await pending).toBe(false);
+    expect(table.props.cells['task:duration'].text.toString()).toBe('2');
+    expect(cell.write('2', '3')).toBe(false);
+    expect(
+      scheduleTable(table, () => true).canWrite?.('task', 'duration')
+    ).toBe(false);
+    const lockedChart = tableChartData(store, options, placement)!;
+    expect(
+      lockedChart.rows[0].cells.find(
+        (_, index) => lockedChart.columns[index] === 'Duration'
+      )?.write
+    ).toBeUndefined();
+    expect(
+      captureSyncCell(table, 'task', 'title', () => true).write('A', 'B')
+    ).toBe(true);
+    table.props.cells['task:duration'].text.replace(0, 1, '4');
+    expect(table.props.cells['task:duration'].text.toString()).toBe('4');
+    const manager = new TableDataManager(table);
+    manager.deleteRow('task');
+    manager.deleteColumn('duration');
+    expect(table.props.rows.task).toBeTruthy();
+    expect(table.props.columns.duration).toBeTruthy();
+    expect(
+      captureSyncCell(table, 'task', 'duration', () => true).toggleNativeLock()
+    ).toBe(true);
+    const allowedChart = tableChartData(store, options, {
+      ...placement,
+      authorize: () => Promise.resolve(true),
+    })!;
+    const allowed = allowedChart.rows[0].cells.find(
+      (_, index) => allowedChart.columns[index] === 'Duration'
+    )!;
+    expect(await allowed.write?.('6')).toBe(true);
+    expect(table.props.cells['task:duration'].text.toString()).toBe('6');
+    // Same visible string, different native Y.Text. Old captured chart must reject.
+    const staleChart = tableChartData(store, options, {
+      ...placement,
+      authorize: () => Promise.resolve(true),
+    })!;
+    table.props.cells['task:duration'] = { text: new Text('6') };
+    expect(
+      await staleChart.rows[0].cells
+        .find((_, index) => staleChart.columns[index] === 'Duration')
+        ?.write?.('7')
+    ).toBe(false);
   });
 });
 

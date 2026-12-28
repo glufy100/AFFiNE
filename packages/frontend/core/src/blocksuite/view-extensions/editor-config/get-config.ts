@@ -13,7 +13,9 @@ import { I18n } from '@affine/i18n';
 import { todoAuthorityConfig } from '@blocksuite/affine/blocks/list';
 import { ToolbarMoreMenuConfigExtension } from '@blocksuite/affine/components/toolbar';
 import { connectorDataBinding } from '@blocksuite/affine/gfx/connector';
+import { groupTitleDataBinding } from '@blocksuite/affine/gfx/group';
 import { shapeDataBinding } from '@blocksuite/affine/gfx/shape';
+import { nativeSourceAuthorityConfig } from '@blocksuite/affine/rich-text';
 import { EditorSettingExtension } from '@blocksuite/affine/shared/services';
 import type { ExtensionType } from '@blocksuite/store';
 import type { FrameworkProvider } from '@toeverything/infra';
@@ -31,6 +33,12 @@ export function getEditorConfigExtension(
   return [
     ...(docs && guard && !shared
       ? [
+          groupTitleDataBinding({
+            label: () => I18n['com.affine.spreadsheet.link.action'](),
+            valueLabel: () => I18n['com.affine.spreadsheet.link.edit-value'](),
+            open: (std, group) =>
+              openShapeBindingDialog(std.store, group, docs, guard),
+          }),
           shapeDataBinding({
             label: () => I18n['com.affine.spreadsheet.link.action'](),
             valueLabel: () => I18n['com.affine.spreadsheet.link.edit-value'](),
@@ -79,6 +87,24 @@ export function getEditorConfigExtension(
               I18n['com.affine.linked-data.todoAuthorityRelease'](),
             lockedLabel: () =>
               I18n['com.affine.linked-data.todoAuthorityLocked'](),
+            authorize: model =>
+              authorizeSourceEdit(
+                { docs, guard },
+                [model.store.id],
+                () =>
+                  !model.store.readonly &&
+                  model.store.getModelById(model.id) === model
+              ),
+          }),
+        ]
+      : []),
+    ...(docs && guard && !shared && docs.localDatabaseAuthorityEnabled
+      ? [
+          nativeSourceAuthorityConfig({
+            releaseLabel: () =>
+              I18n['com.affine.linked-data.nativeSourceRelease'](),
+            sourceLabel: () =>
+              I18n['com.affine.linked-data.nativeSourceOnly'](),
             authorize: model =>
               authorizeSourceEdit(
                 { docs, guard },

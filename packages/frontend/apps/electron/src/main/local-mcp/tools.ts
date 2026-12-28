@@ -131,11 +131,16 @@ const cellRepresentation = z.discriminatedUnion('kind', [
       .enum(['label', 'fillColor', 'strokeColor', 'strokeWidth'])
       .optional(),
   }),
+  z.strictObject({ kind: z.literal('group'), elementId: id }),
   z.strictObject({
     kind: z.literal('connector'),
     elementId: id,
     property: z.enum(['label', 'strokeWidth', 'stroke']).optional(),
   }),
+]);
+const todoRepresentation = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('native'), blockId: id }),
+  z.strictObject({ kind: z.literal('linked'), blockId: id }),
 ]);
 const databaseRepresentation = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -215,6 +220,7 @@ const sheetOperation = z.discriminatedUnion('kind', [
     sourceRange: range.optional(),
     databaseId: id.optional(),
     columns: z.array(id).min(1).max(256).optional(),
+    rowIds: z.array(id).min(1).max(500).optional(),
     header: z.boolean().optional(),
   }),
   z.strictObject({ kind: z.literal('unlink'), range }),
@@ -966,7 +972,15 @@ const tools = [
       docId: id.optional(),
       types: z
         .array(
-          z.enum(['title', 'note', 'database', 'cell', 'shape', 'connector'])
+          z.enum([
+            'title',
+            'note',
+            'database',
+            'cell',
+            'shape',
+            'connector',
+            'group',
+          ])
         )
         .min(1)
         .max(6)
@@ -1133,13 +1147,13 @@ const tools = [
   tool(
     'inspect_cell_representation',
     'read',
-    'Resolve an existing spreadsheet (including a linked range or embedded grid) cell or bound shape/connector label or typed connector property to its permitted canonical value and source of truth state. Returns document and source revisions. Does not change anything.',
+    'Resolve an existing spreadsheet (including a linked range or embedded grid) cell or bound shape/connector/group label or typed connector property to its permitted canonical value and source of truth state. Returns document and source revisions. Does not change anything.',
     { ...doc, representation: cellRepresentation }
   ),
   tool(
     'change_cell_representation',
     'edit',
-    'Preview a literal write through a cell/shape/connector representation, select it as the source of truth, or release authority. Apply only with preview:false and the exact document/source revisions and sourceDocId from preview. Requires edit permissions on both pages.',
+    'Preview a literal write through a cell/shape/connector/group representation, select it as the source of truth, or release authority. Apply only with preview:false and the exact document/source revisions and sourceDocId from preview. Requires edit permissions on both pages.',
     {
       ...doc,
       representation: cellRepresentation,
@@ -1149,6 +1163,38 @@ const tools = [
       expectedSourceRevision: id.optional(),
       expectedSourceDocId: id.optional(),
     }
+  ),
+  tool(
+    'inspect_todo_representation',
+    'read',
+    'Inspect a real local native or linked todo checked property, returning masked authority state and both source/destination revisions.',
+    { ...doc, representation: todoRepresentation }
+  ),
+  tool(
+    'change_todo_representation',
+    'edit',
+    'Preview checked boolean write, select a source of truth, or release authority through a real local todo representation. Apply with both expected revisions and expectedSourceDocId. Requires edit access on both pages.',
+    {
+      ...doc,
+      representation: todoRepresentation,
+      action: z.enum(['write', 'select_authority', 'release_authority']),
+      checked: z.boolean().optional(),
+      preview: z.boolean().optional(),
+      expectedSourceRevision: id.optional(),
+      expectedSourceDocId: id.optional(),
+    }
+  ),
+  tool(
+    'list_todo_authorities',
+    'read',
+    'List source-side local task authority records without revealing owner identities.',
+    { ...doc, offset }
+  ),
+  tool(
+    'recover_todo_authority',
+    'edit',
+    'Release an existing local authority on its actual native list source, including after linked placement disappeared. Preview first; apply with expectedRevision, no checked changes.',
+    { ...doc, blockId: id, preview: z.boolean().optional() }
   ),
   tool(
     'inspect_database_representation',
@@ -1331,7 +1377,7 @@ const tools = [
   tool(
     'bind_canvas_label',
     'edit',
-    'Bind an editable shape or connector label to a readable spreadsheet cell in this workspace. Preview by default, apply with expectedRevision. Unlink restores the static label. No writes to the source.',
+    'Bind an editable shape, connector or group label to a readable spreadsheet cell in this workspace. Preview by default, apply with expectedRevision. Unlink restores the static label. No writes to the source.',
     {
       ...doc,
       elementId: id,
@@ -1573,12 +1619,24 @@ const remoteOnly = new Set([
   'add_comment',
   'resolve_comment',
 ]);
+const localOnly = new Set([
+  'inspect_database_representation',
+  'change_database_representation',
+  'list_database_authorities',
+  'recover_database_authority',
+  'inspect_todo_representation',
+  'change_todo_representation',
+  'list_todo_authorities',
+  'recover_todo_authority',
+]);
 function enabled(tool: Tool, grants: Grants, synced: boolean) {
+  if (synced && localOnly.has(tool.name)) return false;
   if (!synced && remoteOnly.has(tool.name)) return false;
   if (
     tool.name === 'run_button' ||
     tool.name === 'schedule_button' ||
-    tool.name === 'create_report_template'
+    tool.name === 'create_report_template' ||
+    tool.name === 'place_canvas_group_instance'
   )
     return grants.create && grants.edit;
   if (tool.name === 'batch_canvas' || tool.name === 'batch_documents')
@@ -1616,7 +1674,10 @@ export function parseCall(
   const parsed = tool.input.safeParse(args === undefined ? {} : args);
   if (!parsed.success) return;
   const call = { name: tool.name, args: parsed.data } as LocalMcpCall;
-  if (call.name === 'create_report_template') {
+  if (
+    call.name === 'create_report_template' ||
+    call.name === 'place_canvas_group_instance'
+  ) {
     return {
       permission: 'create' as const,
       requiredGrants: ['create', 'edit'] as (keyof Grants)[],
@@ -1651,7 +1712,10 @@ export function parseCall(
 
 type Domain = (typeof domains)[number];
 function domainFor(name: string): Domain {
-  if (/canvas|connector|connect_elements|draw_path/.test(name)) return 'canvas';
+  if (
+    /canvas|connector|bind_shape_property|connect_elements|draw_path/.test(name)
+  )
+    return 'canvas';
   if (/chart/.test(name)) return 'charts';
   if (/database|view|_row/.test(name)) return 'database';
   if (/sheet|cell|csv|range|xlsx/.test(name)) return 'sheet';
@@ -1670,6 +1734,36 @@ function domainFor(name: string): Domain {
 }
 const examples: Record<string, object> = {
   workspace_status: {},
+  inspect_todo_representation: {
+    docId: 'D',
+    representation: { kind: 'native', blockId: 'T' },
+  },
+  change_todo_representation: {
+    docId: 'D',
+    representation: { kind: 'linked', blockId: 'L' },
+    action: 'write',
+    checked: true,
+    preview: true,
+  },
+  list_todo_authorities: { docId: 'D' },
+  recover_todo_authority: { docId: 'D', blockId: 'T', preview: true },
+  change_database_representation: {
+    docId: 'D',
+    representation: { kind: 'row-detail', databaseId: 'DB' },
+    rowId: 'R',
+    columnId: 'C',
+    action: 'select_authority',
+    preview: true,
+  },
+  list_database_authorities: { docId: 'D', databaseId: 'DB' },
+  recover_database_authority: {
+    docId: 'D',
+    databaseId: 'DB',
+    rowId: 'R',
+    columnId: 'C',
+    preview: true,
+  },
+  inspect_canvas_group_instance: { docId: 'D', blockId: 'I' },
   inspect_database_representation: {
     docId: 'D',
     representation: { kind: 'native-view', databaseId: 'DB', viewId: 'V' },

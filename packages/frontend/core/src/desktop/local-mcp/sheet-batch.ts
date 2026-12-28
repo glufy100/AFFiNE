@@ -5,6 +5,11 @@ import {
   type SheetMap,
 } from '@affine/core/components/spreadsheet/model';
 import {
+  isPinnedDatabaseSpec,
+  maxPinnedDatabaseRows,
+  pinnedDatabaseScalarTypes,
+} from '@affine/core/components/spreadsheet/pinned-database-projection';
+import {
   contains,
   overlaps,
   rangeOf,
@@ -17,6 +22,7 @@ import {
   spreadsheetKey,
   spreadsheetMap,
 } from '@affine/core/modules/doc/spreadsheet-storage';
+import type { DatabaseBlockModel } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 import { nanoid } from 'nanoid';
 import { Doc } from 'yjs';
@@ -24,7 +30,7 @@ import { Doc } from 'yjs';
 import {
   type Access,
   type Args,
-  assertVisible,
+  assertReadableNow,
   McpError,
   previewOnly,
   withPage,
@@ -61,6 +67,7 @@ export function validateLink(
       from.width !== target.width ||
       from.height !== target.height ||
       op.columns ||
+      op.rowIds ||
       op.header !== undefined
     )
       throw new McpError('Select a matching rectangle on another page.');
@@ -73,6 +80,38 @@ export function validateLink(
     )
       throw new McpError('Link directly to the original range.');
   } else if (op.databaseId) {
+    if (op.rowIds !== undefined) {
+      const model = source.getModelById(op.databaseId);
+      if (model?.flavour !== 'affine:database')
+        throw new McpError(
+          'Pinned relations require a native database.',
+          'INVALID_SOURCE'
+        );
+      const database = model as DatabaseBlockModel;
+      const columns = op.columns;
+      const rows = op.rowIds;
+      const validTypes = pinnedDatabaseScalarTypes;
+      if (
+        !isPinnedDatabaseSpec(op) ||
+        !columns?.length ||
+        rows.length > maxPinnedDatabaseRows ||
+        columns.length !== target.width ||
+        rows.length + (op.header === false ? 0 : 1) !== target.height ||
+        !rows.every(
+          id => source.getModelById(id)?.parent?.id === database.id
+        ) ||
+        !columns.every(id =>
+          database.props.columns.some(
+            c => c.id === id && validTypes.has(c.type)
+          )
+        )
+      )
+        throw new McpError(
+          'Pinned relation requires unique existing native row IDs, scalar column IDs, and the exact rectangle size.',
+          'INVALID_SOURCE'
+        );
+      return { ...op, columns, rowIds: rows };
+    }
     const db = chartSource(source, op.databaseId, true);
     if (!db) throw new McpError('Database unavailable.');
     const columns = op.columns ?? db.columns.map(c => c.id);
@@ -89,27 +128,51 @@ export function validateLink(
 }
 
 export async function batchSpreadsheet(access: Access, args: Batch) {
-  const checked: Operation[] = [];
-  for (const op of args.operations)
-    checked.push(
-      op.kind === 'link'
-        ? await withPage(
-            { ...access, capture: undefined },
-            op.sourceDocId,
-            source => validateLink(source, args.docId, op)
-          )
-        : op
+  const sourceIds = [
+    ...new Set(
+      args.operations.flatMap(op =>
+        op.kind === 'link' ? [op.sourceDocId] : []
+      )
+    ),
+  ];
+  const sources = new Map<string, Store>();
+  const scope = {
+    ...access,
+    capture: undefined,
+    target: undefined,
+    readSources: new Set<string>(),
+  };
+  const apply = () =>
+    withPage(
+      access,
+      args.docId,
+      store => {
+        const checked = args.operations.map(op => {
+          if (op.kind !== 'link') return op;
+          const source = sources.get(op.sourceDocId);
+          if (!source)
+            throw new McpError(
+              'Linked source unavailable.',
+              'DOCUMENT_UNAVAILABLE'
+            );
+          assertReadableNow(access, source.id);
+          return validateLink(source, args.docId, op);
+        });
+        return applyBatch(store, { ...args, operations: checked });
+      },
+      true
     );
-  return withPage(
-    access,
-    args.docId,
-    store => {
-      for (const op of checked)
-        if (op.kind === 'link') assertVisible(access, op.sourceDocId);
-      return applyBatch(store, { ...args, operations: checked });
-    },
-    true
-  );
+  const open = async (
+    index: number
+  ): Promise<ReturnType<typeof applyBatch>> => {
+    if (index >= sourceIds.length) return apply();
+    const id = sourceIds[index];
+    return withPage(scope, id, source => {
+      sources.set(id, source);
+      return open(index + 1);
+    });
+  };
+  return open(0);
 }
 
 function addLink(map: SheetMap, op: Link) {

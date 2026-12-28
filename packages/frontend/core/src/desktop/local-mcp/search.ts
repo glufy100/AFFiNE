@@ -9,7 +9,10 @@ import {
   spreadsheetMap,
 } from '@affine/core/modules/doc/spreadsheet-storage';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
-import type { AttachmentBlockModel } from '@blocksuite/affine/model';
+import {
+  type AttachmentBlockModel,
+  GroupElementModel,
+} from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 
 import { type Access, type Args, McpError, withPage } from './access';
@@ -153,13 +156,22 @@ function* fields(
       yield { type: 'cell', location: key, ...data, text: data.value };
     }
   }
-  if (wants('shape') || wants('connector')) {
+  if (wants('shape') || wants('connector') || wants('group')) {
     const elements = [...(getSurfaceBlock(store)?.elementModels ?? [])].sort(
       (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     );
     for (const element of elements) {
       const type = element.type;
-      if ((type === 'shape' || type === 'connector') && wants(type)) {
+      if (element instanceof GroupElementModel && wants('group')) {
+        const text = element.displayTitle;
+        if (text)
+          yield {
+            type: 'group',
+            elementId: element.id,
+            location: 'edgeless',
+            text,
+          };
+      } else if ((type === 'shape' || type === 'connector') && wants(type)) {
         const text =
           ('liveLabel' in element
             ? (element.liveLabel as string | undefined)
@@ -229,7 +241,7 @@ export async function searchDocuments(access: Access, args: Query) {
       continue;
     }
     const read =
-      wants('cell') || wants('shape') || wants('connector')
+      wants('cell') || wants('shape') || wants('connector') || wants('group')
         ? readWithLinks
         : withPage;
     let cursor: number | undefined;

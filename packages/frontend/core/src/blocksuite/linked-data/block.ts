@@ -7,7 +7,7 @@ import {
   type TableBlockModel,
 } from '@blocksuite/affine/model';
 import { BlockComponent, ConfigExtensionFactory } from '@blocksuite/affine/std';
-import type { BlockModel } from '@blocksuite/affine/store';
+import type { BlockModel, Store } from '@blocksuite/affine/store';
 import { RANGE_SYNC_EXCLUDE_ATTR } from '@blocksuite/std/inline';
 import { html, nothing } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
@@ -63,6 +63,7 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
   private observedPage?: string;
   private access: Access = { status: 'loading' };
   private unwatch?: () => void;
+  private sheetProjection?: { store: Store; stop: () => void };
   private choosing = false;
   private taskDatabaseError = false;
   private candidate?: string;
@@ -83,7 +84,22 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     });
   }
 
+  private stopSheetProjection() {
+    this.sheetProjection?.stop();
+    this.sheetProjection = undefined;
+  }
+
+  private watchSheetProjection(store: Store, services: SourceServices) {
+    if (this.sheetProjection?.store === store) return;
+    this.stopSheetProjection();
+    const stop = this.std
+      .getOptional(dashboardSheet.identifier)
+      ?.observe?.(store, services, () => this.requestUpdate());
+    if (stop) this.sheetProjection = { store, stop };
+  }
+
   private stopWatching() {
+    this.stopSheetProjection();
     this.titleDrafts.clear();
     this.titleSave = { attempted: false, failed: false };
     this.sourceSub?.unsubscribe();
@@ -100,6 +116,11 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     if (!id || !services) return;
     this.observedPage = id;
     const setAccess = (access: Access) => {
+      if (
+        access.status !== 'ready' ||
+        this.sheetProjection?.store !== access.store
+      )
+        this.stopSheetProjection();
       if (
         access.status !== 'ready' ||
         (this.access.status === 'ready' &&
@@ -157,6 +178,7 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
   }
 
   private pick(page?: string) {
+    this.stopSheetProjection();
     this.choosing = true;
     this.search = '';
     this.limit = pageSize;
@@ -399,6 +421,9 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
       services?.docs.localDatabaseAuthorityEnabled === true;
     const { access } = this;
     if (access.status !== 'ready') return this.message();
+    if (source.sheet && services)
+      this.watchSheetProjection(access.store, services);
+    else this.stopSheetProjection();
     if (this.schedule) {
       const layout = this.model.props.layout;
       const configured = JSON.stringify(this.model.props.ganttFields ?? null);

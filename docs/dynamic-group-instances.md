@@ -44,6 +44,18 @@ members clear the projection instead of retaining its previous content.
   prevent losing a concurrent change. A bound or malformed binding disables
   the corresponding field, including visibility when fill color is bound.
   Instances remain independently placed and no destination data is rewritten.
+- **Edit source geometry** moves and resizes eligible native shapes from an
+  instance. It captures the complete authored bounds and source text/font
+  state, rechecks both pages' permissions, group/member identity, ancestor
+  path, lock and incident connector state, and preflights prospective group
+  extent and endpoint geometry. Source coordinates must be finite within
+  ±1,000,000 and dimensions within 10–10,000. The native shape size
+  normalizer may enlarge a requested dimension to fit authored text; the
+  native surface store's connector watcher recalculates attached internal
+  edges. External/unlisted/locked edges, grouped ancestors outside the
+  selected root, bound or rich labels, malformed geometry and oversized
+  results are refused rather than altered indirectly. Two placed component
+  transforms remain independent and unchanged.
 - Bound shape labels, connector labels and styles use authored fallbacks in
   the group preview. This observer does not open their third-party sources or
   project values from an unrelated editor. The preview explicitly notes
@@ -62,9 +74,9 @@ follow the copied group identity. Portable component exports do not capture
 source projections; SVG exports use an explicit placeholder where no
 authorized source-render path is available.
 
-Exclusive write-authority selection for group properties, direct geometry
-editing through instances, full native connector render parity, nested live
-data permissions, and native HTML/PDF/snapshot export fidelity remain follow-up
+Exclusive write-authority selection for group properties (including geometry),
+full native connector render parity, nested live data permissions, and native
+HTML/PDF/snapshot export fidelity remain follow-up
 work. The preview is not an additional editing or source-permission boundary.
 
 Local MCP tools `inspect_canvas_group`, `inspect_canvas_group_instance` and
@@ -74,14 +86,16 @@ return private projected labels or hidden neighbors.
 
 ## Checks
 
-Five focused TestWorkspace tests verify native creation, two placements and
-canonical label/style write-through with unchanged destination Yjs data,
-rejection of unsupported or external members, typed value constraints, coupled
-fill visibility, and stale/locked/bound edits refused. Native style E2E expands
-the existing two-instance browser scenario.
+Eight focused TestWorkspace tests verify native creation, two placements and
+canonical label/style/geometry write-through with unchanged destination Yjs
+data, native connector rerouting, prospective geometry bounds, rejection of
+unsupported/external members or locked connectors, typed value constraints,
+coupled fill visibility, and stale/locked/bound edits refused.
 The expanded real `group-instance.spec.ts` passed without retries on Chromium
-(26.8 s) and WebKit (34.9 s): two native toolbar placements in a separate
-document, canonical label, fill color, fill visibility, border color and border
-thickness edits from one instance and propagation to both and the original,
-reload and both views clearing after trashing the fictitious source. Browser
-engines are simulated; this is not a physical mobile or desktop app test.
+(29.7 s) and WebKit (44.3 s): two native toolbar placements in a separate
+document, canonical label, fill visibility/color, border color/thickness and
+source X/Y/width/height edits from one instance. Both previews and the
+original native connector endpoint update, the independent placement
+transforms remain unchanged, source changes persist after reload, and both
+views clear after trashing the fictitious source. Browser engines are
+simulated; this is not a physical mobile or desktop app test.

@@ -31,6 +31,7 @@ import {
   captureDatabaseProperty,
   captureDatabaseTitle,
 } from '../linked-data/database-write';
+import { captureSyncCell } from '../linked-data/sync-write';
 
 export type TableChartOptions = {
   sourceId: string;
@@ -251,25 +252,15 @@ export function tableChartData(
   if (model.flavour === 'affine:table') {
     const table = model as TableBlockModel;
     const cell = (row: string, column: string): ChartDataCell => {
+      const edit = captureSyncCell(table, row, column, current);
       return {
-        value: read(row, column),
-        write: store.readonly
-          ? undefined
-          : value => {
-              if (
-                !current() ||
-                !table.props.rows[row] ||
-                !table.props.columns[column]
-              )
-                return false;
-              const entry = table.props.cells[`${row}:${column}`];
-              if (entry) entry.text.replace(0, entry.text.length, value);
-              else
-                table.props.cells[`${row}:${column}`] = {
-                  text: new Text(value),
-                };
-              return true;
-            },
+        value: edit.value,
+        write: edit.writable()
+          ? placement
+            ? async value =>
+                (await placement.authorize()) && edit.write(edit.value, value)
+            : value => edit.write(edit.value, value)
+          : undefined,
       };
     };
     return {
@@ -279,13 +270,23 @@ export function tableChartData(
         name: String(index + (options.header ? 2 : 1)),
         cells: columns.map(column => cell(row, column.id)),
       })),
-      add: store.readonly
+      add: !current()
         ? undefined
         : () => {
-            if (current()) {
-              const manager = new TableDataManager(table);
-              manager.addRow(manager.rows$.value.length - 1);
-            }
+            const add = () => {
+              if (current()) {
+                const manager = new TableDataManager(table);
+                manager.addRow(manager.rows$.value.length - 1);
+              }
+            };
+            if (placement)
+              void placement
+                .authorize()
+                .then(allowed => {
+                  if (allowed) add();
+                })
+                .catch(() => {});
+            else add();
           },
     };
   }

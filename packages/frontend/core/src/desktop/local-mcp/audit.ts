@@ -103,7 +103,9 @@ export function auditDocument(store: Store) {
         ? 'shape'
         : key.startsWith('connector-label:')
           ? 'connector'
-          : undefined;
+          : key.startsWith('group-label:')
+            ? 'group'
+            : undefined;
       if (!kind) continue;
       const elementId = key.slice((kind + '-label:').length);
       const binding = bindings.get(elementId);

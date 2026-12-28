@@ -3,6 +3,7 @@ import { Unreachable } from '@affine/env/constant';
 import type { SurfaceBlockModel } from '@blocksuite/affine/blocks/surface';
 import {
   databaseAuthorityMapKey,
+  nativeSourceAuthorityMapKey,
   todoAuthorityMapKey,
 } from '@blocksuite/affine/model';
 import { replaceIdMiddleware } from '@blocksuite/affine/shared/adapters';
@@ -309,6 +310,8 @@ export class DocsService extends Service {
         to.spaceDoc.getMap(databaseAuthorityMapKey).clear();
       if (to.spaceDoc.share.has(todoAuthorityMapKey))
         to.spaceDoc.getMap(todoAuthorityMapKey).clear();
+      if (to.spaceDoc.share.has(nativeSourceAuthorityMapKey))
+        to.spaceDoc.getMap(nativeSourceAuthorityMapKey).clear();
       restoreSpreadsheet(
         to.spaceDoc,
         spreadsheetForDuplicate(

@@ -7,6 +7,7 @@ import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
   ConnectorElementModel,
+  GroupElementModel,
   ShapeElementModel,
 } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
@@ -865,5 +866,102 @@ it('binds and writes typed native shape fill without overwriting authored fill, 
   });
   expect(f.destMap.has('shape-style:' + elementId + ':fillColor')).toBe(false);
   expect(model.fillColor).toBe('#abcdef');
+  f.session.close();
+});
+
+it('binds group title as an actual canonical cell representation and blocks static rename or ungroup', async () => {
+  const ws = new TestWorkspace({ id: 'w' });
+  ws.meta.initialize();
+  const extensions = getStoreManager().config.init().value.get('store');
+  const destination = ws.createDoc('alias').getStore({ extensions });
+  initDocFromProps(destination);
+  const surface = getSurfaceBlock(destination)!;
+  const a = surface.addElement({
+    type: 'shape',
+    shapeType: 'rect',
+    xywh: '[0,0,120,50]',
+  });
+  const b = surface.addElement({
+    type: 'shape',
+    shapeType: 'rect',
+    xywh: '[200,0,120,50]',
+  });
+  const result = canvasTool(destination, {
+    name: 'group_canvas',
+    args: { docId: 'alias', title: 'Static group', elementIds: [a, b] },
+  });
+  if (!('elementId' in result) || typeof result.elementId !== 'string')
+    throw new Error('Missing group');
+  const elementId = result.elementId;
+  const group = surface.getElementById(elementId);
+  if (!(group instanceof GroupElementModel))
+    throw new Error('Missing group model');
+  const f = fixture(undefined, destination);
+  f.sourceMap.set('A1', 'Lab network');
+  const bind = {
+    docId: 'alias',
+    action: 'link' as const,
+    elementId,
+    sourceDocId: 'source',
+    cell: 'A1',
+  };
+  const draft = await bindCanvasLabel(f.access, bind);
+  await bindCanvasLabel(f.access, {
+    ...bind,
+    preview: false,
+    expectedRevision: draft.revision,
+  });
+  const representation = { kind: 'group' as const, elementId };
+  await f.apply({ action: 'select_authority', representation });
+  expect(f.sourceMap.get('authority:A1')).toBe(
+    JSON.stringify(['alias', 'group:' + elementId, 'A1'])
+  );
+  await f.apply({
+    action: 'write',
+    representation,
+    value: 'Private live group',
+  });
+  group.liveLabel = 'Private live group';
+  expect(group.displayTitle).toBe('Private live group');
+  expect(group.title.toString()).toBe('Static group');
+  expect(() =>
+    canvasTool(destination, {
+      name: 'style_canvas_element',
+      args: { docId: 'alias', elementId, text: 'Static replacement' },
+    })
+  ).toThrow('change_cell_representation');
+  expect(() =>
+    canvasTool(destination, {
+      name: 'ungroup_canvas',
+      args: { docId: 'alias', elementId },
+    })
+  ).toThrow('unlink');
+  expect(
+    JSON.stringify(
+      exportCanvasComponent(destination, {
+        docId: 'alias',
+        elementIds: [elementId],
+      })
+    )
+  ).not.toContain('Private live group');
+  const context = vi
+    .spyOn(HTMLCanvasElement.prototype, 'getContext')
+    .mockReturnValue(null);
+  try {
+    expect(
+      vectorDiagram(destination, undefined, new Map()).svg.textContent
+    ).toContain('Private live group');
+  } finally {
+    context.mockRestore();
+  }
+  await f.apply({ action: 'release_authority', representation });
+  const unlink = { docId: 'alias', action: 'unlink' as const, elementId };
+  const p = await bindCanvasLabel(f.access, unlink);
+  await bindCanvasLabel(f.access, {
+    ...unlink,
+    preview: false,
+    expectedRevision: p.revision,
+  });
+  expect(f.destMap.has('group-label:' + elementId)).toBe(false);
   f.session.close();
 });

@@ -106,6 +106,7 @@ export type ChartSnapshot = {
   points: ChartPoint[];
   style?: ChartStyle;
   sources?: Map<ChartPoint, ChartSample[]>;
+  incomplete?: true;
 };
 
 export type SheetChart =
@@ -600,11 +601,13 @@ export function supportsChartSeries(type: ChartType) {
   );
 }
 
+export type ChartCalculation = ((address: string) => string) & {
+  source?: (id: string) => ChartCalculation | undefined;
+  hasProjectedReferenceError?: (cell: string) => boolean;
+};
 export function chartSnapshot(
   chart: SheetChart,
-  calculate: ((address: string) => string) & {
-    source?: (id: string) => ((cell: string) => string) | undefined;
-  }
+  calculate: ChartCalculation
 ): ChartSnapshot {
   if (chart.kind === 'snapshot') return chart.snapshot;
   if (chart.options.sourceDocId)
@@ -628,6 +631,12 @@ export function chartSnapshot(
   const acceptsSeries = type === 'scatter' || supportsChartSeries(type);
   const ranges = rangeSeries?.length ? rangeSeries : [{ name: '', y: values }];
   const samples: ChartSample[] = [];
+  let incomplete = false;
+  function read(cell: string) {
+    const value = calculate(cell);
+    if (calculate.hasProjectedReferenceError?.(cell)) incomplete = true;
+    return value;
+  }
 
   function passesFilters(index: number) {
     // Older charts can contain a shorter filter. A missing address is not a blank cell.
@@ -635,7 +644,7 @@ export function chartSnapshot(
       if (index >= range.length) return false;
     return passesChartFilters(data, field => {
       const cell = filterRanges.get(field)?.[index];
-      return cell ? calculate(cell) : '';
+      return cell ? read(cell) : '';
     });
   }
 
@@ -646,9 +655,9 @@ export function chartSnapshot(
     // first would shift every subsequent point onto the wrong category.
     for (const [index, cell] of chartRange(source.y).entries()) {
       if (!passesFilters(index)) continue;
-      const raw = calculate(cell);
+      const raw = read(cell);
       const value = chartNumber(raw);
-      const category = xRange[index] && calculate(xRange[index]).trim();
+      const category = xRange[index] && read(xRange[index]).trim();
       const countRow =
         aggregation === 'count' && type !== 'number' && (raw || category);
       if (value === undefined && !countRow) continue;
@@ -668,7 +677,7 @@ export function chartSnapshot(
       } else if (!hasNamedSeries && seriesRange.length) {
         const seriesCell = seriesRange[index];
         sample.series =
-          (seriesCell && calculate(seriesCell).trim()) ||
+          (seriesCell && read(seriesCell).trim()) ||
           I18n['com.affine.spreadsheet.blank']();
       }
       if (type === 'scatter') {
@@ -677,6 +686,14 @@ export function chartSnapshot(
       samples.push(sample);
     }
   }
+  if (incomplete)
+    return {
+      title: chart.options.title,
+      type: chart.options.type,
+      style: chart.options.style,
+      points: [],
+      incomplete: true,
+    };
   return chartFromSamples(
     chart.options,
     samples,

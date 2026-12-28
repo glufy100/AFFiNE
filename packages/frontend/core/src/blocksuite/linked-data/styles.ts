@@ -132,6 +132,26 @@ export const styles = css`
     :is(input:not([type='checkbox']), textarea, select) {
     width: 100%;
   }
+  .ld-native-source-field {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    align-items: flex-start;
+    gap: 3px;
+  }
+  .ld-panel .ld-native-source-lock {
+    width: 26px;
+    height: 28px;
+    flex: 0 0 26px;
+    padding: 3px;
+    display: grid;
+    place-items: center;
+    color: var(--affine-text-secondary-color);
+  }
+  .ld-native-source-lock[aria-pressed='true'] {
+    color: var(--affine-primary-color);
+    background: var(--affine-hover-color);
+  }
   .ld-panel input[type='checkbox'] {
     accent-color: var(--affine-primary-color);
     width: 16px;

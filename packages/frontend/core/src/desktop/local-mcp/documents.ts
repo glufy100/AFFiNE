@@ -189,6 +189,26 @@ async function dispatch(access: Access, call: LocalMcpCall) {
         access,
         call.args
       );
+    case 'inspect_todo_representation':
+      return (await import('./todo-representation')).inspectTodoRepresentation(
+        access,
+        call.args
+      );
+    case 'change_todo_representation':
+      return (await import('./todo-representation')).changeTodoRepresentation(
+        access,
+        call.args
+      );
+    case 'list_todo_authorities':
+      return (await import('./todo-representation')).listTodoAuthorities(
+        access,
+        call.args
+      );
+    case 'recover_todo_authority':
+      return (await import('./todo-representation')).recoverTodoAuthority(
+        access,
+        call.args
+      );
     case 'inspect_database_representation':
       return (
         await import('./database-representation')

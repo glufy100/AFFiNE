@@ -1,6 +1,9 @@
 import {
+  assignNativeSourceLock,
   assignTodoAuthority,
   type ListBlockModel,
+  type NativeSourceField,
+  nativeSourceLocked,
   nativeTodoWriter,
   type TableBlockModel,
   todoCheckedAuthority,
@@ -38,13 +41,16 @@ type TextEdit = {
   identity: string;
   value: string;
   writable: () => boolean;
+  locked: boolean;
+  lockEditable: () => boolean;
+  toggleNativeLock: () => boolean;
   read: () => string | undefined;
   write: (expected: string, next: string) => boolean;
 };
 
 function captureText(
   block: BlockModel,
-  address: readonly string[],
+  field: NativeSourceField,
   getText: () => Text | undefined,
   canWrite: CanWrite,
   create?: (next: Text) => void
@@ -53,13 +59,21 @@ function captureText(
   const yText = raw?.yText;
   const value = raw?.toString() ?? '';
   const current = () => getText()?.yText === yText;
+  const editable = () => currentBlock(block, canWrite) && current();
+  const locked = nativeSourceLocked(block, field);
+  const lockEditable = () => editable() && !!yText;
   const writable = () =>
-    currentBlock(block, canWrite) &&
-    current() &&
+    editable() &&
+    !nativeSourceLocked(block, field) &&
     (!!raw || !!create) &&
     (!raw || raw.length === raw.toString().length);
   return {
-    identity: JSON.stringify([identity(block), ...address, identity(yText)]),
+    identity: JSON.stringify([identity(block), field, identity(yText)]),
+    locked,
+    lockEditable,
+    toggleNativeLock: () =>
+      lockEditable() &&
+      assignNativeSourceLock(block, field, yText, locked, !locked),
     value,
     writable,
     read: () => (writable() ? (getText()?.toString() ?? '') : undefined),
@@ -83,7 +97,7 @@ export function captureSyncText(
   block: BlockModel,
   canWrite: CanWrite
 ): TextEdit {
-  return captureText(block, ['text'], () => block.text, canWrite);
+  return captureText(block, { kind: 'text' }, () => block.text, canWrite);
 }
 
 export function captureSyncCell(
@@ -95,7 +109,7 @@ export function captureSyncCell(
   const key = `${rowId}:${columnId}`;
   return captureText(
     table,
-    ['cell', rowId, columnId],
+    { kind: 'cell', rowId, columnId },
     () => table.props.cells[key]?.text,
     () =>
       !!table.props.rows[rowId] &&

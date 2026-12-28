@@ -1,6 +1,6 @@
 import type { BlockSnapshot, SliceSnapshot } from '@blocksuite/affine/store';
 
-type BoundKind = 'shape' | 'connector';
+type BoundKind = 'shape' | 'connector' | 'group';
 type Primitive = {
   surface: BlockSnapshot;
   surfaceId: string;
@@ -35,7 +35,9 @@ export function prepareDuplicateReferences(
         if (element?.type === 'group') groups.add(id);
         if (
           !element ||
-          (element.type !== 'shape' && element.type !== 'connector')
+          (element.type !== 'shape' &&
+            element.type !== 'connector' &&
+            element.type !== 'group')
         )
           continue;
         primitives.set(id, {

@@ -7,6 +7,7 @@ import {
   colors,
   type DashboardData,
   dashboardRows,
+  dashboardTileIncomplete,
   defaultTiles,
   displays,
   operations,
@@ -240,7 +241,7 @@ export function renderDashboard(
           >
             <strong>${title}</strong>
             ${save ? settings(tile, data.fields, index, tiles, save) : nothing}
-            ${field === undefined || group === undefined ? html`<p>${label('missingField')}</p>` : plot(tile, pointsFor(tile, rows))}
+            ${field === undefined || group === undefined ? html`<p>${label('missingField')}</p>` : dashboardTileIncomplete(tile, data, rows, props.filter) ? html`<p role="status">${I18n['com.affine.spreadsheet.pinned-incomplete']()}</p>` : plot(tile, pointsFor(tile, rows))}
           </article>`;
         }
       )}

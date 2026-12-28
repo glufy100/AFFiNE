@@ -232,11 +232,13 @@ export function renderChart(
       );
   }
   if (!visible.length) {
-    const message = points.length
-      ? I18n['com.affine.spreadsheet.chart.no-categories']()
-      : circular
-        ? I18n['com.affine.spreadsheet.chart.no-positive']()
-        : I18n['com.affine.spreadsheet.chart.no-numbers']();
+    const message = chart.incomplete
+      ? I18n['com.affine.spreadsheet.pinned-incomplete']()
+      : points.length
+        ? I18n['com.affine.spreadsheet.chart.no-categories']()
+        : circular
+          ? I18n['com.affine.spreadsheet.chart.no-positive']()
+          : I18n['com.affine.spreadsheet.chart.no-numbers']();
     text(message, (plotLeft + plotRight) / 2, height / 2, {
       'text-anchor': 'middle',
     });

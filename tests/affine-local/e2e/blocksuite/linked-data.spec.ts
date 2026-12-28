@@ -362,3 +362,74 @@ test('todo checked authority transfers between native and linked placement and r
   await nativeCheck.click();
   await expect(native.locator('.affine-list--checked')).toHaveCount(0);
 });
+
+test('original-only text authority keeps native text editable and releases from native source', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await newNote(page, 'Native text authority');
+  await page.keyboard.insertText('Original message');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/sync', { delay: 50 });
+  await page.getByTestId('Synced block').click();
+  const panel = page.locator('affine-linked-data').last();
+  await panel.getByRole('button', { name: /This page/ }).click();
+  await panel.getByRole('button', { name: 'Original message' }).click();
+  const alias = panel.getByRole('textbox', { name: 'Text', exact: true });
+  await panel
+    .getByRole('button', {
+      name: 'Original is the only editable source · Text',
+    })
+    .click();
+  await expect(alias).not.toBeEditable();
+  const native = page.locator('affine-paragraph').first();
+  await native.locator('rich-text .inline-editor').click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' edited');
+  await expect(alias).toHaveValue('Original message edited');
+  await page.reload();
+  await waitForEditorLoad(page);
+  await expect(alias).not.toBeEditable();
+  await native.getByRole('button', { name: 'Restore shared editing' }).click();
+  await expect(alias).toBeEditable();
+  await alias.fill('Shared again');
+  await expect(native).toContainText('Shared again');
+});
+
+test('original-only simple table authority protects one cell and recovers from native cell', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const original = await newNote(page, 'Native table authority');
+  await createTable(page);
+  const destination = await newNote(page, 'Native table projection');
+  const panel = await link(
+    page,
+    'sync',
+    'Synced block',
+    'Native table authority',
+    'Simple table'
+  );
+  const locked = panel.getByRole('textbox', { name: 'Cell 2, 2' });
+  const other = panel.getByRole('textbox', { name: 'Cell 2, 1' });
+  await panel
+    .getByRole('button', {
+      name: 'Original is the only editable source · Cell 2, 2',
+    })
+    .click();
+  await expect(locked).not.toBeEditable();
+  await expect(other).toBeEditable();
+  await page.goto(original);
+  await waitForEditorLoad(page);
+  const native = page.locator('affine-table-cell').last();
+  const field = native.locator('rich-text .inline-editor');
+  await field.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' native');
+  await expect(native).toContainText('Cell4 native');
+  await native.getByRole('button', { name: 'Restore shared editing' }).click();
+  await page.goto(destination);
+  await waitForEditorLoad(page);
+  await expect(locked).toHaveValue('Cell4 native');
+  await expect(locked).toBeEditable();
+});

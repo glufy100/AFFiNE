@@ -71,14 +71,33 @@ results may update the effective width within its supported 1–16 range but
 the original formula is not replaceable through a shape representation.
 Dimensions and arbitrary property bindings are intentionally unsupported.
 
+## Linked group titles
+
+Select a native group and use **Link a spreadsheet cell** to bind its title
+to an authorized source page and cell, with optional prefix and suffix.
+The `group-label:<elementId>` reference and independent
+`group:<elementId>` writer support the same authority transfer rules;
+group links have their own 100-per-page limit. Other shapes and connectors
+remain unchanged.
+
+Only the displayed group title changes. The original Y.Text, group identity,
+children, geometry and component definition remain untouched. The renderer
+preserves native selection-dependent title visibility and truncates the
+effective text to the group's existing width. Edit the canonical value
+via the group toolbar or title editor; inaccessible sources show an
+unavailable placeholder. Static rename is blocked while linked. The
+portable group definition and component picker retain the authored title,
+rather than exposing an unauthorized projected source. Explicitly unlink
+after releasing authority before deleting or ungrouping the group.
+
 ## Deletion and history safeguards
 
 Before deleting canvas objects, the native CRUD preflights all selected
-objects, nested group descendants and their incident connectors. A single
+objects, nested group descendants (including complete mindmap node subtrees) and their incident connectors. A single
 bound label or style prevents the entire operation. This also applies to
 keyboard deletion, toolbar deletion, cut, eraser and the direct native
 surface mutation. Invalid or inaccessible binding metadata remains
-protected. Transfer exclusive authority to the original cell or another
+protected. A mindmap branch is removed together with its descendants, incident connectors and membership in one native mutation, not by deferred deletion. Transfer exclusive authority to the original cell or another
 representation, then explicitly unlink before deletion.
 
 History and restore are conservatively blocked for a page with any bound

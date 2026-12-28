@@ -39,7 +39,7 @@ export function spreadsheetForDuplicate(
   targetDocId: string,
   copyElement: (
     id: string,
-    kind: 'shape' | 'connector'
+    kind: 'shape' | 'connector' | 'group'
   ) => boolean | string | undefined,
   blockIds: ReadonlyMap<string, string> = new Map()
 ) {
@@ -65,7 +65,9 @@ export function spreadsheetForDuplicate(
         ? 'shape'
         : key.startsWith('connector-label:')
           ? 'connector'
-          : undefined;
+          : key.startsWith('group-label:')
+            ? 'group'
+            : undefined;
     if (!kind) {
       if (key.startsWith('link:') || key.startsWith('chart:')) {
         try {
@@ -80,6 +82,17 @@ export function spreadsheetForDuplicate(
                 ...parsed,
                 sourceDocId: targetDocId,
                 ...(databaseId ? { databaseId } : {}),
+                ...('rowIds' in parsed && Array.isArray(parsed.rowIds)
+                  ? {
+                      // A missing original row must never switch a pinned link to
+                      // positional lookup, nor accidentally attach to a new row.
+                      rowIds: parsed.rowIds.map(id =>
+                        typeof id === 'string'
+                          ? (blockIds.get(id) ?? 'missing-clone-row:' + id)
+                          : id
+                      ),
+                    }
+                  : {}),
               });
               continue;
             }

@@ -5,6 +5,7 @@ import type {
   TableBlockModel,
 } from '@blocksuite/affine/model';
 import type { BlockModel } from '@blocksuite/affine/store';
+import { LockIcon, UnlockIcon } from '@blocksuite/icons/lit';
 import { html, nothing } from 'lit';
 import { live } from 'lit/directives/live.js';
 import { ref } from 'lit/directives/ref.js';
@@ -38,7 +39,8 @@ function textField(
   name: string,
   edit: ReturnType<typeof captureSyncText>,
   authorize: Authorize,
-  multiline = false
+  multiline = false,
+  authorityEnabled = false
 ) {
   type Input = HTMLInputElement | HTMLTextAreaElement;
   const attach = (element: Element | undefined) => {
@@ -67,26 +69,45 @@ function textField(
       edit.read
     ).catch(() => {});
   };
-  return multiline
+  const field = multiline
     ? html`<textarea
         aria-label=${name}
         rows=${Math.min(16, Math.max(2, edit.value.split('\n').length))}
         ${ref(attach)}
+        title=${edit.locked ? label('nativeSourceOnly') : name}
         ?readonly=${!edit.writable()}
         @input=${input}
       ></textarea>`
     : html`<input
         aria-label=${name}
         ${ref(attach)}
+        title=${edit.locked ? label('nativeSourceOnly') : name}
         ?readonly=${!edit.writable()}
         @input=${input}
       />`;
+  return authorityEnabled && edit.lockEditable()
+    ? html`<span class="ld-native-source-field"
+        >${field}<button
+          type="button"
+          class="ld-native-source-lock"
+          aria-pressed=${edit.locked}
+          aria-label=${label(edit.locked ? 'nativeSourceRelease' : 'nativeSourceOnly') + ' · ' + name}
+          title=${label(edit.locked ? 'nativeSourceRelease' : 'nativeSourceOnly')}
+          @click=${async () => {
+            if (await authorize()) edit.toggleNativeLock();
+          }}
+        >
+          ${edit.locked ? LockIcon({ width: '16px', height: '16px' }) : UnlockIcon({ width: '16px', height: '16px' })}
+        </button></span
+      >`
+    : field;
 }
 
 function renderTable(
   table: TableBlockModel,
   canWrite: CanWrite,
-  authorize: Authorize
+  authorize: Authorize,
+  authorityEnabled: boolean
 ) {
   const order = (a: { order: string }, b: { order: string }) =>
     a.order === b.order ? 0 : a.order < b.order ? -1 : 1;
@@ -103,7 +124,7 @@ function renderTable(
               columns,
               c => c.columnId,
               ({ columnId }, j) => html`<td>
-                ${textField(label('cell') + ' ' + (i + 1) + ', ' + (j + 1), captureSyncCell(table, rowId, columnId, canWrite), authorize)}
+                ${textField(label('cell') + ' ' + (i + 1) + ', ' + (j + 1), captureSyncCell(table, rowId, columnId, canWrite), authorize, false, authorityEnabled)}
               </td>`
             )}
           </tr>`
@@ -124,7 +145,12 @@ export function renderSync(
   authorityEnabled = false
 ) {
   if (block.flavour === 'affine:table')
-    return renderTable(block as TableBlockModel, canWrite, authorize);
+    return renderTable(
+      block as TableBlockModel,
+      canWrite,
+      authorize,
+      authorityEnabled
+    );
   const list =
     block.flavour === 'affine:list' ? (block as ListBlockModel) : undefined;
   const edit =
@@ -181,7 +207,7 @@ export function renderSync(
           </button>`
         : nothing
     }
-    ${block.text ? textField(label('text'), captureSyncText(block, canWrite), authorize, true) : nothing}
+    ${block.text ? textField(label('text'), captureSyncText(block, canWrite), authorize, true, authorityEnabled) : nothing}
   </div>`;
 }
 

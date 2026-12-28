@@ -1,6 +1,7 @@
 import type { Store } from '@blocksuite/affine/store';
 
 import { setSheetCell } from '../../components/spreadsheet/cell-checkbox';
+import { bindSources } from '../../components/spreadsheet/live-sources';
 import {
   canonicalCellWritable,
   canWriteLiveCell,
@@ -8,6 +9,7 @@ import {
   linkedCell,
   links,
   liveCellAuthority,
+  onProjection,
   projections,
   setSourceExclusive,
   toggleLiveCellAuthority,
@@ -28,19 +30,25 @@ import {
   region,
   sheetRules,
 } from '../../components/spreadsheet/sheet-layout';
-import { spreadsheetMap } from '../../modules/doc/spreadsheet-storage';
+import {
+  spreadsheetKey,
+  spreadsheetMap,
+} from '../../modules/doc/spreadsheet-storage';
 import { dashboardSheet } from '../linked-data/dashboard-source';
+import type { SourceServices } from '../linked-data/source';
 
-export function readDashboardSheet(store: Store) {
+export function readDashboardSheet(store: Store, includeLinks = true) {
   const map = spreadsheetMap(store.spaceDoc);
-  const calculate = calculateSheet(map);
+  const calculate = calculateSheet(map, 'raw', includeLinks);
   const columns = new Set<number>();
   const records = new Map<number, Map<string, string>>();
+  const referenceErrors = new Map<Map<string, string>, Set<string>>();
   // Walk only populated cells. A value in the last row must not allocate
   // a million empty records or trigger a full grid scan.
   for (const key of new Set([
     ...map.keys(),
-    ...(projections(map)?.cells.keys() ?? []),
+    ...(includeLinks ? (projections(map)?.cells.keys() ?? []) : []),
+    ...calculate.referenceErrorCells,
   ])) {
     const position = coordinates(key);
     if (!position) continue;
@@ -49,11 +57,18 @@ export function readDashboardSheet(store: Store) {
     if (!value) continue;
     columns.add(column);
     const record = records.get(row) ?? new Map<string, string>();
-    record.set(columnName(column), value);
+    const field = columnName(column);
+    record.set(field, value);
+    if (calculate.hasProjectedReferenceError(key)) {
+      const errors = referenceErrors.get(record) ?? new Set<string>();
+      errors.add(field);
+      referenceErrors.set(record, errors);
+    }
     records.set(row, record);
   }
   const header = records.get(0);
   records.delete(0);
+  if (header) referenceErrors.delete(header);
   const fields = [...columns]
     .sort((a, b) => a - b)
     .map(column => {
@@ -62,6 +77,7 @@ export function readDashboardSheet(store: Store) {
     });
   return {
     fields,
+    referenceErrors,
     rows: [...records].sort(([a], [b]) => a - b).map(([, row]) => row),
     scheduleRows: [...records]
       .sort(([a], [b]) => a - b)
@@ -69,9 +85,34 @@ export function readDashboardSheet(store: Store) {
   };
 }
 
+/** A sheet dashboard/schedule consumes the same transient authorized
+ * projection as the grid. Yjs alone cannot notify it when a remote source
+ * loads, changes access or publishes new projected values. */
+export function observeDashboardSheet(
+  store: Store,
+  { docs, guard }: SourceServices,
+  refresh: () => void
+) {
+  if (!store.spaceDoc.share.has(spreadsheetKey)) return () => {};
+  const map = spreadsheetMap(store.spaceDoc);
+  let active = true;
+  const update = () => {
+    if (active) refresh();
+  };
+  const off = onProjection(map, update);
+  const binding = bindSources(store, docs, guard);
+  void binding.ready.then(update).catch(update);
+  return () => {
+    active = false;
+    off();
+    binding.release();
+  };
+}
+
 export const sheetReader = dashboardSheet({
   available: hasSpreadsheetCells,
   read: readDashboardSheet,
+  observe: observeDashboardSheet,
   schedule(store, canWrite, destination) {
     const map = spreadsheetMap(store.spaceDoc);
     const { fields, scheduleRows: rows } = readDashboardSheet(store);

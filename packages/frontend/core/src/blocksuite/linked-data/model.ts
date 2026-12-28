@@ -12,6 +12,7 @@ import {
 import type { ButtonConfig } from './actions';
 import type { Tile } from './dashboard-data';
 import type { ScheduleFields } from './gantt-data';
+import { NativeSourceAuthorityPolicyExtension } from './native-source-policy';
 
 export const linkedDataFlavour = 'affine:linked-data';
 export const layouts = [
@@ -92,6 +93,7 @@ export class LinkedDataStoreExtension extends StoreExtensionProvider {
   override setup(context: StoreExtensionContext) {
     super.setup(context);
     context.register(BlockSchemaExtension(LinkedDataBlockSchema));
+    context.register(NativeSourceAuthorityPolicyExtension);
     context.register(BlockSchemaExtension(ActionButtonBlockSchema));
   }
 }

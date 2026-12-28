@@ -13,6 +13,7 @@ import { listHistoryQuery, recoverDocMutation } from '@affine/graphql';
 import { i18nTime } from '@affine/i18n';
 import {
   hasDatabaseDocumentAuthority,
+  hasNativeSourceDocumentAuthority,
   hasTodoDocumentAuthority,
 } from '@blocksuite/affine/model';
 import type { Workspace } from '@blocksuite/affine/store';
@@ -261,7 +262,11 @@ export function revertUpdate(
   snapshotUpdate: Uint8Array,
   getMetadata: (key: string) => 'Text' | 'Map' | 'Array'
 ) {
-  if (hasDatabaseDocumentAuthority(doc) || hasTodoDocumentAuthority(doc))
+  if (
+    hasDatabaseDocumentAuthority(doc) ||
+    hasTodoDocumentAuthority(doc) ||
+    hasNativeSourceDocumentAuthority(doc)
+  )
     throw new Error(
       'Release the source-of-truth fields before restoring history.'
     );
@@ -317,7 +322,8 @@ export const useRestorePage = (docCollection: Workspace, pageId: string) => {
       const assertRestoreAllowed = () => {
         if (
           hasDatabaseDocumentAuthority(page.spaceDoc) ||
-          hasTodoDocumentAuthority(page.spaceDoc)
+          hasTodoDocumentAuthority(page.spaceDoc) ||
+          hasNativeSourceDocumentAuthority(page.spaceDoc)
         )
           throw new Error(
             'Release the source-of-truth fields before restoring history.'

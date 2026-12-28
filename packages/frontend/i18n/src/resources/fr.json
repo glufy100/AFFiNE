@@ -265,6 +265,9 @@
   "com.affine.canvas-placement.style": "Fond",
   "com.affine.canvas-placement.w": "Largeur",
   "com.affine.linked-data.calendar": "Calendrier",
+  "com.affine.linked-data.nativeSourceOnly": "Seule la source originale est modifiable",
+  "com.affine.linked-data.nativeSourceRelease": "Rétablir la modification partagée",
+  "com.affine.linked-data.nativeSourceLifecycle": "Libérez les sources de vérité d’origine avant de supprimer cette page.",
   "com.affine.linked-data.ganttAuthority": "Source de vérité",
   "com.affine.linked-data.todoAuthorityRelease": "Libérer la source de vérité",
   "com.affine.linked-data.todoAuthorityLocked": "L’état de la tâche est verrouillé sur une autre représentation",
@@ -319,6 +322,7 @@
   "com.affine.spreadsheet.database-shared": "Édition partagée",
   "com.affine.spreadsheet.database-detail": "Détails de la ligne",
   "com.affine.spreadsheet.database-release-before-delete": "Libérez les sources de vérité des bases avant de supprimer cette page.",
+  "com.affine.spreadsheet.pinned-incomplete": "Données référencées indisponibles. Le calcul est incomplet.",
   "com.affine.linked-data.action": "Action",
   "com.affine.linked-data.actionButton": "Bouton",
   "com.affine.linked-data.actionLimit": "Jusqu’à 8 actions par bouton.",
@@ -2995,5 +2999,11 @@
   "com.affine.component-instance.fillHidden": "Masqué",
   "com.affine.component-instance.strokeColor": "Couleur du contour",
   "com.affine.component-instance.strokeWidth": "Épaisseur du contour",
-  "com.affine.component-instance.shape": "Forme"
+  "com.affine.component-instance.shape": "Forme",
+  "com.affine.component-instance.editGeometry": "Modifier la géométrie source",
+  "com.affine.component-instance.geometryX": "X source",
+  "com.affine.component-instance.geometryY": "Y source",
+  "com.affine.component-instance.geometryWidth": "Largeur source",
+  "com.affine.component-instance.geometryHeight": "Hauteur source",
+  "com.affine.component-instance.geometryFit": "Le redimensionnement peut agrandir la forme pour ajuster son texte d’origine. Le placement de l’instance reste inchangé."
 }

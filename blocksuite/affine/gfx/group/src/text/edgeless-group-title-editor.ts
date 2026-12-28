@@ -1,5 +1,8 @@
 import { DefaultTool } from '@blocksuite/affine-block-surface';
-import type { GroupElementModel } from '@blocksuite/affine-model';
+import {
+  type GroupElementModel,
+  hasBoundGroupTitle,
+} from '@blocksuite/affine-model';
 import type { RichText } from '@blocksuite/affine-rich-text';
 import { BlockSuiteError, ErrorCode } from '@blocksuite/global/exceptions';
 import { Bound } from '@blocksuite/global/gfx';
@@ -27,6 +30,11 @@ export function mountGroupTitleEditor(
   group: GroupElementModel,
   edgeless: BlockComponent
 ) {
+  if (group.isLocked() || edgeless.store.readonly) return;
+  if (hasBoundGroupTitle(edgeless.store.spaceDoc, group.id)) {
+    group.editLiveLabel?.();
+    return;
+  }
   const mountElm = edgeless.querySelector('.edgeless-mount-point');
   if (!mountElm) {
     throw new BlockSuiteError(
@@ -86,10 +94,21 @@ export class EdgelessGroupTitleEditor extends WithDisposable(
 
   override firstUpdated(): void {
     const dispatcher = this.std.event;
+    const doc = this.std.store.spaceDoc;
+    const closeIfBound = () => {
+      if (hasBoundGroupTitle(doc, this.group.id) && this.isConnected)
+        this._unmount();
+    };
+    doc.on('afterTransaction', closeIfBound);
+    this.disposables.add(() => doc.off('afterTransaction', closeIfBound));
+    if (hasBoundGroupTitle(doc, this.group.id)) {
+      this._unmount();
+      return;
+    }
 
     this.updateComplete
       .then(() => {
-        if (!this.inlineEditor) return;
+        if (!this.isConnected || !this.inlineEditor) return;
         this.inlineEditor.selectAll();
 
         this.group.showTitle = false;

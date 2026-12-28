@@ -496,7 +496,7 @@ export class NotesChartView extends LitElement {
                         >${chart.snapshot?.title || I18n['com.affine.spreadsheet.chart.name']()}</strong
                       >
                       <span
-                        >${chart.snapshot ? I18n['com.affine.spreadsheet.chart.empty']() : I18n['com.affine.spreadsheet.chart.choose-source-hint']()}</span
+                        >${chart.snapshot?.incomplete ? I18n['com.affine.spreadsheet.pinned-incomplete']() : chart.snapshot ? I18n['com.affine.spreadsheet.chart.empty']() : I18n['com.affine.spreadsheet.chart.choose-source-hint']()}</span
                       >
                       ${chart.snapshot ? html`<button type="button" @click=${() => this.select('data')}>${I18n['com.affine.spreadsheet.chart.show-data']()}</button>` : chart.extras ? html`<button type="button" @click=${chart.extras}>${I18n['com.affine.spreadsheet.chart.choose-source']()}</button>` : nothing}
                     </div>`
