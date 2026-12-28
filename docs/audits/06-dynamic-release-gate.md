@@ -3,8 +3,8 @@
 This is a development-branch release checklist, not a release announcement. The
 work in this branch is isolated from the two distribution branches. It should
 not be combined with Community or Classic until the intended feature scope and
-remaining platform verification are agreed. The sixth development checkpoint
-(8500b210) is 274 files and 28,389 insertions / 1,053 deletions ahead of its
+remaining platform verification are agreed. The eighth development checkpoint
+(9d377b18) is 295 files and 32,861 insertions / 1,180 deletions ahead of its
 3fff809f Community baseline; treat it as a substantial feature integration,
 not a small patch. The existing local distribution references remain
 Community 3fff809f and Classic e3b31bdf.
@@ -60,3 +60,11 @@ scope and restrictions are in
 remote clients, arbitrary linked-reference chains, all rich-text/table
 exclusive placements, and unsupported nested group instances must not be
 presented as complete until their own implementation and regression gates pass.
+
+## Isolated Classic integration (28 December 2026)
+
+The dynamic delta was applied on a new **local** Classic candidate based on e3b31bdf; the only three-way conflict was generated i18n completeness data, regenerated from the merged resources. Full TypeScript and stable-production web build passed without changing the distribution branch. Community local checkpoint 9d377b18 passed the full hooks.
+
+Classic Chromium regression: ten targeted actual scenarios verified (welcome EN/FR, sheet Gantt authority, native template, independent Gantt, linked frame title, mixed style, phone/tablet, pinned picker). During concurrent execution the native template timed out before editor/New Page startup; unchanged isolated retest passed. The frame scenario assumed presentation started on the previously selected frame; explicitly choosing the actual linked frame via the existing Jump to Slide control makes its live announcement test deterministic. The clarified test passed Chromium and WebKit in both Community and Classic, with no production change.
+
+Classic actual WebKit: plain paragraph delegated authority, pinned Gantt/Calendar/Kanban, pinned chart/grid and two group instance scenarios passed; timeouts under parallel resource contention were rerun serially with identical production code and, apart from the explicit slide selection assertion, unchanged scenarios. Native hardware and server synchronization remain unverified. Neither actual distribution ref was updated or pushed.

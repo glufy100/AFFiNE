@@ -116,9 +116,12 @@ test('frame title is live in canvas, frame panel and active presentation without
   await expect.poll(async () => (await state())?.title).toBe('Slide 35');
   await select();
   await page.getByTestId('presentation-toggle').click();
-  await expect(
-    page.getByRole('combobox', { name: 'Jump to slide' })
-  ).toBeVisible();
+  const slides = page.getByRole('combobox', { name: 'Jump to slide' });
+  await expect(slides).toBeVisible();
+  // Presentation may start on the first ordered frame when selection was cleared.
+  // Select the actual linked frame explicitly before testing its live title.
+  await slides.selectOption(id);
+  await expect(slides).toHaveValue(id);
   await expect(canvas.locator('.presentation-announcement')).toContainText(
     'Slide 35'
   );
