@@ -10,6 +10,7 @@ import {
   chartSource,
   tableChartSnapshot,
 } from '../../blocksuite/chart/table-source';
+import { observeSource } from '../../blocksuite/linked-data/source';
 import { chartsIn, readSheetChart, type SheetChart } from './chart-model';
 import { ownChartSnapshot } from './chart-own-data';
 import {
@@ -251,40 +252,22 @@ function createBinding(
       handles.set(id, store);
       return;
     }
-    if (
-      !docs.list.nonTrashDocsIds$.value.includes(id) ||
-      !(await guard.can('Doc_Read', id)) ||
-      token !== generation
-    )
-      return;
-    const ref = docs.open(id),
-      stop = ref.doc.addPriorityLoad(10);
-    closeHandles.add(() => {
-      stop();
-      ref.release();
-    });
-    await ref.doc.waitForSyncReady();
-    if (
-      token !== generation ||
-      !docs.list.nonTrashDocsIds$.value.includes(id) ||
-      !(await guard.can('Doc_Read', id)) ||
-      token !== generation
-    )
-      return;
-    const source = ref.doc.blockSuiteDoc;
+    // Reuse the linked-block source lifecycle: unavailable pages are observed
+    // without opening them, and revoked in-flight loads release their handle.
+    const visible = () => docs.list.nonTrashDocsIds$.value.includes(id);
+    const permitted =
+      visible() && (await guard.can('Doc_Read', id).catch(() => false));
+    if (closed || token !== generation) return;
+    const ready = Promise.withResolvers<void>();
+    let initialDone = false;
+    const finishInitial = () => {
+      initialDone = true;
+      ready.resolve();
+    };
+    let source: Store | undefined;
+    let checking: Store | undefined;
+    let sequence = 0;
     const allowed = guard.can$('Doc_Read', id);
-    function permission() {
-      if (token !== generation) return;
-      if (allowed.value && docs.list.nonTrashDocsIds$.value.includes(id))
-        handles.set(id, source);
-      else {
-        handles.delete(id);
-        clearShapeLabels();
-      }
-      refresh();
-    }
-    const permissions = allowed.subscribe(permission);
-    const visibility = docs.list.nonTrashDocsIds$.subscribe(permission);
     function sourceChanged() {
       if (closed || token !== generation) return;
       refresh();
@@ -296,13 +279,76 @@ function createBinding(
           if (token === generation) publish(map, undefined);
         });
     }
-    source.spaceDoc.on('afterTransaction', sourceChanged);
-    closeHandles.add(() => {
-      permissions.unsubscribe();
-      visibility.unsubscribe();
-      source.spaceDoc.off('afterTransaction', sourceChanged);
+    function detach() {
+      source?.spaceDoc.off('afterTransaction', sourceChanged);
+      source = undefined;
+      checking = undefined;
+      handles.delete(id);
+      sequence++;
+    }
+    function unavailable() {
+      detach();
+      if (closed || token !== generation) return;
+      clearShapeLabels();
+      refresh();
+    }
+    const subscription = observeSource({ docs, guard }, id).subscribe({
+      next(state) {
+        if (closed || token !== generation) return;
+        if (state.status !== 'ready') {
+          unavailable();
+          if (state.status === 'unavailable') finishInitial();
+          return;
+        }
+        const candidate = state.store;
+        if (source === candidate || checking === candidate) return;
+        detach();
+        checking = candidate;
+        const attempt = sequence;
+        // A ready event means the document synced, not that its cached read
+        // right is fresh. Recheck before publishing any projected data.
+        void guard
+          .can('Doc_Read', id)
+          .then(canRead => {
+            if (
+              closed ||
+              token !== generation ||
+              attempt !== sequence ||
+              !canRead ||
+              !visible() ||
+              allowed.value !== true
+            )
+              return;
+            source = candidate;
+            handles.set(id, candidate);
+            candidate.spaceDoc.on('afterTransaction', sourceChanged);
+            // Restored chart definitions can introduce another source. For
+            // initial loads, sync() awaits dependencies after all are ready.
+            if (initialDone) sourceChanged();
+            else refresh();
+          })
+          .catch(() => {
+            if (attempt === sequence) unavailable();
+          })
+          .finally(() => {
+            if (attempt === sequence) checking = undefined;
+            finishInitial();
+          });
+      },
+      error() {
+        unavailable();
+        finishInitial();
+      },
     });
-    permission();
+    closeHandles.add(() => {
+      subscription.unsubscribe();
+      detach();
+      finishInitial();
+    });
+    // An initially denied or missing source is not an outstanding load. Its
+    // subscription still receives a later permission or visibility change.
+    if (!permitted) finishInitial();
+    return ready.promise;
   }
   function sync() {
     if (closed) return Promise.resolve();
