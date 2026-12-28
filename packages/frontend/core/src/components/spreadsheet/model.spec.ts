@@ -48,6 +48,22 @@ describe('spreadsheet', () => {
     expect(result('C1')).toBe('-3');
   });
 
+  it('keeps decimal commas distinct from explicit formula argument separators', () => {
+    const cells = new Map([
+      ['A1', '=SUM(2,3)'],
+      ['A2', '=SUM(2;3)'],
+      ['A3', '=SUM(2, 3)'],
+      ['A4', '=SOMME(2,5;3)'],
+    ]);
+    const result = sheetCalculator(cell => cells.get(cell));
+    expect(['A1', 'A2', 'A3', 'A4'].map(result)).toEqual([
+      '2.3',
+      '5',
+      '5',
+      '5.5',
+    ]);
+  });
+
   it('evaluates conditional, text and rounding functions with French and English names', () => {
     const cells = new Map([
       ['A1', 'VRAI'],

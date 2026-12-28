@@ -372,6 +372,29 @@ test('duplicating a document preserves both linked sources and edits only the co
   await expect(orders).toContainText('Online · 6');
 });
 
+test('the saved spreadsheet opening mode survives a reload without changing the document data', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await clickNewPageButton(page, 'Sheet default');
+  await page.getByTestId('switch-spreadsheet-mode-button').click();
+  const sheet = page.getByRole('region', { name: 'Document spreadsheet' });
+  await sheet.locator('[data-address="A1"]').click();
+  const value = sheet.getByLabel('Value or formula');
+  await value.fill('42');
+  await value.press('Enter');
+  await page.getByTestId('header-dropDownButton').click();
+  await page.getByTestId('editor-option-menu-spreadsheet').click();
+  await page.reload();
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator('[data-address="A1"]')).toHaveText('42');
+  await page.getByTestId('switch-page-mode-button').click();
+  await expect(sheet).toBeHidden();
+  await page.reload();
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator('[data-address="A1"]')).toHaveText('42');
+});
+
 test('changing the default mode from the document menu leaves the spreadsheet', async ({
   page,
 }) => {

@@ -24,3 +24,4 @@
 ## Other
 
 - [Schema](classes/Schema.md)
+- [StoreMutationPolicy](interfaces/StoreMutationPolicy.md)

@@ -8,7 +8,7 @@ In a fresh local demo workspace, open **First Folder → Explore charts**. On mo
 
 ## Create a spreadsheet
 
-Open **All docs**, click the arrow beside **New doc** and choose **New spreadsheet**. For an existing document, choose **Spreadsheet** in its header. Choose **… → Default to Spreadsheet mode** to open that document in the sheet next time. On Mac, **New spreadsheet** is also available in the AFFiNE menu bar icon.
+Open **All docs**, click the arrow beside **New doc** and choose **New spreadsheet**. For an existing document, choose **Spreadsheet** in its header. Choose **… → Default to Spreadsheet mode** to open that document in the sheet next time. On Mac, **New spreadsheet** is also available in the AFFiNE menu bar icon. Switching views temporarily does not change the saved document default; reopening will restore the default.
 
 The spreadsheet actions appear just after **…** in the document header. On narrow windows, hover over the icons for their labels. Use **Insert chart** to create a chart. Open **… → Library** to place an existing chart or import a JSON file. **Merge cells** appears when you select a range. Presentation remains available in the other document modes.
 
@@ -25,6 +25,8 @@ You can also select a rectangle of empty cells and choose **Checkbox** once. Sel
 To adjust a column, drag the right edge of its letter. To adjust a row, drag the bottom edge of its number. Double-click an edge to reset its size.
 
 To merge a rectangle, drag across the cells, Shift-click the opposite corner, or type a range such as `A1:C2` in the address field and press Enter. Choose **Merge cells**. The top-left cell is displayed. The other values and formulas are preserved and still participate in calculations and exports. Select the merged cell and choose **Unmerge cells** to show them again.
+
+Use a semicolon (`;`) between formula arguments, in either French or English. A comma directly between digits is a decimal separator: `=SUM(2,3)` is the number 2.3, while `=SUM(2;3)` sums two numbers to 5. `=SUM(2,5;3)` adds 2.5 and 3 to obtain 5.5. This convention is independent of the interface language so saved formulas keep the same meaning on every device.
 
 For a status column of checkboxes in D2 through D4, `=COUNTIF(D2:D4;TRUE)` counts the checked rows. Use `=SUMIF(D2:D4;TRUE;B2:B4)` to total the corresponding values in column B.
 

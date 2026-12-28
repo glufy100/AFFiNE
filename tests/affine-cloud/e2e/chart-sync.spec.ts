@@ -64,6 +64,18 @@ test('a linked chart follows spreadsheet edits across two signed-in browsers', a
 
     await chart.getByRole('tab', { name: 'Data' }).click();
     const value = chart.getByRole('textbox', { name: 'Value · B3' });
+    // A derived value cannot be overwritten indirectly through a chart.
+    await expect(value).toHaveCount(0);
+
+    // Replacing the formula directly with a literal permits edits from the
+    // second browser without losing the source-of-truth constraints.
+    await cell.click();
+    await formula.fill('38');
+    await formula.press('Enter');
+    await chart.getByRole('tab', { name: 'Chart', exact: true }).click();
+    await expect(plot).toContainText('Février · 38', { timeout: 30000 });
+    await chart.getByRole('tab', { name: 'Data', exact: true }).click();
+    await expect(value).toHaveValue('38', { timeout: 30000 });
     await value.fill('41');
     await value.press('Enter');
     await expect(cell).toHaveText('41', { timeout: 30000 });

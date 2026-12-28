@@ -630,7 +630,36 @@ describe('local MCP', () => {
     const full = { create: true, edit: true, delete: true };
     const local = describeTools(full);
     const synced = describeTools(full, true);
-    expect(synced.length - local.length).toBe(5);
+    const localNames = new Set(local.map(tool => tool.name));
+    const syncedNames = new Set(synced.map(tool => tool.name));
+    expect(
+      [...syncedNames].filter(name => !localNames.has(name)).sort()
+    ).toEqual([
+      'add_comment',
+      'get_sharing',
+      'list_comments',
+      'resolve_comment',
+      'set_sharing',
+    ]);
+    // Source-authority and pinned-database tools require local workspaces.
+    // Compare the actual names, not a net count that can mask exposure changes.
+    expect(
+      [...localNames].filter(name => !syncedNames.has(name)).sort()
+    ).toEqual([
+      'change_database_representation',
+      'change_native_source_lock',
+      'change_pinned_database_cell',
+      'change_todo_representation',
+      'inspect_database_representation',
+      'inspect_native_source_lock',
+      'inspect_pinned_database_cell',
+      'inspect_todo_representation',
+      'list_database_authorities',
+      'list_native_source_locks',
+      'list_todo_authorities',
+      'recover_database_authority',
+      'recover_todo_authority',
+    ]);
     expect(parseCall('get_sharing', { docId: 'x' }, full)).toBeUndefined();
     expect(
       parseCall('get_sharing', { docId: 'x' }, read, true)?.permission

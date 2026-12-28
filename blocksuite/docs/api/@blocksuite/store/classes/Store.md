@@ -1016,3 +1016,22 @@ Get the Workspace instance for current store.
 ##### Returns
 
 `Workspace`
+
+***
+
+### checkMutation()
+
+> **checkMutation**(`mutation`): `string` \| `undefined`
+
+Validate a local mutation before any write. Callers that perform a
+multi-step edit can preflight every affected block using this contract.
+
+#### Parameters
+
+##### mutation
+
+`StoreMutation`
+
+#### Returns
+
+`string` \| `undefined`
