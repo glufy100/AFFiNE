@@ -282,6 +282,8 @@ const MobileDetailPageHeader = ({
   onToggleReadOnly,
   showSpreadsheet,
   showSpreadsheetHandle,
+  menuOpen,
+  onMenuOpenChange,
 }: {
   date?: string;
   title?: string;
@@ -291,6 +293,8 @@ const MobileDetailPageHeader = ({
   onToggleReadOnly?: () => void;
   showSpreadsheet: boolean;
   showSpreadsheetHandle: boolean;
+  menuOpen: boolean;
+  onMenuOpenChange: (open: boolean) => void;
 }) => {
   const t = useI18n();
   const editor = useService(EditorService).editor;
@@ -367,7 +371,10 @@ const MobileDetailPageHeader = ({
             />
           )}
           <PageHeaderShareButton />
-          <PageHeaderMenuButton />
+          <PageHeaderMenuButton
+            open={menuOpen}
+            onOpenChange={onMenuOpenChange}
+          />
         </>
       }
       bottom={
@@ -432,6 +439,8 @@ const MobileDetailPageContent = ({
     (mode !== 'edgeless' || !!enableEdgelessEditing);
   const [isLandscape, setIsLandscape] = useState(getIsLandscape);
   const [chromeVisible, setChromeVisible] = useState(true);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const chromeShown = chromeVisible || menuOpen;
   const isReadOnlyMode = useLiveData(editor.readOnlyMode$);
   const readonly = !isPageEditable || isReadOnlyMode;
   const canEditSpreadsheet = !!canEdit && !isInTrash && !editor.isSharedMode;
@@ -453,7 +462,7 @@ const MobileDetailPageContent = ({
     !showSpreadsheet && shouldTrackMobileDetailPageTitleScroll(mode);
   useMobileShellTabs({
     background: cssVarV2('layer/background/primary'),
-    hidden: immersive && !chromeVisible,
+    hidden: immersive && !chromeShown,
   });
 
   useEffect(() => {
@@ -515,6 +524,14 @@ const MobileDetailPageContent = ({
   }, [immersive, pageId]);
 
   useEffect(() => {
+    // A document menu must keep its owning header mounted while the user is
+    // interacting with it. Resume the immersive timeout only after it closes.
+    if (menuOpen) {
+      setChromeVisible(true);
+      tapStateRef.current = null;
+      return;
+    }
+
     if (!immersive || !chromeVisible) {
       return;
     }
@@ -526,10 +543,10 @@ const MobileDetailPageContent = ({
     return () => {
       window.clearTimeout(timeout);
     };
-  }, [chromeVisible, immersive]);
+  }, [chromeVisible, immersive, menuOpen]);
 
   const immersiveTapHandlers = useMemo<ImmersiveTapHandlers | undefined>(() => {
-    if (!immersive) {
+    if (!immersive || menuOpen) {
       return undefined;
     }
 
@@ -561,11 +578,11 @@ const MobileDetailPageContent = ({
         tapStateRef.current = null;
       },
     };
-  }, [immersive]);
+  }, [immersive, menuOpen]);
 
   return (
     <>
-      {(!immersive || chromeVisible) && (
+      {(!immersive || chromeShown) && (
         <MobileDetailPageHeader
           date={date}
           title={title}
@@ -578,6 +595,8 @@ const MobileDetailPageContent = ({
               : undefined
           }
           showSpreadsheet={showSpreadsheet}
+          menuOpen={menuOpen}
+          onMenuOpenChange={setMenuOpen}
           showSpreadsheetHandle={
             mode === 'edgeless' &&
             !showSpreadsheet &&
@@ -589,7 +608,7 @@ const MobileDetailPageContent = ({
       <JournalConflictBlock date={date} />
       <DetailPageImpl
         immersive={immersive}
-        chromeVisible={chromeVisible}
+        chromeVisible={chromeShown}
         immersiveTapHandlers={immersiveTapHandlers}
         readonly={readonly}
         showSpreadsheet={showSpreadsheet}

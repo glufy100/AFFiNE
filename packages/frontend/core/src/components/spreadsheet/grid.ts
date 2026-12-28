@@ -380,10 +380,32 @@ export function mountSpreadsheet(
         'aria-label',
         I18n['com.affine.spreadsheet.checkbox.address']({ address: id })
       );
+      input.onclick = event => {
+        // Selecting a grid cell refreshes its native checkbox. Let the input
+        // finish its default click action before changing the grid selection.
+        event.stopPropagation();
+        if (event.shiftKey) {
+          event.preventDefault();
+          const position = coordinates(id);
+          if (position) extend(position);
+        }
+      };
       input.onchange = event => {
         const checkbox = event.currentTarget as HTMLInputElement;
-        if (!write(id, checkbox.checked ? 'VRAI' : 'FAUX'))
-          checkbox.checked = !checkbox.checked;
+        const next = checkbox.checked;
+        const position = coordinates(id);
+        if (
+          !position ||
+          finish(true) === false ||
+          sheetCheckboxState(map, id) === undefined
+        ) {
+          refresh();
+          return;
+        }
+        // The native change has fired. Capture the value above, so refreshing
+        // or remounting the input during selection cannot undo the intended edit.
+        select(position, { focus: false, reveal: false });
+        if (!write(id, next ? 'VRAI' : 'FAUX')) refresh();
       };
       cell.replaceChildren(input);
     }

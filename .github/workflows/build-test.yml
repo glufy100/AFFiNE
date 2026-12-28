@@ -2,6 +2,11 @@ name: Build & Test
 
 on:
   workflow_dispatch:
+    inputs:
+      test_only:
+        description: Run the full test matrix without packaging or publishing a release
+        type: boolean
+        default: false
   push:
     branches:
       - affine-classic
@@ -194,7 +199,8 @@ jobs:
           FORK_RELEASE: >-
             ${{ github.repository == 'glufy100/AFFiNE' &&
                 github.ref == 'refs/heads/affine-classic' &&
-                (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+                (github.event_name == 'push' ||
+                 (github.event_name == 'workflow_dispatch' && !inputs.test_only)) }}
         run: |
           if [[ "${{ github.event_name }}" != "pull_request" ]]; then
             desktop=true

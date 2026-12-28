@@ -311,6 +311,49 @@ describe('spreadsheet grid', () => {
       doc.destroy();
     }
   });
+  it('commits a checkbox clicked outside the selected range and keeps keyboard selection', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const doc = new Doc();
+    const map = sheetMap({ doc: { yDoc: doc } });
+    const dispose = mountSpreadsheet(host, map, false);
+    const cell = (id: string) =>
+      host.querySelector<HTMLElement>(`[data-address="${id}"]`)!;
+    const checkbox = () =>
+      cell('C2').querySelector<HTMLInputElement>('input[type=checkbox]')!;
+    const address = host.querySelector<HTMLInputElement>(
+      'input[aria-label="Go to cell"]'
+    )!;
+    try {
+      cell('C2').click();
+      host
+        .querySelector<HTMLButtonElement>('button[aria-label="Checkbox"]')!
+        .click();
+      expect(checkbox().checked).toBe(false);
+      address.focus();
+      address.value = 'A2:B4';
+      address.form!.dispatchEvent(new Event('submit', { cancelable: true }));
+      expect(cell('B4').dataset.range).toBe('');
+      expect(cell('C2').hasAttribute('aria-selected')).toBe(false);
+
+      checkbox().click();
+      expect(map.get('C2')).toBe('VRAI');
+      expect(checkbox().checked).toBe(true);
+      expect(cell('C2').getAttribute('aria-selected')).toBe('true');
+      expect(address.value).toBe('C2');
+      expect(host.querySelector('td[data-range]')).toBeNull();
+
+      cell('C2').dispatchEvent(
+        new KeyboardEvent('keydown', { key: ' ', bubbles: true })
+      );
+      expect(map.get('C2')).toBe('FAUX');
+      expect(checkbox().checked).toBe(false);
+    } finally {
+      dispose();
+      host.remove();
+      doc.destroy();
+    }
+  });
   it('jumps to the last address and edits it without rendering the whole sheet', () => {
     const host = document.createElement('div');
     document.body.append(host);
