@@ -370,15 +370,23 @@ test('changing the default mode from the document menu leaves the spreadsheet', 
   await page.getByTestId('switch-spreadsheet-mode-button').click();
   const sheet = page.getByRole('region', { name: 'Document spreadsheet' });
   await expect(sheet).toBeVisible();
-  await page.getByTestId('header-dropDownButton').click();
+  const menu = page.getByTestId('header-dropDownButton');
+  await menu.click();
   await page.getByTestId('editor-option-menu-spreadsheet').click();
-  await page.getByTestId('header-dropDownButton').click();
+  // Reopen immediately, including while the previous menu animates out.
+  await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
   await page.getByTestId('editor-option-menu-edgeless').press('Enter');
   await expect(sheet).toBeHidden();
   await expect(page.locator('affine-edgeless-root')).toBeVisible();
   await page.reload();
   await expect(page.locator('affine-edgeless-root')).toBeVisible();
   await expect(sheet).toBeHidden();
+  // A click outside the menu must still dismiss it.
+  await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  await page.getByTestId('switch-edgeless-mode-button').click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('the spreadsheet exports and reimports accented text, checkbox values and calculated results', async ({
