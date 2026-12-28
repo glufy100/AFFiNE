@@ -35,6 +35,7 @@ import {
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
   ConnectorElementModel,
+  FrameBlockModel,
   GroupElementModel,
   ShapeElementModel,
 } from '@blocksuite/affine/model';
@@ -97,9 +98,20 @@ export function resolveRepresentation(
 ): Target {
   const map = sourceMap(store);
   if (representation.kind !== 'spreadsheet') {
-    const element = getSurfaceBlock(store)?.getElementById(
+    const primitive = getSurfaceBlock(store)?.getElementById(
       representation.elementId
     );
+    const block =
+      representation.kind === 'frame'
+        ? store.getModelById(representation.elementId)
+        : undefined;
+    const element =
+      representation.kind === 'frame'
+        ? block instanceof FrameBlockModel &&
+          block.parent?.flavour === 'affine:surface'
+          ? block
+          : undefined
+        : primitive;
     if (
       representation.kind === 'connector' &&
       representation.property &&
@@ -157,10 +169,11 @@ export function resolveRepresentation(
       binding.kind !== kind ||
       (kind === 'shape' && !(element instanceof ShapeElementModel)) ||
       (kind === 'connector' && !(element instanceof ConnectorElementModel)) ||
-      (kind === 'group' && !(element instanceof GroupElementModel))
+      (kind === 'group' && !(element instanceof GroupElementModel)) ||
+      (kind === 'frame' && !(element instanceof FrameBlockModel))
     )
       fail(
-        'Choose an existing bound shape, connector or group.',
+        'Choose an existing bound shape, connector, group or frame.',
         'INVALID_TARGET'
       );
     if (!element) fail('The canvas element is unavailable.', 'INVALID_TARGET');

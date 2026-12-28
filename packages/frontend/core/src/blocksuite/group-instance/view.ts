@@ -40,6 +40,7 @@ import {
   observeSource,
   type SourceServices,
 } from '../linked-data/source';
+import { GroupLiveSources } from './live-bindings';
 import {
   type ComponentBounds,
   componentInstanceFlavour,
@@ -51,6 +52,7 @@ import {
   captureGroupGeometry,
   captureGroupLabel,
   captureGroupShapeProperty,
+  groupBindingMembers,
   type GroupProjection,
   type GroupShapeField,
   inspectGroup,
@@ -258,6 +260,7 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
     }
   `;
 
+  private readonly live = new GroupLiveSources(() => this.requestUpdate());
   private observedDoc?: string;
   private sourceSub?: Subscription;
   private pageSub?: Subscription;
@@ -302,6 +305,7 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
   }
 
   private stopSource() {
+    this.live.close();
     this.sourceSub?.unsubscribe();
     this.sourceSub = undefined;
     this.unwatch?.();
@@ -444,6 +448,7 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
   }
 
   private choose() {
+    this.live.close();
     this.choosing = true;
     this.candidate = undefined;
     this.pageLimit = 40;
@@ -691,12 +696,31 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
 
   private linked(source: ComponentSource) {
     const access = this.access;
-    if (access.status !== 'ready' || !this.sourceReady(source, access))
+    const services = this.services;
+    if (
+      !services ||
+      access.status !== 'ready' ||
+      !this.sourceReady(source, access)
+    ) {
+      this.live.close();
       return this.message();
+    }
+    const members = groupBindingMembers(access.store, source.groupId);
+    if (!members) {
+      this.live.close();
+      return html`<p role="status">${label('missing')}</p>`;
+    }
+    const live = this.live.project(
+      access.store,
+      source.groupId,
+      members,
+      services
+    );
     const project = projectGroup(
       access.store,
       source.groupId,
-      this.std.getOptional(ThemeProvider)?.theme ?? ColorScheme.Light
+      this.std.getOptional(ThemeProvider)?.theme ?? ColorScheme.Light,
+      live
     );
     if (!project) return html`<p role="status">${label('missing')}</p>`;
     const writable =
@@ -753,7 +777,7 @@ class ComponentInstanceBlock extends BlockComponent<ComponentInstanceModel> {
         ${!writable ? html`<small>${label('readonly')}</small>` : nothing}
       </div>
       ${renderGroupProjection(project)}
-      <small class="component-hint">${label('fallback')}</small>
+      ${live.count ? html`<small class="component-hint">${live.unavailable ? label('fallback') : label('liveReadOnly')}</small>` : nothing}
       ${
         this.editing
           ? draft

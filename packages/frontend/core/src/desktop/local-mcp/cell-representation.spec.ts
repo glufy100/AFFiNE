@@ -7,6 +7,7 @@ import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
   ConnectorElementModel,
+  FrameBlockModel,
   GroupElementModel,
   ShapeElementModel,
 } from '@blocksuite/affine/model';
@@ -963,5 +964,88 @@ it('binds group title as an actual canonical cell representation and blocks stat
     expectedRevision: p.revision,
   });
   expect(f.destMap.has('group-label:' + elementId)).toBe(false);
+  f.session.close();
+});
+
+it('links a real frame title through the canonical cell, preserving authored props and guarding static rename', async () => {
+  const ws = new TestWorkspace({ id: 'w' });
+  ws.meta.initialize();
+  const extensions = getStoreManager().config.init().value.get('store');
+  const destination = ws.createDoc('alias').getStore({ extensions });
+  initDocFromProps(destination);
+  const placed = canvasTool(destination, {
+    name: 'add_canvas_element',
+    args: {
+      docId: 'alias',
+      kind: 'frame',
+      bounds: { x: 0, y: 0, width: 350, height: 200 },
+      text: 'Authored frame',
+    },
+  });
+  if (!('elementId' in placed) || typeof placed.elementId !== 'string')
+    throw new Error('Missing frame ID');
+  const elementId = placed.elementId;
+  const frame = destination.getModelById(elementId);
+  if (!(frame instanceof FrameBlockModel)) throw new Error('Missing frame');
+  const f = fixture(undefined, destination);
+  f.sourceMap.set('A1', 'Live frame');
+  const bind = {
+    docId: 'alias',
+    elementId,
+    action: 'link' as const,
+    sourceDocId: 'source',
+    cell: 'A1',
+  };
+  const p = await bindCanvasLabel(f.access, bind);
+  await bindCanvasLabel(f.access, {
+    ...bind,
+    preview: false,
+    expectedRevision: p.revision,
+  });
+  const representation = { kind: 'frame' as const, elementId };
+  await f.apply({ action: 'select_authority', representation });
+  expect(f.sourceMap.get('authority:A1')).toBe(
+    JSON.stringify(['alias', 'frame:' + elementId, 'A1'])
+  );
+  await f.apply({ action: 'write', representation, value: 'Authorized frame' });
+  frame.liveLabel = 'Authorized frame';
+  expect(frame.props.title.toString()).toBe('Authored frame');
+  expect(frame.displayTitle).toBe('Authorized frame');
+  expect(
+    canvasTool(destination, { name: 'list_canvas', args: { docId: 'alias' } })
+  ).toMatchObject({
+    results: expect.arrayContaining([
+      expect.objectContaining({
+        elementId,
+        title: 'Authored frame',
+        displayTitle: 'Authorized frame',
+      }),
+    ]),
+  });
+  expect(() =>
+    canvasTool(destination, {
+      name: 'style_canvas_element',
+      args: { docId: 'alias', elementId, text: 'Replacement' },
+    })
+  ).toThrow('change_cell_representation');
+  const context = vi
+    .spyOn(HTMLCanvasElement.prototype, 'getContext')
+    .mockReturnValue(null);
+  try {
+    expect(
+      vectorDiagram(destination, undefined, new Map()).svg.textContent
+    ).toContain('Authorized frame');
+  } finally {
+    context.mockRestore();
+  }
+  await f.apply({ action: 'release_authority', representation });
+  const unlink = { docId: 'alias', elementId, action: 'unlink' as const };
+  const draft = await bindCanvasLabel(f.access, unlink);
+  await bindCanvasLabel(f.access, {
+    ...unlink,
+    preview: false,
+    expectedRevision: draft.revision,
+  });
+  expect(f.destMap.has('frame-label:' + elementId)).toBe(false);
   f.session.close();
 });

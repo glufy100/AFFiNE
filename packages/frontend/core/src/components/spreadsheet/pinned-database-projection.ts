@@ -1,7 +1,14 @@
+import {
+  spreadsheetKey,
+  spreadsheetMap,
+} from '@affine/core/modules/doc/spreadsheet-storage';
 import type { DatabaseBlockModel } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 
-import type { LinkSpec } from './live-values';
+import { parsePlacement } from './canvas-layout';
+import { links, type LinkSpec } from './live-values';
+import { coordinates } from './model';
+import { cellAt, contains, merges, region } from './sheet-layout';
 
 export const maxPinnedDatabaseRows = 500;
 export const pinnedDatabaseScalarTypes = new Set([
@@ -112,4 +119,139 @@ export function pinnedDatabaseProjection(
       return scalar(column.type, db.props.cells[rowId]?.[columnId]?.value);
     },
   };
+}
+
+export type PinnedDatabaseView = 'sheet' | 'canvas-grid';
+
+/** Resolve exactly one existing grid placement and one stable source property.
+ * The caller must hold an authorized source store; this is not permission
+ * checking and it never opens a source from caller-supplied identifiers. */
+export function pinnedDatabaseTarget(
+  destination: Store,
+  cell: string,
+  view: PinnedDatabaseView
+) {
+  if (!destination.spaceDoc.share.has(spreadsheetKey)) return;
+  const map = spreadsheetMap(destination.spaceDoc);
+  if (
+    (view !== 'sheet' && view !== 'canvas-grid') ||
+    (view === 'canvas-grid' &&
+      !parsePlacement(map.get('canvasPlacement'), 300, 180))
+  )
+    return;
+  const pos = coordinates(cell);
+  if (!pos) return;
+  const matching = links(map).filter(link => {
+    const area = region(link.range);
+    return area && contains(area, pos);
+  });
+  const link = matching[0];
+  if (matching.length !== 1 || !link || !isPinnedDatabaseSpec(link)) return;
+  const area = region(link.range);
+  if (
+    !area ||
+    link.columns.length !== area.b.column - area.a.column + 1 ||
+    link.rowIds.length + (link.header === false ? 0 : 1) !==
+      area.b.row - area.a.row + 1
+  )
+    return;
+  const linkKey = 'link:' + link.range;
+  const rawLink = map.get(linkKey);
+  if (!rawLink) return;
+  const rowId =
+    link.rowIds[pos.row - area.a.row - (link.header === false ? 0 : 1)];
+  const columnId = link.columns[pos.column - area.a.column];
+  if (!rowId || !columnId) return;
+  return { link, linkKey, rawLink, rowId, columnId, pos };
+}
+
+/** Resolve only from the caller's already authorized source store. */
+export function resolvePinnedDatabaseCell(
+  destination: Store,
+  source: Store | undefined,
+  cell: string,
+  view: PinnedDatabaseView
+) {
+  const target = pinnedDatabaseTarget(destination, cell, view);
+  if (!target || !source || source.id !== target.link.sourceDocId) return;
+  const { link, linkKey, rawLink, rowId, columnId, pos } = target;
+  const map = spreadsheetMap(destination.spaceDoc);
+  const model = source.getModelById(link.databaseId);
+  if (model?.flavour !== 'affine:database') return;
+  const db = model as DatabaseBlockModel;
+  const row = source.getModelById(rowId);
+  const column = db.props.columns.find(c => c.id === columnId);
+  if (
+    !row ||
+    row.parent?.id !== db.id ||
+    !column ||
+    !pinnedDatabaseScalarTypes.has(column.type)
+  )
+    return;
+  const rawValue = db.props.cells[rowId]?.[columnId]?.value;
+  const projected = scalar(column.type, rawValue);
+  if (projected.missing) return;
+  return {
+    db,
+    row,
+    rowId,
+    columnId,
+    columnType: column.type,
+    value: projected.value,
+    rawValue,
+    linkKey,
+    rawLink,
+    writer: JSON.stringify([
+      destination.id,
+      'sheet-db',
+      view,
+      link.range,
+      cell,
+      db.id,
+      rowId,
+      columnId,
+    ]),
+    blocked:
+      destination.readonly ||
+      source.readonly ||
+      map.get('locked:' + cell) === '1' ||
+      merges(map).some(
+        merge => contains(merge, pos) && cellAt(merge.a) !== cell
+      ) ||
+      (map.get(cell) ?? '').trimStart().startsWith('='),
+  };
+}
+
+/** A string editor must not let Number() silently accept hex, blank, or
+ * non-finite input. Dates round-trip in the same local-day representation. */
+export function parsePinnedDatabaseValue(
+  type: string,
+  input: string
+): { value: number | boolean | null } | undefined {
+  const value = input.trim();
+  if (type === 'checkbox') {
+    if (/^(true|vrai)$/i.test(value)) return { value: true };
+    if (/^(false|faux)$/i.test(value)) return { value: false };
+    return;
+  }
+  if (!value && (type === 'number' || type === 'date')) return { value: null };
+  if (type === 'number' || type === 'progress') {
+    if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) return;
+    const number = Number(value);
+    if (
+      !Number.isFinite(number) ||
+      (type === 'progress' && (number < 0 || number > 100))
+    )
+      return;
+    return { value: number };
+  }
+  if (type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(0);
+    date.setFullYear(year, month - 1, day);
+    date.setHours(0, 0, 0, 0);
+    if (scalar('date', date.getTime()).value === value)
+      return { value: date.getTime() };
+  }
+  return;
 }

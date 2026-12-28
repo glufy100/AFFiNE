@@ -1,4 +1,7 @@
-import { EdgelessCRUDIdentifier } from '@blocksuite/affine-block-surface';
+import {
+  EdgelessCRUDIdentifier,
+  getSurfaceBlock,
+} from '@blocksuite/affine-block-surface';
 import {
   packColor,
   type PickColorEvent,
@@ -9,6 +12,7 @@ import {
   DefaultTheme,
   FrameBlockModel,
   FrameBlockSchema,
+  hasBoundFrameTitle,
   NoteBlockModel,
   NoteBlockSchema,
   NoteDisplayMode,
@@ -30,9 +34,15 @@ import { Bound } from '@blocksuite/global/gfx';
 import {
   EditIcon,
   InsertIntoPageIcon,
+  LinkIcon,
   UngroupIcon,
 } from '@blocksuite/icons/lit';
-import { type BlockComponent, BlockFlavourIdentifier } from '@blocksuite/std';
+import {
+  type BlockComponent,
+  BlockFlavourIdentifier,
+  type BlockStdScope,
+  ConfigExtensionFactory,
+} from '@blocksuite/std';
 import { GfxControllerIdentifier } from '@blocksuite/std/gfx';
 import type { ExtensionType } from '@blocksuite/store';
 import { html } from 'lit';
@@ -44,6 +54,19 @@ function getRootBlock(ctx: ToolbarContext): BlockComponent | null {
   if (!rootModel) return null;
 
   return ctx.view.getBlock(rootModel.id);
+}
+
+export const frameTitleDataBinding = ConfigExtensionFactory<{
+  label(): string;
+  valueLabel(): string;
+  open(std: BlockStdScope, frame: FrameBlockModel): void;
+}>('frame-title-data-binding');
+
+function activateDataAction(event: KeyboardEvent, action: () => void) {
+  if (event.isComposing || (event.key !== 'Enter' && event.key !== ' ')) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (!event.repeat) action();
 }
 
 const builtinSurfaceToolbarConfig = {
@@ -103,7 +126,15 @@ const builtinSurfaceToolbarConfig = {
       id: 'b.rename',
       tooltip: 'Rename',
       icon: EditIcon(),
-      when: ctx => ctx.getSurfaceModelsByType(FrameBlockModel).length === 1,
+      when(ctx) {
+        const models = ctx.getSurfaceModelsByType(FrameBlockModel);
+        return (
+          models.length === 1 &&
+          !ctx.store.readonly &&
+          !models[0].isLocked() &&
+          !hasBoundFrameTitle(ctx.store.spaceDoc, models[0].id)
+        );
+      },
       run(ctx) {
         const model = ctx.getCurrentModelByType(FrameBlockModel);
         if (!model) return;
@@ -112,6 +143,61 @@ const builtinSurfaceToolbarConfig = {
         if (!rootBlock) return;
 
         mountFrameTitleEditor(model, rootBlock);
+      },
+    },
+    {
+      id: 'b.link-title',
+      when(ctx: ToolbarContext) {
+        const models = ctx.getSurfaceModelsByType(FrameBlockModel);
+        return (
+          !ctx.store.readonly &&
+          !!ctx.std.getOptional(frameTitleDataBinding.identifier) &&
+          models.length === 1 &&
+          !models[0].isLocked()
+        );
+      },
+      content(ctx: ToolbarContext) {
+        const binding = ctx.std.getOptional(frameTitleDataBinding.identifier);
+        const frame = ctx.getCurrentModelByType(FrameBlockModel);
+        if (!binding || !frame) return null;
+        const label = binding.label();
+        const action = () => binding.open(ctx.std, frame);
+        return html`<edgeless-tool-icon-button
+          .tooltip=${label}
+          aria-label=${label}
+          tabindex="0"
+          @click=${action}
+          @keydown=${(e: KeyboardEvent) => activateDataAction(e, action)}
+          >${LinkIcon()}</edgeless-tool-icon-button
+        >`;
+      },
+    },
+    {
+      id: 'b.edit-linked-title',
+      when(ctx: ToolbarContext) {
+        const models = ctx.getSurfaceModelsByType(FrameBlockModel);
+        return (
+          !ctx.store.readonly &&
+          !!ctx.std.getOptional(frameTitleDataBinding.identifier) &&
+          models.length === 1 &&
+          !models[0].isLocked() &&
+          !!models[0].editLiveLabel
+        );
+      },
+      content(ctx: ToolbarContext) {
+        const binding = ctx.std.getOptional(frameTitleDataBinding.identifier);
+        const frame = ctx.getCurrentModelByType(FrameBlockModel);
+        if (!binding || !frame) return null;
+        const label = binding.valueLabel();
+        const action = () => frame.editLiveLabel?.();
+        return html`<edgeless-tool-icon-button
+          .tooltip=${label}
+          aria-label=${label}
+          tabindex="0"
+          @click=${action}
+          @keydown=${(e: KeyboardEvent) => activateDataAction(e, action)}
+          >${EditIcon()}</edgeless-tool-icon-button
+        >`;
       },
     },
     {
@@ -124,6 +210,23 @@ const builtinSurfaceToolbarConfig = {
 
         const crud = ctx.std.get(EdgelessCRUDIdentifier);
         const gfx = ctx.std.get(GfxControllerIdentifier);
+
+        // Ungroup preserves child elements; only frame identity and
+        // connectors attached directly to it may be removed.
+        const surface = getSurfaceBlock(ctx.store);
+        const reason = ctx.store.checkMutation({
+          kind: 'canvas-delete',
+          elementIds: models.flatMap(model => [
+            model.id,
+            ...(surface
+              ?.getConnectors(model.id)
+              .map(connector => connector.id) ?? []),
+          ]),
+        });
+        if (reason) {
+          ctx.std.getOptional(NotificationProvider)?.toast(reason);
+          return;
+        }
 
         ctx.store.captureSync();
 

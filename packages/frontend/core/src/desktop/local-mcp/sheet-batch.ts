@@ -5,12 +5,10 @@ import {
   type SheetMap,
 } from '@affine/core/components/spreadsheet/model';
 import {
-  isPinnedDatabaseSpec,
-  maxPinnedDatabaseRows,
-  pinnedDatabaseScalarTypes,
-} from '@affine/core/components/spreadsheet/pinned-database-projection';
+  validateLinkDestination,
+  validatePinnedRelation,
+} from '@affine/core/components/spreadsheet/pinned-database-relation';
 import {
-  contains,
   overlaps,
   rangeOf,
   region,
@@ -22,7 +20,6 @@ import {
   spreadsheetKey,
   spreadsheetMap,
 } from '@affine/core/modules/doc/spreadsheet-storage';
-import type { DatabaseBlockModel } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 import { nanoid } from 'nanoid';
 import { Doc } from 'yjs';
@@ -81,36 +78,12 @@ export function validateLink(
       throw new McpError('Link directly to the original range.');
   } else if (op.databaseId) {
     if (op.rowIds !== undefined) {
-      const model = source.getModelById(op.databaseId);
-      if (model?.flavour !== 'affine:database')
-        throw new McpError(
-          'Pinned relations require a native database.',
-          'INVALID_SOURCE'
-        );
-      const database = model as DatabaseBlockModel;
-      const columns = op.columns;
-      const rows = op.rowIds;
-      const validTypes = pinnedDatabaseScalarTypes;
-      if (
-        !isPinnedDatabaseSpec(op) ||
-        !columns?.length ||
-        rows.length > maxPinnedDatabaseRows ||
-        columns.length !== target.width ||
-        rows.length + (op.header === false ? 0 : 1) !== target.height ||
-        !rows.every(
-          id => source.getModelById(id)?.parent?.id === database.id
-        ) ||
-        !columns.every(id =>
-          database.props.columns.some(
-            c => c.id === id && validTypes.has(c.type)
-          )
-        )
-      )
+      if (!validatePinnedRelation(source, op))
         throw new McpError(
           'Pinned relation requires unique existing native row IDs, scalar column IDs, and the exact rectangle size.',
           'INVALID_SOURCE'
         );
-      return { ...op, columns, rowIds: rows };
+      return op;
     }
     const db = chartSource(source, op.databaseId, true);
     if (!db) throw new McpError('Database unavailable.');
@@ -176,23 +149,15 @@ export async function batchSpreadsheet(access: Access, args: Batch) {
 }
 
 function addLink(map: SheetMap, op: Link) {
-  const box = area(op.range);
-  const existing = links(map);
-  const used = existing.map(link => area(link.range));
-  if (
-    existing.length >= 32 ||
-    used.reduce((n, r) => n + r.width * r.height, box.width * box.height) >
-      50000
-  )
+  const target = validateLinkDestination(map, op.range);
+  if (target.error === 'limit')
     throw new McpError('Too many linked cells or ranges.');
-  if (used.some(r => overlaps(box, r)))
-    throw new McpError('Unlink the existing range first.');
-  for (const key of map.keys()) {
-    const pos = coordinates(key.startsWith('authority:') ? key.slice(10) : key);
-    if (pos && contains(box, pos))
-      throw new McpError('Choose an empty destination.');
-  }
-  const range = rangeOf(box);
+  if (target.error === 'occupied')
+    throw new McpError(
+      'Choose an empty destination without merged cells or linked ranges.'
+    );
+  if (!target.range) throw new McpError('Invalid destination range.');
+  const range = target.range;
   map.set('link:' + range, JSON.stringify({ ...op, range }));
 }
 

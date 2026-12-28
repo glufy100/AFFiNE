@@ -171,6 +171,8 @@ class Connection {
             call.name === 'change_database_representation' ||
             call.name === 'recover_database_authority' ||
             call.name === 'change_todo_representation' ||
+            call.name === 'change_native_source_lock' ||
+            call.name === 'change_pinned_database_cell' ||
             call.name === 'recover_todo_authority' ||
             call.name === 'place_canvas_group_instance' ||
             call.name === 'create_report_template' ||

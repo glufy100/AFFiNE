@@ -1,4 +1,7 @@
-import type { FrameBlockModel } from '@blocksuite/affine-model';
+import {
+  type FrameBlockModel,
+  hasBoundFrameTitle,
+} from '@blocksuite/affine-model';
 import type { RichText } from '@blocksuite/affine-rich-text';
 import { WithDisposable } from '@blocksuite/global/lit';
 import { ShadowlessElement } from '@blocksuite/std';
@@ -31,9 +34,20 @@ export class FrameCardTitleEditor extends WithDisposable(ShadowlessElement) {
   }
 
   override firstUpdated(): void {
+    const doc = this.frameModel.store.spaceDoc;
+    const closeIfBound = () => {
+      if (this.isConnected && hasBoundFrameTitle(doc, this.frameModel.id))
+        this._unmount();
+    };
+    doc.on('afterTransaction', closeIfBound);
+    this.disposables.add(() => doc.off('afterTransaction', closeIfBound));
+    if (hasBoundFrameTitle(doc, this.frameModel.id)) {
+      this._unmount();
+      return;
+    }
     this.updateComplete
       .then(() => {
-        if (this.inlineEditor === null) return;
+        if (!this.isConnected || this.inlineEditor === null) return;
 
         this.titleContentElement.style.display = 'none';
 

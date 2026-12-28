@@ -6,6 +6,9 @@ import {
   canvasStyleBindingKey,
   type CanvasStyleField,
   ConnectorElementModel,
+  databaseCellAuthority,
+  databaseCellWritable,
+  FrameBlockModel,
   GroupElementModel,
   parseCanvasStyleValue,
   rawCanvasBindingElementId,
@@ -18,6 +21,10 @@ import {
   chartSource,
   tableChartSnapshot,
 } from '../../blocksuite/chart/table-source';
+import {
+  captureDatabaseAuthority,
+  captureDatabaseProperty,
+} from '../../blocksuite/linked-data/database-write';
 import { observeSource } from '../../blocksuite/linked-data/source';
 import { setSheetCell } from './cell-checkbox';
 import { chartsIn, readSheetChart, type SheetChart } from './chart-model';
@@ -37,9 +44,22 @@ import {
   shapeStyleBindings,
 } from './live-values';
 import { address, calculateSheet, coordinates, type SheetMap } from './model';
-import { pinnedDatabaseProjection } from './pinned-database-projection';
+import {
+  parsePinnedDatabaseValue,
+  pinnedDatabaseProjection,
+  pinnedDatabaseTarget,
+  resolvePinnedDatabaseCell,
+} from './pinned-database-projection';
 import { editSheet } from './sheet-history';
-import { cellAt, contains, merges, region, writePolicy } from './sheet-layout';
+import {
+  canWrite,
+  cellAt,
+  contains,
+  merges,
+  region,
+  sheetRules,
+  writePolicy,
+} from './sheet-layout';
 
 // The destination only stores IDs. Resolve an original block or sheet
 // definition from its authorized store; never follow another alias.
@@ -111,7 +131,7 @@ function createBinding(
     previous = '',
     dirty = false;
   type StyledElement = ShapeElementModel | ConnectorElementModel;
-  type BoundLabelElement = StyledElement | GroupElementModel;
+  type BoundLabelElement = StyledElement | GroupElementModel | FrameBlockModel;
   const projectedLabels = new Set<BoundLabelElement>();
   const projectedStyles = new Set<StyledElement>();
   const editableSources = new Set<string>();
@@ -130,8 +150,8 @@ function createBinding(
         const range = region(link.range);
         return range && contains(range, pos);
       });
-      // Database projections and ambiguous overlaps are read-only until
-      // stable row identities and typed editing are supported.
+      // Positional database projections and ambiguous overlaps are read-only.
+      // Pinned grid edits use the typed resolver below, never this path.
       if (matching.length !== 1) return;
       const link = matching[0];
       const range = region(link.range);
@@ -195,12 +215,73 @@ function createBinding(
     }
     return true;
   }
+  function pinnedTarget(cell: string, sourceDocId?: string, view?: string) {
+    // Explicit sourceDocId or another view means a multi-hop reference, not
+    // the actual grid representation. Do not let it impersonate the grid.
+    if (closed || sourceDocId || (view !== 'sheet' && view !== 'canvas-grid'))
+      return;
+    const metadata = pinnedDatabaseTarget(store, cell, view);
+    if (!metadata) return;
+    const id = metadata.link.sourceDocId;
+    const source = id === store.id ? store : handles.get(id);
+    if (!source || (id !== store.id && !editableSources.has(id))) return;
+    const resolved = resolvePinnedDatabaseCell(store, source, cell, view);
+    if (!resolved || resolved.blocked) return;
+    return { ...resolved, id, source };
+  }
+  type PinnedTarget = NonNullable<ReturnType<typeof pinnedTarget>>;
+  function unchangedPinned(initial: PinnedTarget, current?: PinnedTarget) {
+    return (
+      !!current &&
+      initial.source === current.source &&
+      initial.db === current.db &&
+      initial.row === current.row &&
+      initial.columnType === current.columnType &&
+      initial.writer === current.writer &&
+      initial.linkKey === current.linkKey &&
+      initial.rawLink === current.rawLink &&
+      Object.is(initial.rawValue, current.rawValue)
+    );
+  }
   function canEdit(cell: string, sourceDocId?: string, view?: string) {
+    const pinned = pinnedTarget(cell, sourceDocId, view);
+    if (pinned)
+      return databaseCellWritable(
+        pinned.db,
+        pinned.rowId,
+        pinned.columnId,
+        pinned.writer
+      );
     return !closed && !!target(cell, sourceDocId, view);
   }
   const unregisterWriter = registerCellWriter(map, {
     canWrite: canEdit,
+    capture(cell, view) {
+      const pinned = pinnedTarget(cell, undefined, view);
+      if (!pinned) return;
+      const token = generation;
+      const authority = databaseCellAuthority(
+        pinned.db,
+        pinned.rowId,
+        pinned.columnId
+      );
+      return () =>
+        token === generation &&
+        unchangedPinned(pinned, pinnedTarget(cell, undefined, view)) &&
+        databaseCellAuthority(pinned.db, pinned.rowId, pinned.columnId) ===
+          authority;
+    },
     authority(cell, view, sourceDocId) {
+      const pinned = pinnedTarget(cell, sourceDocId, view);
+      if (pinned) {
+        const enabled = docs.localDatabaseAuthorityEnabled === true;
+        return {
+          selected:
+            databaseCellAuthority(pinned.db, pinned.rowId, pinned.columnId) ===
+            pinned.writer,
+          editable: enabled,
+        };
+      }
       const resolved = target(cell, sourceDocId, view, false);
       return {
         selected:
@@ -210,6 +291,31 @@ function createBinding(
       };
     },
     async setAuthority(cell, view, sourceDocId, stillCurrent) {
+      const pinned = pinnedTarget(cell, sourceDocId, view);
+      if (pinned) {
+        const token = generation;
+        const current = () =>
+          !closed &&
+          token === generation &&
+          docs.localDatabaseAuthorityEnabled === true &&
+          (!stillCurrent || stillCurrent()) &&
+          unchangedPinned(pinned, pinnedTarget(cell, sourceDocId, view));
+        const edit = captureDatabaseAuthority(
+          pinned.db,
+          pinned.rowId,
+          pinned.columnId,
+          pinned.writer,
+          current
+        );
+        if (
+          !edit?.writable() ||
+          !(await validAccess(pinned.id, token)) ||
+          !edit.toggle()
+        )
+          return false;
+        refresh();
+        return true;
+      }
       const initial = target(cell, sourceDocId, view, false);
       if (closed || !initial?.writer || (stillCurrent && !stillCurrent()))
         return false;
@@ -239,6 +345,50 @@ function createBinding(
       return true;
     },
     async write(cell, value, expected, sourceDocId, stillCurrent, view) {
+      const pinned = pinnedTarget(cell, sourceDocId, view);
+      if (pinned) {
+        const token = generation;
+        const authority = databaseCellAuthority(
+          pinned.db,
+          pinned.rowId,
+          pinned.columnId
+        );
+        const parsed = parsePinnedDatabaseValue(pinned.columnType, value);
+        if (
+          !parsed ||
+          pinned.value !== expected ||
+          !canWrite(sheetRules(map), cell, value)
+        )
+          return false;
+        const current = () =>
+          !closed &&
+          token === generation &&
+          (!stillCurrent || stillCurrent()) &&
+          unchangedPinned(pinned, pinnedTarget(cell, sourceDocId, view)) &&
+          databaseCellAuthority(pinned.db, pinned.rowId, pinned.columnId) ===
+            authority &&
+          canWrite(sheetRules(map), cell, value);
+        const edit = captureDatabaseProperty(
+          pinned.db,
+          pinned.rowId,
+          pinned.columnId,
+          current,
+          pinned.writer
+        );
+        if (
+          !edit.writable() ||
+          !(await validAccess(pinned.id, token)) ||
+          !edit.writable()
+        )
+          return false;
+        // A displayed date only represents the day. Re-entering the same
+        // day must not truncate an existing native timestamp.
+        if (pinned.columnType === 'date' && value.trim() === pinned.value)
+          return true;
+        if (!edit.write(parsed.value)) return false;
+        refresh();
+        return true;
+      }
       const initial = target(cell, sourceDocId, view);
       if (
         !initial ||
@@ -439,7 +589,11 @@ function createBinding(
     const surface = getSurfaceBlock(store);
     const visited = new Set<BoundLabelElement>();
     for (const [id, binding] of canvasLabelBindings(map)) {
-      const model = surface?.getElementById(id);
+      const getModel = () =>
+        binding.kind === 'frame'
+          ? store.getModelById(id)
+          : surface?.getElementById(id);
+      const model = getModel();
       const element =
         binding.kind === 'shape' && model instanceof ShapeElementModel
           ? model
@@ -448,7 +602,9 @@ function createBinding(
             ? model
             : binding.kind === 'group' && model instanceof GroupElementModel
               ? model
-              : undefined;
+              : binding.kind === 'frame' && model instanceof FrameBlockModel
+                ? model
+                : undefined;
       if (!element) {
         issues.push('Missing bound ' + binding.kind + ' ' + id);
         continue;
@@ -474,7 +630,7 @@ function createBinding(
               const stillCurrent = () => {
                 const current = canvasLabelBindings(map).get(id);
                 return (
-                  surface?.getElementById(id) === element &&
+                  getModel() === element &&
                   !element.isLocked() &&
                   current?.kind === kind &&
                   current.sourceDocId === sourceDocId &&

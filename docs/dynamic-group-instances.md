@@ -56,10 +56,16 @@ members clear the projection instead of retaining its previous content.
   selected root, bound or rich labels, malformed geometry and oversized
   results are refused rather than altered indirectly. Two placed component
   transforms remain independent and unchanged.
-- Bound shape labels, connector labels and styles use authored fallbacks in
-  the group preview. This observer does not open their third-party sources or
-  project values from an unrelated editor. The preview explicitly notes
-  this limitation.
+- Selected descendants' explicitly bound shape/connector labels and styles
+  are rendered using separate, per-instance authorized sheet leases. No
+  unrelated group descendants, pages, projected editor caches, or transitive
+  references are read. At most 100 references and 32 named sheet documents
+  are evaluated; malformed metadata, linked targets, hidden merged cells and
+  failed calculations are unavailable. Local formulas are permitted only on
+  bounded sheets without links or merges. A missing or revoked source
+  immediately returns to authored fallback on the next render. Values are
+  displayed read-only here; edit the canonical spreadsheet to update both
+  instances. No projected values are serialized or written to another model.
 - Unknown, nested linked-instance, missing, cyclic, external-ended or
   oversized content is not rendered. Connectors that are not members are
   never scanned or copied. No private neighboring content enters an instance.
@@ -75,7 +81,8 @@ source projections; SVG exports use an explicit placeholder where no
 authorized source-render path is available.
 
 Exclusive write-authority selection for group properties (including geometry),
-full native connector render parity, nested live data permissions, and native
+full native connector render parity, nested instance references, shared-cell
+write-through from instances, and native
 HTML/PDF/snapshot export fidelity remain follow-up
 work. The preview is not an additional editing or source-permission boundary.
 

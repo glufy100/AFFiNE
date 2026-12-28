@@ -5,13 +5,22 @@ import { initDocFromProps } from '@affine/core/blocksuite/initialization';
 import { getStoreManager } from '@affine/core/blocksuite/manager/store';
 import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import { DatabaseBlockDataSource } from '@blocksuite/affine/blocks/database';
-import type { DatabaseBlockModel } from '@blocksuite/affine/model';
+import {
+  type DatabaseBlockModel,
+  databaseCellAuthority,
+} from '@blocksuite/affine/model';
 import { Text } from '@blocksuite/affine/store';
 import { TestWorkspace } from '@blocksuite/affine/store/test';
 import { expect, it, vi } from 'vitest';
 
 import type { Access, Args } from './access';
+import { recoverDatabaseAuthority } from './database-representation';
+import {
+  changePinnedDatabaseCell,
+  inspectPinnedDatabaseCell,
+} from './pinned-database-cell';
 import { batchSpreadsheet, validateLink } from './sheet-batch';
+import { sheetTool } from './sheets';
 
 it('validates stable row IDs and scalar columns before applying only metadata', async () => {
   const w = new TestWorkspace({ id: 'w' });
@@ -61,7 +70,9 @@ it('validates stable row IDs and scalar columns before applying only metadata', 
   const can = (p: string, id: string) => !denied.has(p + ':' + id);
   const access = {
     check: vi.fn(),
+    grants: () => ({ create: true, edit: true, delete: true }),
     docs: {
+      localDatabaseAuthorityEnabled: true,
       list: { nonTrashDocsIds$: { value: [...stores.keys()] } },
       open: (id: string) => ({
         release: vi.fn(),
@@ -93,7 +104,93 @@ it('validates stable row IDs and scalar columns before applying only metadata', 
     databaseId,
   });
   expect([...map.keys()]).toEqual(['link:A1:A3']);
+  const pinned = { docId: dest.id, cell: 'a2' };
+  expect(await inspectPinnedDatabaseCell(access, pinned)).toMatchObject({
+    rowId: b,
+    columnId: column,
+    value: 8,
+    authority: 'shared',
+  });
+  await expect(
+    inspectPinnedDatabaseCell(access, { ...pinned, cell: 'A1' })
+  ).rejects.toMatchObject({ code: 'INVALID_TARGET' });
+  const draft = await changePinnedDatabaseCell(access, {
+    ...pinned,
+    action: 'select_authority',
+  });
+  expect(draft).toMatchObject({ preview: true, proposedAuthority: 'selected' });
+  expect(databaseCellAuthority(db, b, column)).toBeUndefined();
+  const apply = async (request: Args<'change_pinned_database_cell'>) => {
+    const p = await changePinnedDatabaseCell(access, request);
+    return changePinnedDatabaseCell(access, {
+      ...request,
+      preview: false,
+      expectedRevision: p.revision,
+      expectedSourceRevision: p.sourceRevision,
+      expectedSourceDocId: p.sourceDocId,
+    });
+  };
+  expect(data.cellValueChange(b, column, 9)).toBe(true);
+  await expect(
+    changePinnedDatabaseCell(access, {
+      ...pinned,
+      action: 'select_authority',
+      preview: false,
+      expectedRevision: draft.revision,
+      expectedSourceRevision: draft.sourceRevision,
+      expectedSourceDocId: draft.sourceDocId,
+    })
+  ).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+  await apply({ ...pinned, action: 'select_authority' });
+  expect(databaseCellAuthority(db, b, column)).toBe(
+    JSON.stringify([
+      dest.id,
+      'sheet-db',
+      'sheet',
+      'A1:A3',
+      'A2',
+      databaseId,
+      b,
+      column,
+    ])
+  );
+  expect(data.cellValueChange(b, column, 10)).toBe(false);
+  await expect(
+    changePinnedDatabaseCell(access, {
+      ...pinned,
+      action: 'write',
+      value: true,
+    })
+  ).rejects.toMatchObject({ code: 'CELL_VALIDATION' });
+  await apply({ ...pinned, action: 'write', value: 16 });
+  expect(data.cellValueGet(b, column)).toBe(16);
+  expect(data.cellValueGet(a, column)).toBe(4);
+  expect([...map.keys()]).toEqual(['link:A1:A3']);
+  expect(() =>
+    sheetTool(dest, {
+      name: 'write_cells',
+      args: { docId: dest.id, cells: [{ cell: 'A2', value: 99 }] },
+    })
+  ).toThrow();
+  const locked = await recoverDatabaseAuthority(access, {
+    docId: source.id,
+    databaseId,
+    rowId: b,
+    columnId: column,
+  });
+  await recoverDatabaseAuthority(access, {
+    docId: source.id,
+    databaseId,
+    rowId: b,
+    columnId: column,
+    preview: false,
+    expectedRevision: locked.revision,
+  });
+  expect(databaseCellAuthority(db, b, column)).toBeUndefined();
   denied.add('Doc_Read:' + source.id);
+  await expect(inspectPinnedDatabaseCell(access, pinned)).rejects.toMatchObject(
+    { code: 'DOCUMENT_UNAVAILABLE' }
+  );
   await expect(batchSpreadsheet(access, args)).rejects.toMatchObject({
     code: 'DOCUMENT_UNAVAILABLE',
   });

@@ -67,7 +67,9 @@ export function spreadsheetForDuplicate(
           ? 'connector'
           : key.startsWith('group-label:')
             ? 'group'
-            : undefined;
+            : key.startsWith('frame-label:')
+              ? 'frame'
+              : undefined;
     if (!kind) {
       if (key.startsWith('link:') || key.startsWith('chart:')) {
         try {
@@ -120,7 +122,8 @@ export function spreadsheetForDuplicate(
       continue;
     }
     const original = style ? style[2] : key.slice((kind + '-label:').length);
-    const copied = copyElement(original, kind);
+    const copied =
+      kind === 'frame' ? blockIds.get(original) : copyElement(original, kind);
     if (!copied) continue;
     const copiedId = typeof copied === 'string' ? copied : original;
     const newKey = style

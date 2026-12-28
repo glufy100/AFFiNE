@@ -3,6 +3,7 @@ import { normalizeShapeBound } from '@blocksuite/affine/gfx/shape';
 import { Bound } from '@blocksuite/affine/global/gfx';
 import {
   canvasBindingStorageKey,
+  canvasStyleBindingKey,
   ColorScheme,
   ConnectorElementModel,
   ConnectorMode,
@@ -16,6 +17,8 @@ import {
 } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
 
+import { canvasLabelBindingKey } from '../../components/spreadsheet/live-values';
+import type { GroupBindingMember, GroupLiveOverlay } from './live-bindings';
 import type { ComponentBounds } from './model';
 
 const maxMembers = 100;
@@ -589,16 +592,41 @@ export type GroupProjection = {
   connectors: ProjectedEdge[];
 };
 
-/** Ephemeral view data only. Deliberately use authored fallbacks for bound
- * labels and styles: their separate third-party source permissions have not
- * been acquired by this group observer. Never read displayLabel/displayStroke. */
+/** Enumerate only the descendants of the named supported group. */
+export function groupBindingMembers(
+  store: Store,
+  groupId: string
+): GroupBindingMember[] | undefined {
+  const resolved = resolveGroup(store, groupId);
+  if (!resolved) return;
+  return [
+    ...resolved.shapes.map(shape => ({ id: shape.id, kind: 'shape' as const })),
+    ...resolved.connectors.map(({ edge }) => ({
+      id: edge.id,
+      kind: 'connector' as const,
+    })),
+  ];
+}
+
+/** Ephemeral view data only. An authorized instance observer may supply live
+ * values, otherwise use authored fallback. Never read another editor's cache. */
 export function projectGroup(
   store: Store,
   groupId: string,
-  theme = ColorScheme.Light
+  theme = ColorScheme.Light,
+  live?: GroupLiveOverlay
 ): GroupProjection | null {
   const resolved = resolveGroup(store, groupId);
   if (!resolved) return null;
+  const value = (key: string) => live?.values.get(key);
+  const text = (key: string) => {
+    const v = value(key);
+    return typeof v === 'string' ? v : undefined;
+  };
+  const width = (key: string) => {
+    const v = value(key);
+    return typeof v === 'number' ? v : undefined;
+  };
   return {
     bounds: resolved.bounds,
     shapes: resolved.shapes.map(shape => ({
@@ -606,17 +634,25 @@ export function projectGroup(
       bounds: { x: shape.x, y: shape.y, width: shape.w, height: shape.h },
       shape: shape.shapeType,
       rotate: shape.rotate,
-      fill: shape.filled
-        ? staticColor(shape.fillColor, '#a5c7f5', theme)
-        : 'none',
+      fill:
+        text(canvasStyleBindingKey('shape', shape.id, 'fillColor')) ??
+        (shape.filled
+          ? staticColor(shape.fillColor, '#a5c7f5', theme)
+          : 'none'),
       stroke:
         shape.strokeStyle === StrokeStyle.None
           ? 'none'
-          : staticColor(shape.strokeColor, 'currentColor', theme),
-      width: bounded(shape.strokeWidth, 0, 24, 1),
+          : (text(canvasStyleBindingKey('shape', shape.id, 'strokeColor')) ??
+            staticColor(shape.strokeColor, 'currentColor', theme)),
+      width:
+        width(canvasStyleBindingKey('shape', shape.id, 'strokeWidth')) ??
+        bounded(shape.strokeWidth, 0, 24, 1),
       dash: shape.strokeStyle === StrokeStyle.Dash,
       radius: bounded(shape.radius, 0, 0.5, 0) * Math.min(shape.w, shape.h),
-      label: shape.text?.toString() ?? '',
+      label:
+        text(canvasLabelBindingKey('shape', shape.id)) ??
+        shape.text?.toString() ??
+        '',
       fontSize: bounded(shape.fontSize, 8, 144, 16),
       color: staticColor(shape.color, 'currentColor', theme),
       editable:
@@ -634,10 +670,15 @@ export function projectGroup(
       stroke:
         edge.strokeStyle === StrokeStyle.None
           ? 'none'
-          : staticColor(edge.stroke, 'currentColor', theme),
-      width: bounded(edge.strokeWidth, 0, 24, 1),
+          : (text(canvasStyleBindingKey('connector', edge.id, 'stroke')) ??
+            staticColor(edge.stroke, 'currentColor', theme)),
+      width:
+        width(canvasStyleBindingKey('connector', edge.id, 'strokeWidth')) ??
+        bounded(edge.strokeWidth, 0, 24, 1),
       dash: edge.strokeStyle === StrokeStyle.Dash || !!edge.dotted,
-      label: edge.labelDisplay ? (edge.text?.toString() ?? '') : '',
+      label:
+        text(canvasLabelBindingKey('connector', edge.id)) ??
+        (edge.labelDisplay ? (edge.text?.toString() ?? '') : ''),
     })),
   };
 }

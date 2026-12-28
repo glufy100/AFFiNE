@@ -40,6 +40,7 @@ import {
   connectorCrossingPaths,
   ConnectorElementModel,
   ConnectorMode,
+  FrameBlockModel,
   GroupElementModel,
   NoteDisplayMode,
   PointStyle,
@@ -490,7 +491,9 @@ export function vectorDiagram(
         frameLayer,
         'text',
         { x, y: y - 9, 'font-size': 15, fill: ink },
-        String(props.title ?? '')
+        block instanceof FrameBlockModel
+          ? block.displayTitle
+          : String(props.title ?? '')
       );
       continue;
     }

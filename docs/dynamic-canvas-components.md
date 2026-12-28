@@ -90,6 +90,26 @@ portable group definition and component picker retain the authored title,
 rather than exposing an unauthorized projected source. Explicitly unlink
 after releasing authority before deleting or ungrouping the group.
 
+## Linked frame titles
+
+An Endless frame can link its title to a spreadsheet cell through the same
+Link/Edit controls as a group. The `frame-label:<blockId>` reference and
+`frame:<blockId>` writer allow up to 100 frame title links per page, independently
+of the other canvas label limits. This links only the title — frame placement,
+child membership, presentation order and geometry are not source-controlled.
+
+The authorized local name appears in the canvas frame title, frame panel,
+presentation order menu, and active presentation navigation/announcement.
+A change to the canonical source can therefore be reflected while presenting.
+Double-clicking the canvas title or frame panel title opens the canonical
+source editor. Unavailable data displays a placeholder; unlink restores the
+authored title without replacing its original Y.Text. Generic block rename,
+deletion, removal from the parent's block tree and frame ungroup are guarded
+while bound. Ungroup preflights all selected frames before altering child
+membership, and can proceed normally once exclusive ownership is released
+and the links removed. The title of a linked frame is not a permanent
+snapshot of a private source.
+
 ## Deletion and history safeguards
 
 Before deleting canvas objects, the native CRUD preflights all selected

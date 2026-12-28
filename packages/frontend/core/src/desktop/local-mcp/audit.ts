@@ -23,6 +23,7 @@ import {
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
   ConnectorElementModel,
+  FrameBlockModel,
   GroupElementModel,
 } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
@@ -105,7 +106,9 @@ export function auditDocument(store: Store) {
           ? 'connector'
           : key.startsWith('group-label:')
             ? 'group'
-            : undefined;
+            : key.startsWith('frame-label:')
+              ? 'frame'
+              : undefined;
       if (!kind) continue;
       const elementId = key.slice((kind + '-label:').length);
       const binding = bindings.get(elementId);
@@ -117,7 +120,11 @@ export function auditDocument(store: Store) {
           message: 'Malformed or excessive canvas label binding.',
           action: 'Review the label binding and source of truth.',
         });
-      else if (surface?.getElementById(elementId)?.type !== kind)
+      else if (
+        kind === 'frame'
+          ? !(store.getModelById(elementId) instanceof FrameBlockModel)
+          : surface?.getElementById(elementId)?.type !== kind
+      )
         findings.push({
           code: 'ORPHAN_LABEL_BINDING',
           severity: 'warning',

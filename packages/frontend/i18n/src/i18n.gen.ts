@@ -1552,6 +1552,54 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.spreadsheet.database-release-before-delete"](): string;
     /**
+      * `Link a database`
+      */
+    ["com.affine.spreadsheet.pinnedRelation"](): string;
+    /**
+      * `Choose a native database`
+      */
+    ["com.affine.spreadsheet.pinnedRelationDatabase"](): string;
+    /**
+      * `Search rows`
+      */
+    ["com.affine.spreadsheet.pinnedRelationSearchRows"](): string;
+    /**
+      * `Rows (selection order)`
+      */
+    ["com.affine.spreadsheet.pinnedRelationRows"](): string;
+    /**
+      * `Columns (selection order)`
+      */
+    ["com.affine.spreadsheet.pinnedRelationColumns"](): string;
+    /**
+      * `Include column headers`
+      */
+    ["com.affine.spreadsheet.pinnedRelationHeaders"](): string;
+    /**
+      * `Target range or starting cell`
+      */
+    ["com.affine.spreadsheet.pinnedRelationTarget"](): string;
+    /**
+      * `Preview relation`
+      */
+    ["com.affine.spreadsheet.pinnedRelationPreview"](): string;
+    /**
+      * `Create relation`
+      */
+    ["com.affine.spreadsheet.pinnedRelationCreate"](): string;
+    /**
+      * `Choose valid rows and columns, with an exactly matching target range.`
+      */
+    ["com.affine.spreadsheet.pinnedRelationInvalid"](): string;
+    /**
+      * `Choose an empty range without linked or merged cells.`
+      */
+    ["com.affine.spreadsheet.pinnedRelationOccupied"](): string;
+    /**
+      * `The link or sheet exceeds its relation limits.`
+      */
+    ["com.affine.spreadsheet.pinnedRelationLimit"](): string;
+    /**
       * `Referenced data unavailable. Calculation is incomplete.`
       */
     ["com.affine.spreadsheet.pinned-incomplete"](): string;
@@ -11393,9 +11441,13 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.component-instance.error"](): string;
     /**
-      * `Linked labels and styles use authored fallbacks in this preview.`
+      * `Some linked values are unavailable; authored fallbacks are shown.`
       */
     ["com.affine.component-instance.fallback"](): string;
+    /**
+      * `Live values (read-only here). Edit the source spreadsheet.`
+      */
+    ["com.affine.component-instance.liveReadOnly"](): string;
     /**
       * `Group`
       */

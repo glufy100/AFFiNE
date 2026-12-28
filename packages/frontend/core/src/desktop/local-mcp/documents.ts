@@ -189,6 +189,31 @@ async function dispatch(access: Access, call: LocalMcpCall) {
         access,
         call.args
       );
+    case 'inspect_native_source_lock':
+      return (await import('./native-source-lock')).inspectNativeSourceLock(
+        access,
+        call.args
+      );
+    case 'change_native_source_lock':
+      return (await import('./native-source-lock')).changeNativeSourceLock(
+        access,
+        call.args
+      );
+    case 'list_native_source_locks':
+      return (await import('./native-source-lock')).listNativeSourceLocks(
+        access,
+        call.args
+      );
+    case 'inspect_pinned_database_cell':
+      return (await import('./pinned-database-cell')).inspectPinnedDatabaseCell(
+        access,
+        call.args
+      );
+    case 'change_pinned_database_cell':
+      return (await import('./pinned-database-cell')).changePinnedDatabaseCell(
+        access,
+        call.args
+      );
     case 'inspect_todo_representation':
       return (await import('./todo-representation')).inspectTodoRepresentation(
         access,

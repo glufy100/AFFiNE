@@ -3,6 +3,7 @@ import {
   canvasLabelBindings,
   cellAuthority,
   connectorLabelBindings,
+  frameLabelBindings,
   groupLabelBindings,
   shapeLabelBindings,
 } from '@affine/core/components/spreadsheet/live-values';
@@ -14,6 +15,7 @@ import {
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
   ConnectorElementModel,
+  FrameBlockModel,
   GroupElementModel,
   ShapeElementModel,
 } from '@blocksuite/affine/model';
@@ -38,7 +40,7 @@ function existingMap(store: Store) {
 
 function bindingFor(
   map: ReturnType<typeof existingMap>,
-  kind: 'shape' | 'connector' | 'group',
+  kind: 'shape' | 'connector' | 'group' | 'frame',
   id: string
 ) {
   if (!map) return;
@@ -47,7 +49,9 @@ function bindingFor(
       ? shapeLabelBindings(map)
       : kind === 'group'
         ? groupLabelBindings(map)
-        : connectorLabelBindings(map)
+        : kind === 'frame'
+          ? frameLabelBindings(map)
+          : connectorLabelBindings(map)
   ).get(id);
 }
 
@@ -61,9 +65,18 @@ export async function bindCanvasLabel(
   if (link && (!newSourceId || !cell || !coordinates(cell)))
     throw new McpError('Provide a source page and cell.', 'INVALID_SOURCE');
   const readScope = { ...access, capture: undefined, target: undefined };
+  const getTarget = (store: Store) => {
+    const primitive = getSurfaceBlock(store)?.getElementById(args.elementId);
+    if (primitive) return primitive;
+    const block = store.getModelById(args.elementId);
+    return block instanceof FrameBlockModel &&
+      block.parent?.flavour === 'affine:surface'
+      ? block
+      : undefined;
+  };
   const original = await withPage(readScope, args.docId, store => {
     const map = existingMap(store);
-    const element = getSurfaceBlock(store)?.getElementById(args.elementId);
+    const element = getTarget(store);
     const kind =
       element instanceof ShapeElementModel
         ? 'shape'
@@ -71,10 +84,12 @@ export async function bindCanvasLabel(
           ? 'connector'
           : element instanceof GroupElementModel
             ? 'group'
-            : undefined;
+            : element instanceof FrameBlockModel
+              ? 'frame'
+              : undefined;
     if (!kind)
       throw new McpError(
-        'Select a shape, connector or group.',
+        'Select a shape, connector, group or frame.',
         'INVALID_TARGET'
       );
     const binding = bindingFor(map, kind, args.elementId);
@@ -106,17 +121,18 @@ export async function bindCanvasLabel(
       args.docId,
       store => {
         const preview = previewOnly(store, args);
-        const element = getSurfaceBlock(store)?.getElementById(args.elementId);
+        const element = getTarget(store);
         if (
           !element ||
           element.isLocked() ||
           (kind === 'shape' && !(element instanceof ShapeElementModel)) ||
           (kind === 'connector' &&
             !(element instanceof ConnectorElementModel)) ||
-          (kind === 'group' && !(element instanceof GroupElementModel))
+          (kind === 'group' && !(element instanceof GroupElementModel)) ||
+          (kind === 'frame' && !(element instanceof FrameBlockModel))
         )
           throw new McpError(
-            'Select an unlocked shape, connector or group.',
+            'Select an unlocked shape, connector, group or frame.',
             'INVALID_TARGET'
           );
         const current = existingMap(store);
@@ -160,8 +176,12 @@ export async function bindCanvasLabel(
             !activeBinding &&
             (kind === 'group'
               ? groupLabelBindings(current).size
-              : [...active.values()].filter(binding => binding.kind !== 'group')
-                  .length) >= 100
+              : kind === 'frame'
+                ? frameLabelBindings(current).size
+                : [...active.values()].filter(
+                    binding =>
+                      binding.kind === 'shape' || binding.kind === 'connector'
+                  ).length) >= 100
           )
             throw new McpError(
               'Too many linked canvas labels.',

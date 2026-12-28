@@ -21,11 +21,11 @@ async function newCanvas(page: Page, title: string) {
   return page.url();
 }
 
-test('two linked group instances share canonical label, style and geometry edits and clear the projection when the source is trashed', async ({
+test('two linked group instances share canonical edits and authorized sheet values and clear projections when sources are trashed', async ({
   page,
   context,
 }) => {
-  test.setTimeout(90000);
+  test.setTimeout(120000);
   await page.goto('/');
   await waitForEditorLoad(page);
   const original = await newCanvas(page, 'Lab component source');
@@ -288,6 +288,112 @@ test('two linked group instances share canonical label, style and geometry edits
   ).toHaveCount(2);
   expect(await placementBounds()).toEqual(originalPlacements);
   expect(page.url()).toBe(destination);
+
+  // Third-source bindings are fixture metadata on the original group only.
+  // The placed instances must independently observe that named sheet, without
+  // copying values or opening a transitive range in the destination document.
+  const sheetTab = await context.newPage();
+  await sheetTab.goto(original);
+  await expect(sheetTab.locator('affine-edgeless-root')).toBeVisible();
+  await newCanvas(sheetTab, 'Lab component data');
+  const sheetId = await sheetTab.evaluate(() => {
+    const store = document.querySelector('affine-edgeless-root')
+      ?.surfaceBlockModel?.store;
+    if (!store) throw new Error('Missing sheet store');
+    const data = store.spaceDoc.getMap<string>('affine:spreadsheet');
+    store.spaceDoc.transact(() => {
+      data.set('A1', '42');
+      data.set('B1', '#654321');
+      data.set('C1', '=A1*2');
+      data.set('D1', '5');
+    });
+    return store.id;
+  });
+  const destinationState = () =>
+    page.evaluate(() => {
+      const store = document.querySelector('affine-edgeless-root')
+        ?.surfaceBlockModel?.store;
+      if (!store) throw new Error('Missing destination');
+      return JSON.stringify(store.spaceDoc.toJSON());
+    });
+  const beforeLive = await destinationState();
+  await originalTab.evaluate(
+    ({ fixture, sheetId }) => {
+      const store = document.querySelector('affine-edgeless-root')
+        ?.surfaceBlockModel?.store;
+      if (!store) throw new Error('Missing source store');
+      const data = store.spaceDoc.getMap<string>('affine:spreadsheet');
+      store.spaceDoc.transact(() => {
+        data.set(
+          'shape-label:' + fixture.shape,
+          JSON.stringify({ sourceDocId: sheetId, cell: 'A1' })
+        );
+        data.set(
+          'shape-style:' + fixture.shape + ':fillColor',
+          JSON.stringify({ sourceDocId: sheetId, cell: 'B1' })
+        );
+        data.set(
+          'connector-label:' + fixture.edge,
+          JSON.stringify({ sourceDocId: sheetId, cell: 'C1' })
+        );
+        data.set(
+          'connector-style:' + fixture.edge + ':strokeWidth',
+          JSON.stringify({ sourceDocId: sheetId, cell: 'D1' })
+        );
+      });
+    },
+    { fixture, sheetId }
+  );
+  for (const placement of [instances.first(), instances.last()]) {
+    await expect(placement.locator('svg.projection')).toContainText('42');
+    await expect(placement.locator('svg.projection')).toContainText('84');
+    await expect(
+      placement.locator('svg.projection rect[fill="#654321"]')
+    ).toHaveCount(1);
+    await expect(
+      placement.locator('svg.projection polyline[stroke-width="5"]')
+    ).toHaveCount(1);
+    await expect(
+      placement.getByText(
+        'Live values (read-only here). Edit the source spreadsheet.'
+      )
+    ).toBeVisible();
+  }
+  await sheetTab.evaluate(() => {
+    const data = document
+      .querySelector('affine-edgeless-root')
+      ?.surfaceBlockModel?.store.spaceDoc.getMap<string>('affine:spreadsheet');
+    data?.set('A1', '43');
+  });
+  for (const placement of [instances.first(), instances.last()]) {
+    await expect(placement.locator('svg.projection')).toContainText('43');
+    await expect(placement.locator('svg.projection')).toContainText('86');
+  }
+  expect(await destinationState()).toBe(beforeLive);
+  await sheetTab.getByTestId('header-dropDownButton').click();
+  await sheetTab.getByTestId('editor-option-menu-delete').click();
+  await sheetTab
+    .getByRole('dialog', { name: 'Delete doc?' })
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click();
+  for (const placement of [instances.first(), instances.last()]) {
+    await expect(placement.locator('svg.projection')).toContainText(
+      'Updated router'
+    );
+    await expect(
+      placement.locator('svg.projection rect[fill="#123456"]')
+    ).toHaveCount(1);
+    await expect(
+      placement.locator('svg.projection rect[fill="#654321"]')
+    ).toHaveCount(0);
+    await expect(
+      placement.getByText(
+        'Some linked values are unavailable; authored fallbacks are shown.'
+      )
+    ).toBeVisible();
+  }
+  expect(await destinationState()).toBe(beforeLive);
+  await sheetTab.close();
 
   // Move only the fictitious source page into the trash through the real
   // document lifecycle UI. Both mounted previews must lose source content.

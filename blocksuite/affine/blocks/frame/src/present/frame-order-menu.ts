@@ -3,6 +3,7 @@ import { DisposableGroup } from '@blocksuite/global/disposable';
 import { SignalWatcher, WithDisposable } from '@blocksuite/global/lit';
 import type { BlockComponent } from '@blocksuite/std';
 import { generateKeyBetweenV2 } from '@blocksuite/std/gfx';
+import { effect } from '@preact/signals-core';
 import { css, html, LitElement, nothing } from 'lit';
 import { property, query, state } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
@@ -204,12 +205,25 @@ export class EdgelessFrameOrderMenu extends SignalWatcher(
     });
   }
 
+  private _disposeTitleUpdates?: () => void;
+
   override disconnectedCallback(): void {
+    this._disposeTitleUpdates?.();
+    this._disposeTitleUpdates = undefined;
     super.disconnectedCallback();
     this._disposables.dispose();
   }
 
   override firstUpdated() {
+    this._disposeTitleUpdates = effect(() => {
+      const subscriptions = this._frames.map(frame =>
+        frame.propsUpdated.subscribe(({ key }) => {
+          if (key === 'liveLabel' || key === 'title') this.requestUpdate();
+        })
+      );
+      return () =>
+        subscriptions.forEach(subscription => subscription.unsubscribe());
+    });
     this._bindEvent();
   }
 
@@ -229,7 +243,7 @@ export class EdgelessFrameOrderMenu extends SignalWatcher(
           (frame, index) => html`
             <div class="item draggable" id=${frame.id} index=${index}>
               <div class="drag-indicator"></div>
-              <div class="title">${frame.props.title.toString()}</div>
+              <div class="title">${frame.displayTitle}</div>
             </div>
           `
         )}
@@ -239,7 +253,7 @@ export class EdgelessFrameOrderMenu extends SignalWatcher(
             frame
               ? html`<div class="drag-indicator"></div>
                   <div class="index">${this._curIndex + 1}</div>
-                  <div class="title">${frame.props.title.toString()}</div>`
+                  <div class="title">${frame.displayTitle}</div>`
               : nothing
           }
         </div>

@@ -324,6 +324,11 @@ describe('local MCP', () => {
       'change_database_representation',
       'list_database_authorities',
       'recover_database_authority',
+      'inspect_native_source_lock',
+      'change_native_source_lock',
+      'list_native_source_locks',
+      'inspect_pinned_database_cell',
+      'change_pinned_database_cell',
     ])
       expect(names).not.toContain(name);
     const task = {
@@ -387,6 +392,75 @@ describe('local MCP', () => {
         all
       )?.permission
     ).toBe('edit');
+  });
+
+  it('validates native source-only fields, pinned scalar and frame representations without accepting arbitrary writer or text payload', () => {
+    const all = { create: true, edit: true, delete: true };
+    const lock = {
+      docId: 'D',
+      representation: { kind: 'native', blockId: 'B' },
+      field: { kind: 'cell', rowId: 'R', columnId: 'C' },
+    };
+    expect(
+      parseCall('inspect_native_source_lock', lock, read)?.permission
+    ).toBe('read');
+    expect(
+      parseCall('inspect_native_source_lock', lock, read, true)
+    ).toBeUndefined();
+    expect(
+      parseCall('change_native_source_lock', { ...lock, locked: true }, all)
+        ?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_native_source_lock',
+        { ...lock, locked: true, text: 'unapproved' },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_native_source_lock',
+        {
+          ...lock,
+          representation: { ...lock.representation, writer: 'fake' },
+          locked: true,
+        },
+        all
+      )
+    ).toBeUndefined();
+    const cell = { docId: 'D', cell: 'a2' };
+    expect(
+      parseCall('inspect_pinned_database_cell', cell, read)?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'change_pinned_database_cell',
+        { ...cell, action: 'write', value: 12 },
+        all
+      )?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_pinned_database_cell',
+        { ...cell, action: 'write', value: '12' },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_pinned_database_cell',
+        { ...cell, action: 'write', value: 12, sourceDocId: 'fake' },
+        all
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'inspect_cell_representation',
+        { docId: 'D', representation: { kind: 'frame', elementId: 'F' } },
+        read
+      )?.permission
+    ).toBe('read');
   });
 
   it('keeps creation, editing and deletion independent in discovery and execution', () => {

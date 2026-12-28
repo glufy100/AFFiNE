@@ -25,6 +25,7 @@ import type {
 } from './spreadsheet/chart-panel';
 import { bindSources } from './spreadsheet/live-sources';
 import { setSheetOpen, sheetLocation, sheetMap } from './spreadsheet/model';
+import type { PinnedRelationContext } from './spreadsheet/pinned-database-picker';
 import {
   SpreadsheetIntegrations,
   SpreadsheetPanel,
@@ -150,6 +151,25 @@ export const PageDetailEditor = ({
     [doc, editor, readonly, spreadsheetReadonly, insertChartImage]
   );
 
+  const pinnedRelation = useMemo<PinnedRelationContext | undefined>(() => {
+    if (
+      !spreadsheetEnabled ||
+      spreadsheetReadonly ||
+      !docs.localDatabaseAuthorityEnabled
+    )
+      return;
+    const destination = doc.blockSuiteDoc;
+    return {
+      docs,
+      guard,
+      destination,
+      current: () =>
+        !doc.trash$.value &&
+        editor.doc.id === doc.id &&
+        doc.blockSuiteDoc === destination,
+    };
+  }, [docs, guard, doc, editor, spreadsheetEnabled, spreadsheetReadonly]);
+
   useEffect(() => {
     editor.doc.blockSuiteDoc.readonly = readonly ?? false;
   }, [editor, readonly]);
@@ -164,6 +184,7 @@ export const PageDetailEditor = ({
           initialCell={sheetLocation(editor)}
           viewportOwner={rememberSpreadsheetViewport ? editor : undefined}
           placement={placement}
+          pinnedRelation={pinnedRelation}
         />
       )}
       {!showSpreadsheet && docMeta?.headerImage && (

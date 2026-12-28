@@ -13,6 +13,7 @@ import {
   canvasBindingStorageKey,
   ConnectorMode,
   connectorStyleBindingKey,
+  FrameBlockModel,
   GroupElementModel,
   MindmapElementModel,
   shapeStyleBindingKey,
@@ -279,4 +280,55 @@ it('keeps group title projection local and prevents native rename, deletion and 
     surface.updateElement(id, { title: 'Unlinked module' })
   ).not.toThrow();
   expect(group.displayTitle).toBe('Unlinked module');
+});
+
+it('projects a native frame title without writing its block props and guards generic frame deletion or renaming', () => {
+  const workspace = new TestWorkspace({ id: 'frame-title' });
+  workspace.meta.initialize();
+  const extensions = getStoreManager().config.init().value.get('store');
+  const store = workspace.createDoc('frame-title').getStore({ extensions });
+  initDocFromProps(store, undefined, {});
+  const surface = getSurfaceBlock(store)!;
+  const id = store.addBlock(
+    'affine:frame',
+    { xywh: '[100,100,200,100]', presentationIndex: 'a0' },
+    surface.id
+  );
+  const frame = store.getModelById(id);
+  if (!(frame instanceof FrameBlockModel))
+    throw new Error('Missing native frame');
+  frame.props.title.insert('Authored slide', 0);
+  const map = store.spaceDoc.getMap(canvasBindingStorageKey);
+  const key = 'frame-label:' + id;
+  map.set(key, JSON.stringify({ sourceDocId: 'source', cell: 'A1' }));
+  const before = Y.encodeStateAsUpdate(store.spaceDoc);
+  const events: string[] = [];
+  const sub = frame.propsUpdated.subscribe(({ key }) => events.push(key));
+  frame.liveLabel = 'Slide 55';
+  frame.liveLabel = 'Slide 55';
+  expect(frame.displayTitle).toBe('Slide 55');
+  expect(frame.props.title.toString()).toBe('Authored slide');
+  expect(events).toEqual(['liveLabel']);
+  expect(() => store.updateBlock(frame, { title: frame.props.title })).toThrow(
+    /unlink canvas values/
+  );
+  expect(() => store.deleteBlock(frame)).toThrow(/unlink canvas values/);
+  expect(() => store.updateBlock(surface, { children: [] })).toThrow(
+    /unlink canvas values/
+  );
+  expect(() => store.updateBlock(surface, () => {})).toThrow(
+    /unlink canvas values/
+  );
+  expect(
+    store.checkMutation({ kind: 'canvas-delete', elementIds: [id] })
+  ).toMatch(/unlink canvas values/);
+  expect(store.history.undoManager.undo()).toBeNull();
+  expect(Y.encodeStateAsUpdate(store.spaceDoc)).toEqual(before);
+  frame.liveLabel = undefined;
+  expect(frame.displayTitle).toBe('Authored slide');
+  expect(events).toEqual(['liveLabel', 'liveLabel']);
+  expect(Y.encodeStateAsUpdate(store.spaceDoc)).toEqual(before);
+  sub.unsubscribe();
+  map.delete(key);
+  expect(() => store.deleteBlock(frame)).not.toThrow();
 });

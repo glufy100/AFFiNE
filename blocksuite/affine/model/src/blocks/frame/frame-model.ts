@@ -72,6 +72,31 @@ export class FrameBlockModel
 {
   [gfxGroupCompatibleSymbol] = true as const;
 
+  // Authorized title projection is deliberately outside the block props.
+  private _liveLabel: string | undefined;
+  private _editLiveLabel?: () => void;
+
+  get editLiveLabel() {
+    return this._editLiveLabel;
+  }
+  set editLiveLabel(callback: (() => void) | undefined) {
+    const changed = !!this._editLiveLabel !== !!callback;
+    this._editLiveLabel = callback;
+    if (changed) this.propsUpdated.next({ key: 'liveLabel' });
+  }
+
+  get liveLabel() {
+    return this._liveLabel;
+  }
+  set liveLabel(value: string | undefined) {
+    if (this._liveLabel === value) return;
+    this._liveLabel = value;
+    this.propsUpdated.next({ key: 'liveLabel' });
+  }
+  get displayTitle() {
+    return this._liveLabel ?? this.props.title.toString();
+  }
+
   get childElements() {
     if (!this.surface) return [];
 

@@ -30,7 +30,7 @@ export function connectorStyleBindingKey(
 export function rawCanvasBindingKeys(doc: Y.Doc) {
   if (!doc.share.has(canvasBindingStorageKey)) return [];
   return [...doc.getMap(canvasBindingStorageKey).keys()].filter(key =>
-    /^(shape-label:|connector-label:|group-label:|shape-style:|connector-style:)/.test(
+    /^(shape-label:|connector-label:|group-label:|frame-label:|shape-style:|connector-style:)/.test(
       key
     )
   );
@@ -41,6 +41,7 @@ export function rawCanvasBindingElementId(key: string) {
   if (key.startsWith('connector-label:'))
     return key.slice('connector-label:'.length);
   if (key.startsWith('group-label:')) return key.slice('group-label:'.length);
+  if (key.startsWith('frame-label:')) return key.slice('frame-label:'.length);
   for (const prefix of ['connector-style:', 'shape-style:']) {
     if (!key.startsWith(prefix)) continue;
     const end = key.lastIndexOf(':');
@@ -102,5 +103,12 @@ export function hasBoundGroupTitle(doc: Y.Doc, id: string) {
   return (
     doc.share.has(canvasBindingStorageKey) &&
     doc.getMap(canvasBindingStorageKey).has('group-label:' + id)
+  );
+}
+
+export function hasBoundFrameTitle(doc: Y.Doc, id: string) {
+  return (
+    doc.share.has(canvasBindingStorageKey) &&
+    doc.getMap(canvasBindingStorageKey).has('frame-label:' + id)
   );
 }

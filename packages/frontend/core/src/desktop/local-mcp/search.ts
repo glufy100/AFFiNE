@@ -11,6 +11,7 @@ import {
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
   type AttachmentBlockModel,
+  FrameBlockModel,
   GroupElementModel,
 } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
@@ -156,6 +157,18 @@ function* fields(
       yield { type: 'cell', location: key, ...data, text: data.value };
     }
   }
+  if (wants('frame')) {
+    for (const model of store.getModelsByFlavour(['affine:frame'])) {
+      if (model instanceof FrameBlockModel && model.displayTitle)
+        yield {
+          type: 'frame',
+          elementId: model.id,
+          blockId: model.id,
+          location: 'edgeless',
+          text: model.displayTitle,
+        };
+    }
+  }
   if (wants('shape') || wants('connector') || wants('group')) {
     const elements = [...(getSurfaceBlock(store)?.elementModels ?? [])].sort(
       (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
@@ -241,7 +254,11 @@ export async function searchDocuments(access: Access, args: Query) {
       continue;
     }
     const read =
-      wants('cell') || wants('shape') || wants('connector') || wants('group')
+      wants('cell') ||
+      wants('shape') ||
+      wants('connector') ||
+      wants('group') ||
+      wants('frame')
         ? readWithLinks
         : withPage;
     let cursor: number | undefined;

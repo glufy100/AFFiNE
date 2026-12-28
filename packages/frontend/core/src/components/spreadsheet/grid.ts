@@ -21,6 +21,7 @@ import { createGridWindow } from './grid-window';
 import {
   canonicalCellWritable,
   canWriteLiveCell,
+  captureLiveCell,
   cellAuthority,
   linkedCell,
   links,
@@ -38,6 +39,10 @@ import {
   type SheetMap,
   sheetRows,
 } from './model';
+import {
+  mountPinnedDatabasePicker,
+  type PinnedRelationContext,
+} from './pinned-database-picker';
 import { bindSheetHistory, editSheet } from './sheet-history';
 import {
   canWrite,
@@ -99,6 +104,7 @@ export function mountSpreadsheet(
   options: ChartPlacementActions & {
     compact?: { grip: HTMLElement; actions: HTMLElement[] };
     initialCell?: string;
+    pinnedRelation?: PinnedRelationContext;
     savedViewport?: SpreadsheetViewport;
     registerLibrary?: (show: () => void) => () => void;
     onViewportChange?: (state: SpreadsheetViewport) => void;
@@ -172,6 +178,26 @@ export function mountSpreadsheet(
     actions.append(insert);
   }
 
+  const relationPicker =
+    !options.compact && !readonly && options.pinnedRelation
+      ? mountPinnedDatabasePicker(map, options.pinnedRelation)
+      : undefined;
+  if (relationPicker) {
+    const relation = element(
+      'button',
+      'spreadsheet-action',
+      I18n['com.affine.spreadsheet.pinnedRelation']()
+    );
+    relation.type = 'button';
+    relation.onclick = () => {
+      if (finish(true) === false) return;
+      relationPicker.open(
+        extent ? rangeOf(normalized(selection, extent)) : currentAddress()
+      );
+    };
+    actions.append(relation);
+  }
+
   const formula = element('form', 'spreadsheet-formula');
   const selectedAddress = element('input', 'spreadsheet-address');
   selectedAddress.value = 'A1';
@@ -242,6 +268,8 @@ export function mountSpreadsheet(
   let formulaEdited = false;
   let formulaOriginal = '',
     cellOriginal = '';
+  let formulaDraft: (() => boolean) | undefined;
+  let cellDraft: (() => boolean) | undefined;
   let editing: HTMLInputElement | null = null;
   let editingAddress: string | null = null;
   let disposeCompletion: (() => void) | undefined;
@@ -261,6 +289,11 @@ export function mountSpreadsheet(
     );
   };
   const view = options.compact ? 'canvas-grid' : 'sheet';
+  function captureDraft(key: string) {
+    const linked = isLinked(key);
+    const source = linked && captureLiveCell(map, key, view);
+    return () => isLinked(key) === linked && (!source || source());
+  }
   function canEdit(key: string) {
     return (
       !readonly &&
@@ -550,11 +583,16 @@ export function mountSpreadsheet(
     formatting?.refresh();
   }
 
-  function write(key: string, value: string, expected?: string) {
+  function write(
+    key: string,
+    value: string,
+    expected?: string,
+    draft?: () => boolean
+  ) {
     if (readonly) return false;
     const message = !canEdit(key)
       ? I18n['com.affine.spreadsheet.linked-cell']()
-      : expected !== undefined && expected !== raw(key)
+      : (draft && !draft()) || (expected !== undefined && expected !== raw(key))
         ? I18n['com.affine.spreadsheet.cell-changed']()
         : !canWrite(rules, key, value)
           ? I18n['com.affine.spreadsheet.invalid-value']()
@@ -568,7 +606,7 @@ export function mountSpreadsheet(
       // Keep the destination untouched. A permission or source revision
       // change while the async write is pending rejects the edit.
       const original = expected ?? raw(key);
-      void writeLiveCell(map, key, value, original, undefined, undefined, view)
+      void writeLiveCell(map, key, value, original, undefined, draft, view)
         .then(saved => {
           if (!saved) {
             status.textContent = I18n['com.affine.spreadsheet.linked-cell']();
@@ -711,7 +749,7 @@ export function mountSpreadsheet(
     disposeCompletion?.();
     disposeCompletion = undefined;
     input.remove();
-    const saved = !save || write(key, value, cellOriginal);
+    const saved = !save || write(key, value, cellOriginal, cellDraft);
     refresh();
     return saved;
   }
@@ -729,6 +767,7 @@ export function mountSpreadsheet(
     editingAddress = currentAddress();
     const input = element('input', 'spreadsheet-cell-entry');
     cellOriginal = raw(editingAddress);
+    cellDraft = captureDraft(editingAddress);
     input.value = initial ?? cellOriginal;
     input.setAttribute(
       'aria-label',
@@ -784,7 +823,12 @@ export function mountSpreadsheet(
     }
     const saved =
       !formulaEdited ||
-      write(currentAddress(), formulaInput.value, formulaOriginal);
+      write(
+        currentAddress(),
+        formulaInput.value,
+        formulaOriginal,
+        formulaDraft
+      );
     formulaEdited = false;
     if (saved) move(0, 1);
   };
@@ -819,12 +863,20 @@ export function mountSpreadsheet(
     }
   };
   formulaInput.oninput = () => {
-    if (!formulaEdited) formulaOriginal = raw(currentAddress());
+    if (!formulaEdited) {
+      formulaOriginal = raw(currentAddress());
+      formulaDraft = captureDraft(currentAddress());
+    }
     formulaEdited = true;
   };
   formulaInput.onblur = () => {
     if (formulaEdited)
-      write(currentAddress(), formulaInput.value, formulaOriginal);
+      write(
+        currentAddress(),
+        formulaInput.value,
+        formulaOriginal,
+        formulaDraft
+      );
     formulaEdited = false;
   };
   formulaInput.onfocus = () => {
@@ -1072,7 +1124,12 @@ export function mountSpreadsheet(
     viewport.removeEventListener('scroll', saveViewport);
     if (editing) finish(true);
     if (formulaEdited)
-      write(currentAddress(), formulaInput.value, formulaOriginal);
+      write(
+        currentAddress(),
+        formulaInput.value,
+        formulaOriginal,
+        formulaDraft
+      );
     window.removeEventListener('pointerup', endDrag);
     window.removeEventListener('pointercancel', endDrag);
     stopHistory?.();
@@ -1082,6 +1139,7 @@ export function mountSpreadsheet(
     disposeCharts?.();
     gridWindow.dispose();
     chartDialog?.dispose();
+    relationPicker?.dispose();
     formatting?.dispose();
     disposeFormula?.();
     host.replaceChildren();

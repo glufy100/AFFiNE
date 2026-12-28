@@ -82,6 +82,7 @@ it('uses remapped primitive and database IDs while preserving external bindings 
     B2: '=A2',
     'shape-label:old-shape': own('original'),
     'group-label:old-group': own('original'),
+    'frame-label:old-frame': own('original'),
     'shape-style:old-shape:fillColor': own('original'),
     'shape-style:old-shape:strokeColor': own('external'),
     'shape-style:old-shape:stroke': own('original'),
@@ -128,6 +129,7 @@ it('uses remapped primitive and database IDs while preserving external bindings 
     new Map([
       ['old-db', 'new-db'],
       ['old-row', 'new-row'],
+      ['old-frame', 'new-frame'],
     ])
   );
   expect(result).toMatchObject({
@@ -135,6 +137,7 @@ it('uses remapped primitive and database IDs while preserving external bindings 
     B2: '=A2',
     'shape-label:new-shape': own('copy'),
     'group-label:new-group': own('copy'),
+    'frame-label:new-frame': own('copy'),
     'shape-style:new-shape:fillColor': own('copy'),
     'shape-style:new-shape:strokeColor': own('external'),
     'connector-label:new-wire': own('external'),

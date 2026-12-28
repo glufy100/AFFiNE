@@ -16,6 +16,7 @@ import {
   ConnectorElementModel,
   ConnectorMode,
   findShapePreset,
+  FrameBlockModel,
   GroupElementModel,
   hasBoundCanvasStyle,
   hasCanvasBinding,
@@ -77,7 +78,8 @@ function hasBoundLabel(store: Store, id: string) {
   return (
     map.has('shape-label:' + id) ||
     map.has('connector-label:' + id) ||
-    map.has('group-label:' + id)
+    map.has('group-label:' + id) ||
+    map.has('frame-label:' + id)
   );
 }
 function requireUnboundLabel(store: Store, id: string) {
@@ -248,6 +250,17 @@ export function canvasTool(
       elementId: model.id,
       kind: model.flavour,
       xywh: (model.props as Record<string, unknown>).xywh,
+      ...(model instanceof FrameBlockModel
+        ? {
+            title: model.props.title.toString(),
+            displayTitle: model.displayTitle,
+            liveLabel: model.liveLabel,
+            labelBinding:
+              bindings?.get(model.id)?.kind === 'frame'
+                ? bindings.get(model.id)
+                : undefined,
+          }
+        : {}),
     }));
     return {
       ...pageOf([...blocks, ...elements], call.args.offset),
@@ -395,6 +408,53 @@ export function canvasTool(
     }
     const { elementId } = call.args;
     const element = surface.getElementById(elementId);
+    const frame = store.getModelById(elementId);
+    if (
+      call.name === 'style_canvas_element' &&
+      frame instanceof FrameBlockModel &&
+      frame.parent?.flavour === 'affine:surface'
+    ) {
+      const {
+        text,
+        locked,
+        fill,
+        stroke,
+        rotate,
+        icon,
+        fontSize,
+        borderWidth,
+        borderStyle,
+        preset,
+      } = call.args;
+      if (
+        [
+          fill,
+          stroke,
+          rotate,
+          icon,
+          fontSize,
+          borderWidth,
+          borderStyle,
+          preset,
+        ].some(v => v !== undefined)
+      )
+        throw new McpError('Frames support only a name and lock state.');
+      if (
+        frame.isLocked() &&
+        !(locked === false && frame.lockedBySelf && text === undefined)
+      )
+        throw new McpError('Locked frame.', 'ELEMENT_LOCKED');
+      if (text !== undefined) requireUnboundLabel(store, elementId);
+      store.updateBlock(frame, {
+        ...(text !== undefined ? { title: new Text(text) } : {}),
+        ...(locked !== undefined ? { lockedBySelf: locked } : {}),
+      });
+      return {
+        elementId,
+        title: text ?? frame.props.title.toString(),
+        locked: locked ?? frame.isLocked(),
+      };
+    }
     const unlockSelf =
       call.name === 'style_canvas_element' &&
       element instanceof GroupElementModel &&

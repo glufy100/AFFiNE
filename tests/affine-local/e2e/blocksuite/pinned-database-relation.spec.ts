@@ -36,7 +36,7 @@ test('a pinned database relation recalculates visible sheet, chart and dashboard
   await waitForEditorLoad(page);
   const sourceUrl = page.url();
   // The isolated demo workspace is fictional. Seed the same ID-only relation
-  // produced by MCP; there is not yet a native range-link creation chooser.
+  // produced by MCP and the native relation picker, testing actual placement edits.
   const source = await page
     .locator('affine-database')
     .first()
@@ -198,9 +198,84 @@ test('a pinned database relation recalculates visible sheet, chart and dashboard
   await expect(cell('A2')).toHaveText('9');
   await expect(cell('A3')).toHaveText('12');
   await expect(cell('C1')).toHaveText('21');
+
+  // Real sheet editor writes the canonical native DB number, not the linked
+  // Y.Map. The source-exclusive button is local and distinguishes placements.
+  await cell('A2').dblclick();
+  const sheetInput = sheet.getByLabel('Edit A2');
+  await sheetInput.press('ControlOrMeta+A');
+  await sheetInput.press('1');
+  await sheetInput.press('0');
+  await expect(sheetInput).toHaveValue('10');
+  await sheetInput.press('Enter');
+  await expect(cell('A2')).toHaveText('10');
+  await expect(cell('C1')).toHaveText('22');
+  await cell('A2').click();
+  const sheetLock = page.getByRole('button', {
+    name: 'Source of truth',
+    exact: true,
+  });
+  await sheetLock.click();
+  await expect(sheetLock).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByTestId('switch-edgeless-mode-button').click();
+  const canvas = page.locator('affine-edgeless-root');
+  await page
+    .locator('[data-spreadsheet-drag-handle=true]')
+    .dragTo(canvas.locator('.edgeless-background'), {
+      targetPosition: { x: 120, y: 145 },
+    });
+  const embedded = canvas.getByRole('region', {
+    name: 'Spreadsheet on canvas',
+  });
+  await expect(embedded).toBeVisible();
+  const embeddedCell = embedded.locator('[data-address="A2"]');
+  await expect(embeddedCell).toHaveText('10');
+  await embeddedCell.click();
+  await expect(embedded.getByLabel('Value or formula')).not.toBeEditable();
+  const embeddedLock = embedded.getByRole('button', {
+    name: 'Source of truth',
+    exact: true,
+  });
+  await embeddedLock.click();
+  await expect(embeddedLock).toHaveAttribute('aria-pressed', 'true');
+  await embeddedCell.dblclick();
+  const embeddedInput = embedded.getByLabel('Edit A2');
+  await embeddedInput.press('ControlOrMeta+A');
+  await embeddedInput.press('1');
+  await embeddedInput.press('1');
+  await expect(embeddedInput).toHaveValue('11');
+  await embeddedInput.press('Enter');
+  await expect(embeddedCell).toHaveText('11');
+  await embeddedCell.click();
+  await embeddedLock.click();
+  await expect(embeddedLock).toHaveAttribute('aria-pressed', 'false');
+  await noteButton.click();
+  await expect(cost.locator('output')).toHaveText('23');
+  await expect(chart).toContainText('23');
+  await page.evaluate(async docId => {
+    const workspace = (
+      window as typeof window & {
+        currentWorkspace?: {
+          engine: {
+            doc: {
+              waitForUpdated: (id: string, abort: AbortSignal) => Promise<void>;
+            };
+          };
+        };
+      }
+    ).currentWorkspace;
+    if (!workspace) throw new Error('Workspace unavailable');
+    await workspace.engine.doc.waitForUpdated(
+      docId,
+      AbortSignal.timeout(15000)
+    );
+  }, source.docId);
+
   // Remove the pinned row. The other stays in its original destination slot.
   await page.goto(sourceUrl);
   await waitForEditorLoad(page);
+  await expect(nativeCost).toHaveText('11');
   await native.evaluate((el, source) => {
     const { store } = el as unknown as BlockElement;
     const row = store.getModelById(source.rows[1]);

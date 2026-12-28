@@ -5,6 +5,7 @@ import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import type { GuardService } from '@affine/core/modules/permissions';
 import {
   ConnectorElementModel,
+  FrameBlockModel,
   GroupElementModel,
   ShapeElementModel,
 } from '@blocksuite/affine/model';
@@ -23,10 +24,13 @@ import {
   canWriteLiveCell,
   connectorLabelBindings,
   connectorStyleBindingKey,
+  frameLabelBindings,
   groupLabelBindings,
   liveCellAuthority,
   parseConnectorStyleValue,
+  parseLabelBinding,
   parseShapeStyleValue,
+  parseStyleBindingValue,
   projections,
   setSourceExclusive,
   shapeLabelBindings,
@@ -49,13 +53,38 @@ vi.mock('@blocksuite/affine/blocks/surface', () => ({
 }));
 vi.mock('../../blocksuite/chart/table-source', () => ({}));
 
-function fixture(withConnector = false, withShape = false, withGroup = false) {
+function fixture(
+  withConnector = false,
+  withShape = false,
+  withGroup = false,
+  withFrame = false
+) {
   const destDoc = new Doc();
   const sourceDoc = new Doc();
+  let mockTitle: string | undefined;
+  const frame = Object.create(FrameBlockModel.prototype) as FrameBlockModel;
+  Object.defineProperties(frame, {
+    id: { value: 'slide' },
+    props: { value: { title: { toString: () => 'Authored slide' } } },
+    editLiveLabel: { value: undefined, writable: true },
+    liveLabel: {
+      get: () => mockTitle,
+      set: (value: string | undefined) => {
+        mockTitle = value;
+      },
+    },
+    isLocked: { value: () => false },
+    // displayTitle uses the model's private local slot.
+    _liveLabel: {
+      get: () => mockTitle,
+    },
+  });
   const destination = {
     id: 'destination',
     spaceDoc: destDoc,
     getModelsByFlavour: () => [],
+    getModelById: (id: string) =>
+      id === 'slide' && withFrame ? frame : undefined,
   } as unknown as Store;
   const source = {
     id: 'source',
@@ -176,6 +205,7 @@ function fixture(withConnector = false, withShape = false, withGroup = false) {
     connector,
     shape,
     group,
+    frame,
     destDoc,
     sourceDoc,
     destMap,
@@ -200,6 +230,68 @@ function fixture(withConnector = false, withShape = false, withGroup = false) {
 }
 
 describe('live spreadsheet sources', () => {
+  it('projects a frame title from an authorized source, transfers only canonical authority and clears on revocation', async () => {
+    const f = fixture(true, false, false, true);
+    try {
+      f.destMap.set(
+        canvasLabelBindingKey('frame', 'slide'),
+        JSON.stringify({ sourceDocId: 'source', cell: 'A1', prefix: 'Slide ' })
+      );
+      f.read.next(true);
+      await vi.waitFor(() => expect(f.frame.displayTitle).toBe('Slide 42'));
+      const before = f.destMap.toJSON();
+      expect(
+        await toggleLiveCellAuthority(f.destMap, 'A1', 'frame:slide', 'source')
+      ).toBe(true);
+      expect(
+        canWriteLiveCell(f.destMap, 'A1', 'source', 'connector:wire')
+      ).toBe(false);
+      expect(
+        await writeLiveCell(
+          f.destMap,
+          'A1',
+          '55',
+          '42',
+          'source',
+          undefined,
+          'frame:slide'
+        )
+      ).toBe(true);
+      await vi.waitFor(() => expect(f.frame.displayTitle).toBe('Slide 55'));
+      expect(f.frame.props.title.toString()).toBe('Authored slide');
+      f.read.next(false);
+      await vi.waitFor(() =>
+        expect(f.frame.displayTitle).toBe('Source unavailable')
+      );
+      expect(f.frame.editLiveLabel).toBeUndefined();
+      expect(f.destMap.toJSON()).toEqual(before);
+      expect(frameLabelBindings(f.destMap).size).toBe(1);
+    } finally {
+      f.dispose();
+    }
+  });
+
+  it('exposes exact raw parsers without truncating a selected entry by map order', () => {
+    const raw = JSON.stringify({
+      sourceDocId: 'source',
+      cell: 'A1',
+      prefix: 'x'.repeat(250),
+    });
+    expect(parseLabelBinding(raw)?.prefix?.length).toBe(200);
+    expect(
+      parseLabelBinding(JSON.stringify({ sourceDocId: 'source', cell: 'bad' }))
+    ).toBeUndefined();
+    expect(parseStyleBindingValue(raw, 'node', 'strokeWidth')).toEqual({
+      elementId: 'node',
+      field: 'strokeWidth',
+      sourceDocId: 'source',
+      cell: 'A1',
+    });
+    expect(
+      parseStyleBindingValue(undefined, 'node', 'strokeWidth')
+    ).toBeUndefined();
+  });
+
   it('projects group titles through authorized cells and separate ownership without copying into authored data', async () => {
     const f = fixture(true, false, true);
     try {
@@ -471,6 +563,12 @@ describe('live spreadsheet sources', () => {
       expect(canvasLabelBindings(map).get('wire')?.kind).toBe('connector');
       expect(canvasLabelBindings(map).get('module-99')?.kind).toBe('group');
       expect(canvasLabelBindings(map).has('module-100')).toBe(false);
+      for (let i = 0; i < 101; i++)
+        map.set(canvasLabelBindingKey('frame', 'slide-' + i), binding);
+      expect(frameLabelBindings(map).size).toBe(100);
+      expect(canvasLabelBindings(map).size).toBe(300);
+      expect(canvasLabelBindings(map).get('slide-99')?.kind).toBe('frame');
+      expect(canvasLabelBindings(map).has('slide-100')).toBe(false);
     } finally {
       doc.destroy();
     }

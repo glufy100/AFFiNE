@@ -79,6 +79,15 @@
 - MCP : inspection et modification d'autorité des tâches locales, récupération, outils de relation épinglée et titres de groupe, découverte adaptée aux droits. Les anciens liens positionnels restent compatibles.
 - TypeScript, build web stable et scénarios réels validés : source native de texte/tableau, géométrie et titre des groupes, projection épinglée et actualisation du dashboard sur Chromium et WebKit. Les limites de création MCP, écriture épinglée en lecture seule et source exclusive native seulement pour texte/tableau restent explicites.
 
+## Sixième lot : création et édition des relations
+
+- Relation base native → tableur : sélecteur d'interface pour choisir une page/base autorisée, l'ordre des lignes et propriétés scalaires, la plage exacte, l'aperçu et la confirmation. Aucun écrasement, aucune copie. Les anciens liens positionnels restent en lecture seule.
+- Edition scalaire depuis le tableur ou sa vue intégrée : types nombre, progress, case et date ; écriture canonique dans la base avec contrôle des droits, de la valeur attendue et de la liaison réelle. Possibilité de choisir une source de vérité locale entre représentations stables ; l'écriture de formules, les en-têtes, les plages dérivées en cascade et le collage massif restent protégés. Les autres types et la synchronisation distante exigent des évolutions spécifiques.
+- Instances de groupes : leurs descendants liés au tableur affichent les valeurs actuelles uniquement si les sources nommées sont autorisées. Aucun cache d'un autre éditeur ; aperçu éphémère, fallback si source absente. Pour cette verticale, modifier la cellule liée se fait dans sa représentation canonique, pas depuis l'instance.
+- Titres des cadres liés à des cellules dans Endless, panneau des cadres et présentation. Propriétés/ordre/positions originaux conservés et protections de suppression.
+- MCP : inspection/écriture typée des cellules épinglées et gestion des verrous de source native, titres de cadres, permissions et révisions.
+- Compilation TypeScript et build web stable passés. Le sélecteur, édition scalaire Tableur/Endless, titres de cadres et valeurs liées dans deux instances sont validés sur Chromium et WebKit. Les cinq scénarios historiques accueil EN/FR, mobile/tablette et présentation passent sur le dernier build.
+
 ## Étapes
 
 1. Contrat commun des sources et champs typés, identifiants stables, graphe acyclique et projections autorisées. Réutiliser les mécanismes existants ; éviter un deuxième moteur de formules. Aucune fuite des données dans les pages partagées.

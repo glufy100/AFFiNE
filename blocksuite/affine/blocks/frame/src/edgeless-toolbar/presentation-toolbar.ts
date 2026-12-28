@@ -437,6 +437,17 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
     const { _disposables } = this;
 
     this._bindHotKey();
+    _disposables.add(
+      effect(() => {
+        const subscriptions = this._frames.map(frame =>
+          frame.propsUpdated.subscribe(({ key }) => {
+            if (key === 'liveLabel' || key === 'title') this.requestUpdate();
+          })
+        );
+        return () =>
+          subscriptions.forEach(subscription => subscription.unsubscribe());
+      })
+    );
 
     _disposables.add(
       this.slots.navigatorSettingUpdated.subscribe(({ fillScreen }) => {
@@ -519,10 +530,10 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
                 style="color: ${cssVar('textPrimaryColor')}"
                 class="edgeless-frame-navigator-title"
                 aria-label=${presentationLabel(this.edgeless.std, 'recenter')}
-                title=${frame?.props.title ?? ''}
+                title=${frame?.displayTitle ?? ''}
                 @click=${() => this._moveToCurrentFrame()}
               >
-                ${frame?.props.title ?? 'no frame'}
+                ${frame?.displayTitle ?? 'no frame'}
               </button>`
         }
 
@@ -544,7 +555,7 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
                   (item, index) => html`<option
                     value=${item.id}
                     ?selected=${item.id === frame?.id}
-                    title=${item.props.title}
+                    title=${item.displayTitle}
                   >
                     ${index + 1} / ${frames.length}
                   </option>`
@@ -552,7 +563,7 @@ export class PresentationToolbar extends EdgelessToolbarToolMixin(
           }
         </select>
         <span class="presentation-announcement" aria-live="polite">
-          ${frame?.props.title ?? ''}
+          ${frame?.displayTitle ?? ''}
         </span>
       </div>
 

@@ -1303,3 +1303,103 @@ dialog.spreadsheet-chart-expanded {
 .spreadsheet-library-modal .spreadsheet-chart-status:not(:empty) {
   margin: 0 18px 16px;
 }
+
+.spreadsheet-pinned-relation-dialog {
+  width: min(620px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  border: 1px solid var(--affine-border-color, #d9dadd);
+  border-radius: 12px;
+  padding: 18px;
+  color: var(--affine-text-primary-color);
+  background: var(--affine-background-primary-color);
+  font: 14px var(--affine-font-family, system-ui);
+}
+.spreadsheet-pinned-relation-dialog::backdrop {
+  background: #0004;
+}
+.spreadsheet-pinned-relation-dialog > label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-block: 8px;
+}
+.spreadsheet-pinned-relation-dialog :is(select, input:not([type='checkbox'])) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 7px;
+  border: 1px solid var(--affine-border-color);
+  border-radius: 6px;
+  color: inherit;
+  background: var(--affine-background-primary-color);
+}
+.spreadsheet-pinned-relation-dialog > label:has(input[type='checkbox']) {
+  flex-direction: row;
+  align-items: center;
+  min-height: 28px;
+  cursor: pointer;
+}
+.spreadsheet-pinned-relation-dialog input[type='checkbox'] {
+  appearance: auto;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  order: -1;
+  margin: 0;
+  accent-color: var(--affine-v2-button-primary, var(--affine-primary-color));
+  cursor: pointer;
+}
+.spreadsheet-pinned-relation-dialog input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--affine-primary-color);
+  outline-offset: 2px;
+}
+.spreadsheet-pinned-selection {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: 8px;
+}
+.spreadsheet-pinned-choices {
+  min-width: 0;
+  max-height: 210px;
+  overflow: auto;
+  margin: 0;
+  border: 1px solid var(--affine-border-color);
+  border-radius: 6px;
+}
+.spreadsheet-pinned-choices label {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 5px 3px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.spreadsheet-pinned-preview {
+  overflow: auto;
+  max-height: 220px;
+}
+.spreadsheet-pinned-preview table {
+  border-collapse: collapse;
+}
+.spreadsheet-pinned-preview :is(td, th) {
+  padding: 5px 8px;
+  border: 1px solid var(--affine-border-color);
+  white-space: nowrap;
+}
+.spreadsheet-pinned-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+}
+@media (max-width: 480px) {
+  .spreadsheet-pinned-selection {
+    grid-template-columns: 1fr;
+  }
+}

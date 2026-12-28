@@ -132,6 +132,7 @@ const cellRepresentation = z.discriminatedUnion('kind', [
       .optional(),
   }),
   z.strictObject({ kind: z.literal('group'), elementId: id }),
+  z.strictObject({ kind: z.literal('frame'), elementId: id }),
   z.strictObject({
     kind: z.literal('connector'),
     elementId: id,
@@ -141,6 +142,10 @@ const cellRepresentation = z.discriminatedUnion('kind', [
 const todoRepresentation = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('native'), blockId: id }),
   z.strictObject({ kind: z.literal('linked'), blockId: id }),
+]);
+const nativeSourceField = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('text') }),
+  z.strictObject({ kind: z.literal('cell'), rowId: id, columnId: id }),
 ]);
 const databaseRepresentation = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -980,6 +985,7 @@ const tools = [
             'shape',
             'connector',
             'group',
+            'frame',
           ])
         )
         .min(1)
@@ -1147,18 +1153,65 @@ const tools = [
   tool(
     'inspect_cell_representation',
     'read',
-    'Resolve an existing spreadsheet (including a linked range or embedded grid) cell or bound shape/connector/group label or typed connector property to its permitted canonical value and source of truth state. Returns document and source revisions. Does not change anything.',
+    'Resolve an existing spreadsheet (including a linked range or embedded grid) cell or bound shape/connector/group/frame label or typed connector property to its permitted canonical value and source of truth state. Returns document and source revisions. Does not change anything.',
     { ...doc, representation: cellRepresentation }
   ),
   tool(
     'change_cell_representation',
     'edit',
-    'Preview a literal write through a cell/shape/connector/group representation, select it as the source of truth, or release authority. Apply only with preview:false and the exact document/source revisions and sourceDocId from preview. Requires edit permissions on both pages.',
+    'Preview a literal write through a cell/shape/connector/group/frame representation, select it as the source of truth, or release authority. Apply only with preview:false and the exact document/source revisions and sourceDocId from preview. Requires edit permissions on both pages.',
     {
       ...doc,
       representation: cellRepresentation,
       action: z.enum(['write', 'select_authority', 'release_authority']),
       value: value.optional(),
+      preview: z.boolean().optional(),
+      expectedSourceRevision: id.optional(),
+      expectedSourceDocId: id.optional(),
+    }
+  ),
+  tool(
+    'inspect_native_source_lock',
+    'read',
+    'Inspect whether a real native or linked text/simple-table cell permits only original-source editing, without reading text contents. Local workspaces only.',
+    { ...doc, representation: todoRepresentation, field: nativeSourceField }
+  ),
+  tool(
+    'change_native_source_lock',
+    'edit',
+    'Preview selecting or releasing original-native-source-only editing. No text write, no alias exclusive owner. Apply with both revisions and expectedSourceDocId; local workspace and edit permission on both pages required.',
+    {
+      ...doc,
+      representation: todoRepresentation,
+      field: nativeSourceField,
+      locked: z.boolean(),
+      preview: z.boolean().optional(),
+      expectedSourceRevision: id.optional(),
+      expectedSourceDocId: id.optional(),
+    }
+  ),
+  tool(
+    'list_native_source_locks',
+    'read',
+    'List native-only text/table locks by stable source IDs, without reading text content. Local workspaces only.',
+    { ...doc, offset }
+  ),
+  tool(
+    'inspect_pinned_database_cell',
+    'read',
+    'Inspect an actual local pinned spreadsheet database cell by its destination cell and sheet/canvas-grid view. Returns the canonical typed scalar, row and column identities, revisions and masked authority.',
+    { ...doc, cell, view: z.enum(['sheet', 'canvas-grid']).optional() }
+  ),
+  tool(
+    'change_pinned_database_cell',
+    'edit',
+    'Preview a typed scalar write, select source of truth or release authority on an actual pinned database cell. Apply with both expected revisions and sourceDocId. Local only; no formulas or generic batch writes.',
+    {
+      ...doc,
+      cell,
+      view: z.enum(['sheet', 'canvas-grid']).optional(),
+      action: z.enum(['write', 'select_authority', 'release_authority']),
+      value: scalarDatabaseValue.optional(),
       preview: z.boolean().optional(),
       expectedSourceRevision: id.optional(),
       expectedSourceDocId: id.optional(),
@@ -1377,7 +1430,7 @@ const tools = [
   tool(
     'bind_canvas_label',
     'edit',
-    'Bind an editable shape, connector or group label to a readable spreadsheet cell in this workspace. Preview by default, apply with expectedRevision. Unlink restores the static label. No writes to the source.',
+    'Bind an editable shape, connector, group or frame label to a readable spreadsheet cell in this workspace. Preview by default, apply with expectedRevision. Unlink restores the static label. No writes to the source.',
     {
       ...doc,
       elementId: id,
@@ -1620,6 +1673,11 @@ const remoteOnly = new Set([
   'resolve_comment',
 ]);
 const localOnly = new Set([
+  'inspect_native_source_lock',
+  'change_native_source_lock',
+  'list_native_source_locks',
+  'inspect_pinned_database_cell',
+  'change_pinned_database_cell',
   'inspect_database_representation',
   'change_database_representation',
   'list_database_authorities',
@@ -1734,6 +1792,28 @@ function domainFor(name: string): Domain {
 }
 const examples: Record<string, object> = {
   workspace_status: {},
+  inspect_native_source_lock: {
+    docId: 'D',
+    representation: { kind: 'native', blockId: 'B' },
+    field: { kind: 'text' },
+  },
+  change_native_source_lock: {
+    docId: 'D',
+    representation: { kind: 'native', blockId: 'B' },
+    field: { kind: 'text' },
+    locked: false,
+    preview: true,
+  },
+  list_native_source_locks: { docId: 'D' },
+  inspect_pinned_database_cell: { docId: 'D', cell: 'A2', view: 'sheet' },
+  change_pinned_database_cell: {
+    docId: 'D',
+    cell: 'A2',
+    view: 'sheet',
+    action: 'write',
+    value: 12,
+    preview: true,
+  },
   inspect_todo_representation: {
     docId: 'D',
     representation: { kind: 'native', blockId: 'T' },

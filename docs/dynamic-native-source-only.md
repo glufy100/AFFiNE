@@ -23,7 +23,9 @@ placement authorization as well as stable native identity and expected value,
 including when no lock exists. A source-only selection made during a pending
 edit prevents that edit. Other table cells in the same source remain editable.
 The current MCP exposes native text edits, not independent projected text/table
-edits; direct native-source edits remain allowed.
+edits; direct native-source edits remain allowed. MCP tools now inspect/change/list
+native source-only locks with actual representation identity, paired revisions,
+local permissions and no text contents in their responses.
 
 Protected structures and source page trash/deletion/history restore require
 releasing the lock first; locked row/column deletion is blocked, and native

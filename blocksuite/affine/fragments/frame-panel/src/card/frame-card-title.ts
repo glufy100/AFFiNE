@@ -1,4 +1,7 @@
-import type { FrameBlockModel } from '@blocksuite/affine-model';
+import {
+  type FrameBlockModel,
+  hasBoundFrameTitle,
+} from '@blocksuite/affine-model';
 import { DisposableGroup } from '@blocksuite/global/disposable';
 import { WithDisposable } from '@blocksuite/global/lit';
 import { ShadowlessElement } from '@blocksuite/std';
@@ -67,6 +70,11 @@ export class FrameCardTitle extends WithDisposable(ShadowlessElement) {
 
   private readonly _mountTitleEditor = (e: MouseEvent) => {
     e.stopPropagation();
+    if (this.frame.isLocked() || this.frame.store.readonly) return;
+    if (hasBoundFrameTitle(this.frame.store.spaceDoc, this.frame.id)) {
+      this.frame.editLiveLabel?.();
+      return;
+    }
 
     const titleEditor = new FrameCardTitleEditor();
     titleEditor.frameModel = this.frame;
@@ -92,6 +100,11 @@ export class FrameCardTitle extends WithDisposable(ShadowlessElement) {
         title.unobserve(this._updateElement);
       },
     });
+    this._titleDisposables.add(
+      this.frame.propsUpdated.subscribe(({ key }) => {
+        if (key === 'liveLabel' || key === 'title') this.requestUpdate();
+      })
+    );
   }
 
   override connectedCallback() {
@@ -116,7 +129,7 @@ export class FrameCardTitle extends WithDisposable(ShadowlessElement) {
         <span
           @click=${(e: MouseEvent) => e.stopPropagation()}
           @dblclick=${this._mountTitleEditor}
-          >${this.frame.props.title}</span
+          >${this.frame.displayTitle}</span
         >
       </div>
     </div>`;

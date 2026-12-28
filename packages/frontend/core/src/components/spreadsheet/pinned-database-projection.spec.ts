@@ -15,23 +15,34 @@ import type { DocsService } from '@affine/core/modules/doc';
 import { spreadsheetMap } from '@affine/core/modules/doc/spreadsheet-storage';
 import type { GuardService } from '@affine/core/modules/permissions';
 import { DatabaseBlockDataSource } from '@blocksuite/affine/blocks/database';
-import type { DatabaseBlockModel } from '@blocksuite/affine/model';
+import {
+  assignDatabaseAuthority,
+  type DatabaseBlockModel,
+  databaseCellAuthority,
+} from '@blocksuite/affine/model';
 import { Text } from '@blocksuite/affine/store';
 import { TestWorkspace } from '@blocksuite/affine/store/test';
 import { BehaviorSubject, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { chartSnapshot } from './chart-model';
+import { mountSpreadsheet } from './grid';
 import { bindSources } from './live-sources';
 import {
   canWriteLiveCell,
+  captureLiveCell,
   type LinkSpec,
   liveCellAuthority,
   projections,
+  toggleLiveCellAuthority,
   writeLiveCell,
 } from './live-values';
 import { calculateSheet } from './model';
-import { pinnedDatabaseProjection } from './pinned-database-projection';
+import {
+  parsePinnedDatabaseValue,
+  pinnedDatabaseProjection,
+  resolvePinnedDatabaseCell,
+} from './pinned-database-projection';
 
 const extensions = getStoreManager().config.init().value.get('store');
 
@@ -96,6 +107,7 @@ function fixture() {
   const visible = new BehaviorSubject([source.store.id, destination.store.id]);
   const release = vi.fn();
   const docs = {
+    localDatabaseAuthorityEnabled: true,
     list: {
       nonTrashDocsIds$: visible,
       doc$: () => of({ trash$: trash, title$: of('Database page') }),
@@ -189,13 +201,13 @@ describe('pinned database relation', () => {
       expect(projected()?.get('A3')).toBe('22');
       expect(chart().points.map(point => point.value)).toEqual([8, 22]);
       expect(kpi()).toBe(30);
-      expect(canWriteLiveCell(f.map, 'A2', undefined, 'sheet')).toBe(false);
-      expect(liveCellAuthority(f.map, 'A2', 'sheet').editable).toBe(false);
+      expect(canWriteLiveCell(f.map, 'A2', undefined, 'sheet')).toBe(true);
+      expect(liveCellAuthority(f.map, 'A2', 'sheet').editable).toBe(true);
       expect(
         await writeLiveCell(
           f.map,
           'A2',
-          '99',
+          '=99',
           '8',
           undefined,
           undefined,
@@ -215,6 +227,178 @@ describe('pinned database relation', () => {
     }
     expect(projections(f.map)).toBeUndefined();
     expect(calculateSheet(f.map)('E1')).toBe('#RÉF!');
+  });
+
+  it('writes typed scalar values, preserves stable identities and transfers local grid authority', async () => {
+    const f = fixture();
+    const binding = bindSources(f.destination.store, f.docs, f.guard);
+    try {
+      await binding.ready;
+      const write = (
+        cell: string,
+        next: string,
+        expected: string,
+        view = 'sheet'
+      ) =>
+        writeLiveCell(f.map, cell, next, expected, undefined, undefined, view);
+      expect(canWriteLiveCell(f.map, 'A1', undefined, 'sheet')).toBe(false);
+      expect(canWriteLiveCell(f.map, 'G2', undefined, 'sheet')).toBe(false);
+      expect(canWriteLiveCell(f.map, 'A2', undefined, 'canvas-grid')).toBe(
+        false
+      );
+      expect(canWriteLiveCell(f.map, 'A2', undefined, 'chart:x')).toBe(false);
+      expect(await write('A2', '9', '8')).toBe(true);
+      expect(f.data.cellValueGet(f.second, f.cost)).toBe(9);
+      expect(calculateSheet(f.map)('E1')).toBe('21');
+      expect(await write('B2', 'FAUX', 'TRUE')).toBe(true);
+      expect(f.data.cellValueGet(f.second, f.booked)).toBe(false);
+      expect(await write('D2', '101', '75')).toBe(false);
+      expect(await write('D2', '80.5', '75')).toBe(true);
+      expect(f.data.cellValueGet(f.second, f.progress)).toBe(80.5);
+      expect(await write('C2', '2026-02-30', '2026-12-28')).toBe(false);
+      expect(await write('C2', '2027-01-03', '2026-12-28')).toBe(true);
+      expect(f.data.cellValueGet(f.second, f.date)).toBe(
+        new Date(2027, 0, 3).getTime()
+      );
+      expect(await write('A2', '0x10', '9')).toBe(false);
+      const nativeWriter = 'another-native-view';
+      expect(
+        assignDatabaseAuthority(f.db, f.second, f.cost, nativeWriter)
+      ).toBe(true);
+      expect(canWriteLiveCell(f.map, 'A2', undefined, 'sheet')).toBe(false);
+      expect(await write('A2', '10', '9')).toBe(false);
+      expect(await toggleLiveCellAuthority(f.map, 'A2', 'sheet')).toBe(true);
+      expect(canWriteLiveCell(f.map, 'A2', undefined, 'sheet')).toBe(true);
+      expect(f.data.cellValueChange(f.second, f.cost, 10)).toBe(false);
+      f.map.set(
+        'canvasPlacement',
+        JSON.stringify({ x: 0, y: 0, width: 500, height: 300 })
+      );
+      expect(canWriteLiveCell(f.map, 'A2', undefined, 'canvas-grid')).toBe(
+        false
+      );
+      expect(await toggleLiveCellAuthority(f.map, 'A2', 'canvas-grid')).toBe(
+        true
+      );
+      expect(canWriteLiveCell(f.map, 'A2', undefined, 'sheet')).toBe(false);
+      expect(await write('A2', '10', '9', 'canvas-grid')).toBe(true);
+      expect(f.data.cellValueGet(f.second, f.cost)).toBe(10);
+      expect(databaseCellAuthority(f.db, f.second, f.cost)).toBe(
+        resolvePinnedDatabaseCell(
+          f.destination.store,
+          f.source.store,
+          'A2',
+          'canvas-grid'
+        )?.writer
+      );
+      f.map.delete('canvasPlacement');
+      expect(canWriteLiveCell(f.map, 'A2', undefined, 'canvas-grid')).toBe(
+        false
+      );
+      // Canonical source can deliberately recover an orphaned placement.
+      expect(assignDatabaseAuthority(f.db, f.second, f.cost, null)).toBe(true);
+      expect(await write('A2', '11', '10')).toBe(true);
+      for (const key of ['A2', 'B2', 'C2', 'D2'])
+        expect(f.map.has(key)).toBe(false);
+      expect(f.data.cellValueGet(f.first, f.cost)).toBe(12);
+    } finally {
+      binding.release();
+    }
+  });
+
+  it('rejects stale drafts, changed target metadata, same-display date collisions and revoked permissions', async () => {
+    const f = fixture();
+    const binding = bindSources(f.destination.store, f.docs, f.guard);
+    try {
+      await binding.ready;
+      const draft = captureLiveCell(f.map, 'A2', 'sheet');
+      expect(draft?.()).toBe(true);
+      f.data.cellValueChange(f.first, f.cost, 8);
+      f.map.set(
+        'link:A1:D3',
+        JSON.stringify({ ...f.pinned, rowIds: [f.first, f.second] })
+      );
+      await vi.waitFor(() =>
+        expect(captureLiveCell(f.map, 'A2', 'sheet')?.()).toBe(true)
+      );
+      expect(draft?.()).toBe(false);
+      expect(
+        await writeLiveCell(f.map, 'A2', '99', '8', undefined, draft, 'sheet')
+      ).toBe(false);
+      expect(f.data.cellValueGet(f.first, f.cost)).toBe(8);
+      f.map.set('link:A1:D3', JSON.stringify(f.pinned));
+      await vi.waitFor(() =>
+        expect(captureLiveCell(f.map, 'C2', 'sheet')?.()).toBe(true)
+      );
+      const dateDraft = captureLiveCell(f.map, 'C2', 'sheet');
+      const noon = new Date(2026, 11, 28, 12).getTime();
+      f.data.cellValueChange(f.second, f.date, noon);
+      expect(dateDraft?.()).toBe(false);
+      expect(
+        await writeLiveCell(
+          f.map,
+          'C2',
+          '2026-12-28',
+          '2026-12-28',
+          undefined,
+          undefined,
+          'sheet'
+        )
+      ).toBe(true);
+      expect(f.data.cellValueGet(f.second, f.date)).toBe(noon);
+      const pending = writeLiveCell(
+        f.map,
+        'A2',
+        '99',
+        '8',
+        undefined,
+        undefined,
+        'sheet'
+      );
+      f.read.next(false);
+      expect(await pending).toBe(false);
+      expect(f.data.cellValueGet(f.second, f.cost)).toBe(8);
+      expect(canWriteLiveCell(f.map, 'A2', undefined, 'sheet')).toBe(false);
+    } finally {
+      binding.release();
+    }
+  });
+
+  it('edits a pinned scalar through the actual grid formula bar', async () => {
+    const f = fixture();
+    const binding = bindSources(f.destination.store, f.docs, f.guard);
+    const host = document.createElement('div');
+    document.body.append(host);
+    let dispose: (() => void) | undefined;
+    try {
+      await binding.ready;
+      dispose = mountSpreadsheet(host, f.map, false, { initialCell: 'A2' });
+      const formula = host.querySelector<HTMLInputElement>(
+        'input[aria-label="Value or formula"]'
+      )!;
+      expect(formula.readOnly).toBe(false);
+      formula.value = '19';
+      formula.dispatchEvent(new Event('input'));
+      formula.form!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await vi.waitFor(() =>
+        expect(f.data.cellValueGet(f.second, f.cost)).toBe(19)
+      );
+      expect(calculateSheet(f.map)('E1')).toBe('31');
+      expect(f.map.has('A2')).toBe(false);
+    } finally {
+      dispose?.();
+      binding.release();
+      host.remove();
+    }
+  });
+
+  it('rejects malformed scalar edit text without coercing invalid values', () => {
+    for (const value of ['NaN', 'Infinity', '0x10', '=', '1,2'])
+      expect(parsePinnedDatabaseValue('number', value)).toBeUndefined();
+    expect(parsePinnedDatabaseValue('number', '')).toEqual({ value: null });
+    expect(parsePinnedDatabaseValue('checkbox', '')).toBeUndefined();
+    expect(parsePinnedDatabaseValue('progress', '-1')).toBeUndefined();
+    expect(parsePinnedDatabaseValue('date', '2026-02-30')).toBeUndefined();
   });
 
   it('clears only the missing pinned slots and propagates formula reference errors; access revocation never discloses prior values', async () => {

@@ -66,6 +66,7 @@ export function protectedChart(map: SheetMap, key: string) {
 // mounted. It is never serialized into a destination document.
 export type CellWriter = {
   canWrite(cell: string, sourceDocId?: string, view?: string): boolean;
+  capture?(cell: string, view: string): (() => boolean) | undefined;
   authority(
     cell: string,
     view: string,
@@ -93,6 +94,11 @@ export function registerCellWriter(map: SheetMap, writer: CellWriter) {
   return () => {
     if (writers.get(map) === writer) writers.delete(map);
   };
+}
+
+/** Capture identity as well as displayed value when a grid draft starts. */
+export function captureLiveCell(map: SheetMap, cell: string, view: string) {
+  return writers.get(map)?.capture?.(cell, view);
 }
 
 export function canWriteLiveCell(
@@ -243,7 +249,7 @@ export type ShapeLabelBinding = {
   suffix?: string;
 };
 
-export type CanvasLabelKind = 'shape' | 'connector' | 'group';
+export type CanvasLabelKind = 'shape' | 'connector' | 'group' | 'frame';
 export type CanvasLabelBinding = ShapeLabelBinding & { kind: CanvasLabelKind };
 
 export function canvasLabelBindingKey(
@@ -253,30 +259,39 @@ export function canvasLabelBindingKey(
   return `${kind}-label:${elementId}`;
 }
 
+export function parseLabelBinding(
+  raw: string | undefined
+): ShapeLabelBinding | undefined {
+  if (raw === undefined) return;
+  try {
+    const v = JSON.parse(raw);
+    if (
+      typeof v?.sourceDocId === 'string' &&
+      v.sourceDocId &&
+      typeof v.cell === 'string' &&
+      /^[A-Z]{1,3}[1-9][0-9]{0,5}$/.test(v.cell) &&
+      (v.prefix === undefined || typeof v.prefix === 'string') &&
+      (v.suffix === undefined || typeof v.suffix === 'string')
+    )
+      return {
+        sourceDocId: v.sourceDocId,
+        cell: v.cell,
+        prefix: v.prefix?.slice(0, 200),
+        suffix: v.suffix?.slice(0, 200),
+      };
+  } catch {
+    // Malformed records are never executed.
+  }
+  return;
+}
+
 function labelBindings(map: SheetMap, kind: CanvasLabelKind) {
   const values = new Map<string, ShapeLabelBinding>();
   const prefix = canvasLabelBindingKey(kind, '');
   for (const [key, raw] of map) {
     if (!key.startsWith(prefix)) continue;
-    try {
-      const v = JSON.parse(raw);
-      if (
-        typeof v?.sourceDocId === 'string' &&
-        v.sourceDocId &&
-        typeof v.cell === 'string' &&
-        /^[A-Z]{1,3}[1-9][0-9]{0,5}$/.test(v.cell) &&
-        (v.prefix === undefined || typeof v.prefix === 'string') &&
-        (v.suffix === undefined || typeof v.suffix === 'string')
-      )
-        values.set(key.slice(prefix.length), {
-          sourceDocId: v.sourceDocId,
-          cell: v.cell,
-          prefix: v.prefix?.slice(0, 200),
-          suffix: v.suffix?.slice(0, 200),
-        });
-    } catch {
-      /* malformed records are never executed */
-    }
+    const binding = parseLabelBinding(raw);
+    if (binding) values.set(key.slice(prefix.length), binding);
     if (values.size >= 100) break;
   }
   return values;
@@ -294,6 +309,9 @@ export function connectorLabelBindings(map: SheetMap) {
 export function groupLabelBindings(map: SheetMap) {
   return labelBindings(map, 'group');
 }
+export function frameLabelBindings(map: SheetMap) {
+  return labelBindings(map, 'frame');
+}
 export function canvasLabelBindings(map: SheetMap) {
   const bindings = new Map<string, CanvasLabelBinding>();
   for (const [id, binding] of shapeLabelBindings(map))
@@ -304,6 +322,9 @@ export function canvasLabelBindings(map: SheetMap) {
   }
   for (const [id, binding] of groupLabelBindings(map)) {
     if (!bindings.has(id)) bindings.set(id, { ...binding, kind: 'group' });
+  }
+  for (const [id, binding] of frameLabelBindings(map)) {
+    if (!bindings.has(id)) bindings.set(id, { ...binding, kind: 'frame' });
   }
   return bindings;
 }
@@ -318,6 +339,33 @@ type StyleBinding<Field extends string> = {
 export type ConnectorStyleBinding = StyleBinding<ConnectorStyleField>;
 export type ShapeStyleBinding = StyleBinding<ShapeStyleField>;
 
+/** The caller must whitelist field for the target element kind. */
+export function parseStyleBindingValue<Field extends string>(
+  raw: string | undefined,
+  elementId: string,
+  field: Field
+): StyleBinding<Field> | undefined {
+  if (raw === undefined) return;
+  try {
+    const value = JSON.parse(raw);
+    if (
+      typeof value?.sourceDocId === 'string' &&
+      value.sourceDocId &&
+      typeof value.cell === 'string' &&
+      /^[A-Z]{1,3}[1-9][0-9]{0,5}$/.test(value.cell)
+    )
+      return {
+        elementId,
+        field,
+        sourceDocId: value.sourceDocId,
+        cell: value.cell,
+      };
+  } catch {
+    // Malformed references are never executed.
+  }
+  return;
+}
+
 function readStyleBindings<Field extends string>(
   map: SheetMap,
   kind: 'shape' | 'connector',
@@ -331,24 +379,8 @@ function readStyleBindings<Field extends string>(
     const elementId = key.slice(prefix.length, last);
     const field = key.slice(last + 1) as Field;
     if (!elementId || !fields.includes(field)) continue;
-    try {
-      const value = JSON.parse(raw);
-      if (
-        typeof value?.sourceDocId !== 'string' ||
-        !value.sourceDocId ||
-        typeof value.cell !== 'string' ||
-        !/^[A-Z]{1,3}[1-9][0-9]{0,5}$/.test(value.cell)
-      )
-        continue;
-      values.set(key, {
-        elementId,
-        field,
-        sourceDocId: value.sourceDocId,
-        cell: value.cell,
-      });
-    } catch {
-      // Malformed references are never executed.
-    }
+    const binding = parseStyleBindingValue(raw, elementId, field);
+    if (binding) values.set(key, binding);
     if (values.size >= 100) break;
   }
   return values;

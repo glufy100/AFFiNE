@@ -1,4 +1,5 @@
 import {
+  hasBoundFrameTitle,
   rawCanvasBindingElementId,
   rawCanvasBindingKeys,
 } from '@blocksuite/affine-model';
@@ -27,17 +28,45 @@ function check(store: Store, mutation: StoreMutation): string | undefined {
       ? reason
       : undefined;
   }
-  if (mutation.kind !== 'delete') return;
-  // Removing an ancestor of the surface bypasses primitive CRUD.
-  const stack = [mutation.blockId];
-  const visited = new Set<string>();
-  while (stack.length) {
-    const id = stack.pop()!;
-    if (visited.has(id)) continue;
-    visited.add(id);
-    const block = store.doc.yBlocks.get(id);
-    if (block?.get('sys:flavour') === 'affine:surface') return reason;
-    stack.push(...(block?.get('sys:children')?.toArray() ?? []));
+  // Frame titles belong to real blocks, not surface primitives. Their
+  // local projection may not become detached by generic block CRUD.
+  const children = (id: string): string[] =>
+    store.doc.yBlocks.get(id)?.get('sys:children')?.toArray() ?? [];
+  const protects = (blockId: string) => {
+    const stack = [blockId];
+    const visited = new Set<string>();
+    while (stack.length) {
+      const id = stack.pop();
+      if (!id || visited.has(id)) continue;
+      visited.add(id);
+      if (hasBoundFrameTitle(store.spaceDoc, id)) return true;
+      if (store.doc.yBlocks.get(id)?.get('sys:flavour') === 'affine:surface')
+        return true;
+      stack.push(...children(id));
+    }
+    return false;
+  };
+  if (mutation.kind === 'delete')
+    return protects(mutation.blockId) ? reason : undefined;
+  if (mutation.kind === 'update') {
+    // A callback may change arbitrary children or props; do not execute
+    // it against an ancestor containing a bound frame.
+    if (
+      !mutation.properties &&
+      keys.some(key => key.startsWith('frame-label:')) &&
+      protects(mutation.blockId)
+    )
+      return reason;
+    if (
+      hasBoundFrameTitle(store.spaceDoc, mutation.blockId) &&
+      (!mutation.properties || mutation.properties.includes('title'))
+    )
+      return reason;
+    if (mutation.children) {
+      const next = new Set(mutation.children);
+      if (children(mutation.blockId).some(id => !next.has(id) && protects(id)))
+        return reason;
+    }
   }
   return undefined;
 }
