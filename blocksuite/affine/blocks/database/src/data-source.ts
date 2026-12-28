@@ -7,7 +7,9 @@ import type {
 import {
   databaseAuthorityMapKey,
   databaseCellWritable,
+  databaseDetailWriter,
   hasDatabaseAuthority,
+  nativeDatabaseViewWriter,
 } from '@blocksuite/affine-model';
 import { getSelectedModelsCommand } from '@blocksuite/affine-shared/commands';
 import { FeatureFlagService } from '@blocksuite/affine-shared/services';
@@ -531,10 +533,29 @@ export class DatabaseBlockDataSource extends DataSourceBase {
     );
   }
 
-  override cellReadonlyGet(rowId: string, propertyId: string): boolean {
+  get detailWriter() {
+    return databaseDetailWriter(this._model.store.id, this._model.id);
+  }
+
+  override cellWriterForView(viewId: string) {
+    return nativeDatabaseViewWriter(
+      this._model.store.id,
+      this._model.id,
+      viewId
+    );
+  }
+
+  override cellReadonlyGet(
+    rowId: string,
+    propertyId: string,
+    writer = 'database'
+  ): boolean {
     // Track metadata changes even though the raw database value is unchanged.
     void databaseAuthorityRevision$(this._model.store.spaceDoc).value;
-    return !databaseCellWritable(this._model, rowId, propertyId);
+    return (
+      this._model.store.readonly ||
+      !databaseCellWritable(this._model, rowId, propertyId, writer)
+    );
   }
 
   override propertyReadonlyGet(propertyId: string): boolean {

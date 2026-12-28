@@ -14,6 +14,7 @@ import {
   ViewExtensionProvider,
 } from '@blocksuite/affine/ext-loader';
 import { watch } from '@blocksuite/affine/global/lit';
+import { databaseViewWriter } from '@blocksuite/affine/model';
 import {
   BlockComponent,
   BlockSelection,
@@ -63,6 +64,8 @@ import {
   coordinates,
 } from '../../components/spreadsheet/model';
 import { spreadsheetMap } from '../../modules/doc/spreadsheet-storage';
+import { linkedConfig } from '../linked-data/block';
+import { authorizeSourceEdit } from '../linked-data/source';
 import { sheetReader } from './dashboard-sheet';
 import {
   chartBlockFlavour,
@@ -480,7 +483,25 @@ class ChartBlock extends BlockComponent<ChartBlockModel> {
         );
       }
       if (mode === 'table' && tableChart) {
-        return tableChartData(this.store, tableChart);
+        const current = () =>
+          this.isConnected &&
+          this.store.getModelById(this.model.id) === this.model &&
+          this.model.props.tableChart?.sourceId === tableChart.sourceId &&
+          !this.store.readonly;
+        const services = this.std.getOptional(linkedConfig.identifier);
+        return tableChartData(
+          this.store,
+          tableChart,
+          services
+            ? {
+                writer: databaseViewWriter(this.store.id, this.model.id),
+                authorityEnabled: services.docs.localDatabaseAuthorityEnabled,
+                current,
+                authorize: () =>
+                  authorizeSourceEdit(services, [this.store.id], current),
+              }
+            : undefined
+        );
       }
       if (!map || !chart) return;
       return sheetChartData(

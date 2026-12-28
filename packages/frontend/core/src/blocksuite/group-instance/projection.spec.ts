@@ -1,0 +1,180 @@
+// @vitest-environment happy-dom
+import 'fake-indexeddb/auto';
+
+import { initDocFromProps } from '@affine/core/blocksuite/initialization';
+import { getStoreManager } from '@affine/core/blocksuite/manager/store';
+import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
+import {
+  canvasBindingStorageKey,
+  ConnectorMode,
+  GroupElementModel,
+  ShapeElementModel,
+  ShapeType,
+} from '@blocksuite/affine/model';
+import type { Store } from '@blocksuite/affine/store';
+import { TestWorkspace } from '@blocksuite/affine/store/test';
+import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+
+import {
+  componentInstanceFlavour,
+  ComponentInstanceModel,
+  insertGroupInstance,
+} from './model';
+import { captureGroupLabel, inspectGroup, projectGroup } from './projection';
+
+function setup() {
+  const workspace = new TestWorkspace({ id: 'group-workspace' });
+  workspace.meta.initialize();
+  const extensions = getStoreManager().config.init().value.get('store');
+  const create = (id: string) => {
+    const store = workspace.createDoc(id).getStore({ extensions });
+    initDocFromProps(store, undefined, {});
+    return store;
+  };
+  return { source: create('source'), destination: create('destination') };
+}
+
+function addShape(store: Store, x: number, text: string) {
+  const surface = getSurfaceBlock(store);
+  if (!surface) throw new Error('missing surface');
+  return surface.addElement({
+    type: 'shape',
+    shapeType: ShapeType.Rect,
+    xywh: `[${x},20,100,70]`,
+    text: new Y.Text(text),
+  });
+}
+
+function diagram(source: Store) {
+  const surface = getSurfaceBlock(source);
+  if (!surface) throw new Error('missing surface');
+  const a = addShape(source, 20, 'Router');
+  const b = addShape(source, 160, 'Switch');
+  const neighbor = addShape(source, 500, 'Hidden neighboring shape');
+  const edge = surface.addElement({
+    type: 'connector',
+    mode: ConnectorMode.Straight,
+    source: { id: a, position: [1, 0.5] },
+    target: { id: b, position: [0, 0.5] },
+  });
+  const id = surface.addElement({
+    type: 'group',
+    title: 'Lab',
+    children: { [a]: true, [b]: true, [edge]: true },
+  });
+  const group = surface.getElementById(id);
+  const shape = surface.getElementById(a);
+  if (
+    !(group instanceof GroupElementModel) ||
+    !(shape instanceof ShapeElementModel)
+  )
+    throw new Error('missing canonical model');
+  return { id, a, b, neighbor, edge, group, shape, surface };
+}
+
+describe('native synchronized component group', () => {
+  it('stores two references only, projects only named native descendants and edits the canonical label', () => {
+    const { source, destination } = setup();
+    const { id, a, neighbor, shape } = diagram(source);
+    const beforeSource = Y.encodeStateAsUpdate(source.spaceDoc);
+    expect(inspectGroup(source, id)).toMatchObject({
+      memberCount: 3,
+      shapeCount: 2,
+      connectorCount: 1,
+    });
+    const ref = {
+      workspaceId: source.workspace.id,
+      docId: source.id,
+      groupId: id,
+    };
+    const first = insertGroupInstance(destination, ref, {
+      x: 10,
+      y: 20,
+      width: 480,
+      height: 320,
+    });
+    const second = insertGroupInstance(destination, ref, {
+      x: 580,
+      y: 20,
+      width: 500,
+      height: 320,
+    });
+    expect(first).toBeTruthy();
+    expect(second).toBeTruthy();
+    const placements = destination
+      .getModelsByFlavour(componentInstanceFlavour)
+      .filter(
+        (model): model is ComponentInstanceModel =>
+          model instanceof ComponentInstanceModel
+      );
+    expect(placements).toHaveLength(2);
+    expect(placements.map(item => item.props.source)).toEqual([ref, ref]);
+    expect(placements.map(item => item.props.xywh)).toEqual([
+      '[10,20,480,320]',
+      '[580,20,500,320]',
+    ]);
+    expect(JSON.stringify(destination.spaceDoc.toJSON())).not.toContain(
+      'Router'
+    );
+    expect(JSON.stringify(destination.spaceDoc.toJSON())).not.toContain(
+      'Hidden neighboring shape'
+    );
+    const destinationUpdate = Y.encodeStateAsUpdate(destination.spaceDoc);
+    const projection = projectGroup(source, id);
+    expect(projection?.shapes.map(item => item.label)).toEqual([
+      'Router',
+      'Switch',
+    ]);
+    expect(projection?.shapes.map(item => item.id)).not.toContain(neighbor);
+    expect(Y.encodeStateAsUpdate(source.spaceDoc)).toEqual(beforeSource);
+    const edit = captureGroupLabel(source, id, a);
+    expect(edit?.expected).toBe('Router');
+    expect(edit?.write('Updated router')).toBe(true);
+    expect(shape.text?.toString()).toBe('Updated router');
+    expect(projectGroup(source, id)?.shapes[0]?.label).toBe('Updated router');
+    expect(Y.encodeStateAsUpdate(destination.spaceDoc)).toEqual(
+      destinationUpdate
+    );
+    expect(edit?.write('Stale label')).toBe(false);
+    expect(shape.text?.toString()).toBe('Updated router');
+    shape.xywh = '[30,25,130,90]';
+    expect(projectGroup(source, id)?.shapes[0]?.bounds).toEqual({
+      x: 30,
+      y: 25,
+      width: 130,
+      height: 90,
+    });
+    expect(Y.encodeStateAsUpdate(destination.spaceDoc)).toEqual(
+      destinationUpdate
+    );
+  });
+
+  it('rejects unsupported/missing children and external route endpoints, never touches neighbors', () => {
+    const { source } = setup();
+    const { id, a, neighbor, edge, group, surface } = diagram(source);
+    group.children.set('missing-element', true);
+    expect(inspectGroup(source, id)).toBeNull();
+    group.children.delete('missing-element');
+    surface.updateElement(edge, {
+      target: { id: neighbor, position: [0, 0.5] },
+    });
+    expect(projectGroup(source, id)).toBeNull();
+    expect(captureGroupLabel(source, id, a)).toBeUndefined();
+    expect(surface.getElementById(neighbor)).toBeTruthy();
+  });
+
+  it('suppresses bound labels from edit-through even if malformed metadata is attached', () => {
+    const { source } = setup();
+    const { id, a, shape } = diagram(source);
+    const capture = captureGroupLabel(source, id, a);
+    const map = source.spaceDoc.getMap(canvasBindingStorageKey);
+    map.set('shape-label:' + a, 'malformed');
+    expect(
+      projectGroup(source, id)?.shapes.find(member => member.id === a)
+    ).toMatchObject({ label: 'Router', editable: false });
+    expect(capture?.write('No bypass')).toBe(false);
+    expect(shape.text?.toString()).toBe('Router');
+    expect(captureGroupLabel(source, id, a)).toBeUndefined();
+  });
+});

@@ -35,10 +35,14 @@ export class CellBase<
     return this.view.manager.dataSource;
   }
 
+  get writer() {
+    return this.dataSource.cellWriterForView(this.view.id);
+  }
+
   readonly$ = computed(
     () =>
       this.property.readonly$.value ||
-      this.dataSource.cellReadonlyGet(this.rowId, this.propertyId)
+      this.dataSource.cellReadonlyGet(this.rowId, this.propertyId, this.writer)
   );
 
   meta$ = computed(() => {
@@ -110,16 +114,23 @@ export class CellBase<
   ) {}
 
   valueSet(value: RawValue | undefined): void {
-    if (this.dataSource.cellReadonlyGet(this.rowId, this.propertyId)) return;
+    if (
+      this.dataSource.cellReadonlyGet(this.rowId, this.propertyId, this.writer)
+    )
+      return;
     this.view.manager.dataSource.cellValueChange(
       this.rowId,
       this.propertyId,
-      value
+      value,
+      this.writer
     );
   }
 
   jsonValueSet(value: JsonValue | undefined): void {
-    if (this.dataSource.cellReadonlyGet(this.rowId, this.propertyId)) return;
+    if (
+      this.dataSource.cellReadonlyGet(this.rowId, this.propertyId, this.writer)
+    )
+      return;
     const meta = this.property.meta$.value;
     if (!meta) {
       return;
@@ -129,6 +140,11 @@ export class CellBase<
       data: this.property.data$.value,
       dataSource: this.view.manager.dataSource,
     });
-    this.dataSource.cellValueChange(this.rowId, this.propertyId, rawValue);
+    this.dataSource.cellValueChange(
+      this.rowId,
+      this.propertyId,
+      rawValue,
+      this.writer
+    );
   }
 }

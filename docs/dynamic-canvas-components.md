@@ -29,35 +29,40 @@ persistent Yjs field or an exported component value. When changing an alias's
 canonical identity, inspect the previous source's actual authority and do not
 use destination-only spreadsheet undo to remove a later authoritative alias.
 
-## Next phase A: typed connector properties
+## Typed connector properties
 
-Do not represent property updates as string substitution into arbitrary
-native fields. Keep one small whitelist of source-bound properties, initially
-`strokeColor`, `strokeWidth` and optionally `lineStyle`, each with a parser,
-constraints, an effective render value and a well-defined unlinked fallback.
-For example, color is a validated six-digit hexadecimal color; width is a
-finite value within the connector's supported range. Invalid or inaccessible
-sources display the authored fallback styling and an explicit unavailable
-state. They never cause unbounded dimensions or routing work.
+Select a connector and use the field-specific Link or Edit controls for
+**Border thickness** and **Color**. Thickness accepts finite decimal values
+from 1 to 16; color accepts six-digit hexadecimal values such as
+`#007AFF`. Formula results may be displayed, but the canonical formula
+cannot be overwritten from a representation. A source with inaccessible or
+invalid data displays the authored fallback style. The binding is still
+protected and can be removed only after its canonical ownership is released.
 
-- Extend the metadata with a discriminated target property; preserve existing
-  label bindings. Maintain a distinct representation writer identity for each
-  property (e.g. `connector:<id>:strokeWidth`); do not change legacy label
-  identities.
-- Resolve the typed value locally after authorized source acquisition. Use
-  getters for effective stroke, width and style in both renderers, endpoint
-  markers, connector hit testing, bounds, PNG and SVG. Keep route geometry,
-  stored static styles and source values independent of one another.
-- The normal connector style toolbar must edit the canonical source, or show
-  a read-only control if formula/permission/exclusive authority prevents
-  editing. Its usual write path must never bypass a bound property.
-- Extend the MCP binder and representation inspect/change operations through
-  the same validators and write authorization; preview before structural
-  changes. Include the source in read checks and redact its values after
-  revocation.
-- Verify two connectors and a sheet reading the same field, authority transfer,
-  invalid color/negative width, missing source, unlock/unlink, no destination
-  revision on source-only change, and identical effective SVG/PNG styling.
+The metadata `connector-style:<elementId>:strokeWidth` or
+`connector-style:<elementId>:stroke` contains only the reference to the
+source page and cell. There are separate writer identities for the label,
+width and color. Both native renderers, endpoint markers and line hit-test
+use the local effective style. Neither the connector's authored Yjs props
+nor its route geometry are rewritten. The normal combined style picker is
+hidden while either field is linked; it cannot overwrite a bound source.
+Removing the link restores the previous authored style.
+
+## Deletion and history safeguards
+
+Before deleting canvas objects, the native CRUD preflights all selected
+objects, nested group descendants and their incident connectors. A single
+bound label or style prevents the entire operation. This also applies to
+keyboard deletion, toolbar deletion, cut, eraser and the direct native
+surface mutation. Invalid or inaccessible binding metadata remains
+protected. Transfer exclusive authority to the original cell or another
+representation, then explicitly unlink before deletion.
+
+History and restore are conservatively blocked for a page with any bound
+canvas representation: an older undo item could otherwise remove an object
+created before its link and leave canonical authority stranded. Unlink
+before running history operations that might remove it. These are local
+mutation constraints, not a CRDT filter for remote or external edits.
 
 ## Next phase B: synchronized diagram components
 
@@ -99,6 +104,4 @@ persistent copy of the original group's content.
    no source payload or hidden neighbors in serialized instance/export,
    cycle/revision conflicts, reload and collaboration, mobile layout.
 
-Phases A and B are follow-up implementation work. The native connector-label
-checkpoint is the common data-binding foundation, not a claim that typed
-stroke properties or synchronized group instances are already implemented.
+The synchronized group-instance phase remains follow-up implementation work.

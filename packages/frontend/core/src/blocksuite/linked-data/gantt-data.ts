@@ -52,11 +52,12 @@ export type ScheduleSource = {
   fields: { id: string; name: string }[];
   rows: { key: string; values: Map<string, string> }[];
   canWrite?: (row: string, field: string) => boolean;
+  fieldIdentity?: (row: string, field: string) => string | undefined;
   add?: (fields: ScheduleFields) => void | boolean | Promise<unknown>;
   authority?: (
     row: string,
     field: string
-  ) => { selected: boolean; editable: boolean };
+  ) => { selected: boolean; editable: boolean } | undefined;
   toggleAuthority?: (
     row: string,
     field: string

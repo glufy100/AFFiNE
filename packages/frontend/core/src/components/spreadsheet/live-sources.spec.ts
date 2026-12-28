@@ -18,7 +18,9 @@ import {
   canvasLabelBindings,
   canWriteLiveCell,
   connectorLabelBindings,
+  connectorStyleBindingKey,
   liveCellAuthority,
+  parseConnectorStyleValue,
   projections,
   setSourceExclusive,
   shapeLabelBindings,
@@ -29,7 +31,10 @@ import {
 const { surfaceMocks } = vi.hoisted(() => ({
   surfaceMocks: new WeakMap<
     object,
-    { getElementById: (id: string) => object | undefined }
+    {
+      getElementById: (id: string) => object | undefined;
+      getElementsByType: (kind: string) => object[];
+    }
   >(),
 }));
 vi.mock('@blocksuite/affine/blocks/surface', () => ({
@@ -97,12 +102,17 @@ function fixture(withConnector = false) {
   Object.defineProperties(connector, {
     id: { value: 'wire' },
     liveLabel: { value: undefined, writable: true },
+    liveStrokeWidth: { value: undefined, writable: true },
+    liveStroke: { value: undefined, writable: true },
+    strokeWidthBound: { value: false, writable: true },
+    strokeBound: { value: false, writable: true },
     editLiveLabel: { value: undefined, writable: true },
     isLocked: { value: () => false },
   });
   if (withConnector) {
     surfaceMocks.set(destination, {
       getElementById: id => (id === 'wire' ? connector : undefined),
+      getElementsByType: kind => (kind === 'connector' ? [connector] : []),
     });
     destMap.set(
       canvasLabelBindingKey('connector', 'wire'),
@@ -142,6 +152,64 @@ function fixture(withConnector = false) {
 }
 
 describe('live spreadsheet sources', () => {
+  it('projects validated connector styles with independent source ownership and clears on revocation', async () => {
+    const f = fixture(true);
+    try {
+      f.sourceMap.set('B1', '5.5');
+      f.sourceMap.set('C1', '#AB00FF');
+      f.destMap.set(
+        connectorStyleBindingKey('wire', 'strokeWidth'),
+        JSON.stringify({ sourceDocId: 'source', cell: 'B1' })
+      );
+      f.destMap.set(
+        connectorStyleBindingKey('wire', 'stroke'),
+        JSON.stringify({ sourceDocId: 'source', cell: 'C1' })
+      );
+      f.read.next(true);
+      await vi.waitFor(() => expect(f.connector.liveStrokeWidth).toBe(5.5));
+      expect(f.connector.liveStroke).toBe('#ab00ff');
+      expect(f.connector.strokeWidthBound).toBe(true);
+      expect(f.connector.strokeBound).toBe(true);
+      const before = f.destMap.toJSON();
+      expect(
+        await toggleLiveCellAuthority(
+          f.destMap,
+          'B1',
+          'connector:wire:strokeWidth',
+          'source'
+        )
+      ).toBe(true);
+      expect(
+        canWriteLiveCell(f.destMap, 'B1', 'source', 'connector:wire:stroke')
+      ).toBe(false);
+      expect(
+        canWriteLiveCell(
+          f.destMap,
+          'B1',
+          'source',
+          'connector:wire:strokeWidth'
+        )
+      ).toBe(true);
+      f.sourceMap.set('B1', '128');
+      await vi.waitFor(() =>
+        expect(f.connector.liveStrokeWidth).toBeUndefined()
+      );
+      expect(f.connector.strokeWidthBound).toBe(true);
+      f.read.next(false);
+      await vi.waitFor(() => expect(f.connector.liveStroke).toBeUndefined());
+      expect(f.connector.editLiveStroke).toBeUndefined();
+      expect(f.connector.strokeBound).toBe(true);
+      expect(f.destMap.toJSON()).toEqual(before);
+    } finally {
+      f.dispose();
+    }
+    expect(parseConnectorStyleValue('strokeWidth', '1e1')).toBeUndefined();
+    expect(parseConnectorStyleValue('strokeWidth', '-1')).toBeUndefined();
+    expect(
+      parseConnectorStyleValue('stroke', 'url(https://example.com)')
+    ).toBeUndefined();
+  });
+
   it('projects a connector from an authorized cell without serializing its text or authority in the destination', async () => {
     const f = fixture(true);
     const destUpdates = vi.fn();

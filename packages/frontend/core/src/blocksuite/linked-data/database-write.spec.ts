@@ -10,6 +10,7 @@ import {
   type DatabaseBlockModel,
   databaseCellKey,
   databaseViewWriter,
+  nativeDatabaseViewWriter,
 } from '@blocksuite/affine/model';
 import { Text } from '@blocksuite/affine/store';
 import { TestWorkspace } from '@blocksuite/affine/store/test';
@@ -17,7 +18,10 @@ import { computed } from '@preact/signals-core';
 import { describe, expect, it } from 'vitest';
 
 import { tableChartData } from '../chart/table-source';
-import { captureDatabaseProperty } from './database-write';
+import {
+  captureDatabaseAuthority,
+  captureDatabaseProperty,
+} from './database-write';
 import { scheduleDatabase } from './gantt-source';
 
 const extensions = getStoreManager().config.init().value.get('store');
@@ -187,6 +191,49 @@ describe('canonical native database edits', () => {
     expect(store.history.undoManager.canUndo()).toBe(true);
     expect(source.cellValueChange(row, col, 24)).toBe(true);
     expect(source.cellValueGet(row, col)).toBe(24);
+  });
+
+  it('transfers scalar authority across stable native placements, linked views and source recovery', () => {
+    const { store, db, source, col, row } = fixture();
+    db.props.views = [
+      { id: 'table-view', name: 'Table', mode: 'table' },
+      { id: 'second-view', name: 'Second', mode: 'table' },
+    ];
+    const table = nativeDatabaseViewWriter(store.id, db.id, 'table-view');
+    const second = source.cellWriterForView('second-view');
+    const alias = databaseViewWriter('destination', 'linked');
+    let allowed = true;
+    const delayed = captureDatabaseAuthority(
+      db,
+      row,
+      col,
+      alias,
+      () => allowed
+    );
+    expect(delayed?.selected).toBe(false);
+    allowed = false;
+    expect(delayed?.toggle()).toBe(false);
+    allowed = true;
+    expect(assignDatabaseAuthority(db, row, col, table)).toBe(true);
+    expect(delayed?.toggle()).toBe(false); // stale policy compare-and-set
+    expect(source.cellReadonlyGet(row, col, table)).toBe(false);
+    expect(source.cellReadonlyGet(row, col, second)).toBe(true);
+    expect(source.cellValueChange(row, col, 15, table)).toBe(true);
+    expect(source.cellValueChange(row, col, 16, second)).toBe(false);
+    const transfer = captureDatabaseAuthority(db, row, col, alias, () => true);
+    expect(transfer?.toggle()).toBe(true);
+    expect(source.cellValueChange(row, col, 17, table)).toBe(false);
+    expect(
+      captureDatabaseProperty(db, row, col, () => true, alias, source).write(18)
+    ).toBe(true);
+    expect(assignDatabaseAuthority(db, row, col, null)).toBe(true);
+    expect(source.cellValueChange(row, col, 19, second)).toBe(true);
+    expect(source.cellValueGet(row, col)).toBe(19);
+    expect(assignDatabaseAuthority(db, row, col, table)).toBe(true);
+    db.props.views = db.props.views.filter(view => view.id !== 'table-view');
+    expect(source.cellValueChange(row, col, 99, table)).toBe(false);
+    expect(assignDatabaseAuthority(db, row, col, null)).toBe(true);
+    expect(source.cellValueGet(row, col)).toBe(19);
   });
 
   it('prepares stable writer policy without enabling a premature authority UI', () => {

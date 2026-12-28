@@ -89,14 +89,7 @@ export function fillSelectionWithFocusCellData(
         i,
         draggingColIdx
       )?.cell$.value;
-      if (
-        target &&
-        target.view.manager.dataSource.cellReadonlyGet(
-          target.rowId,
-          target.propertyId
-        )
-      )
-        return;
+      if (target && target.readonly$.value) return;
     }
 
     for (let i = start; i <= end; i++) {

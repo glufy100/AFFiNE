@@ -51,6 +51,15 @@
 - Les copies de pages remappent leurs références internes (bases, lignes, formes, connecteurs, tableurs) sans modifier les sources externes ni hériter des verrous exclusifs. Les scénarios réels de copie Gantt et budget/forme ont passé sous Chromium et WebKit (validation clavier Tab pour la cellule de budget).
 - L'import de snapshot sous WebKit a été corrigé et vérifié ; les labels connecteurs passent sous Chromium et WebKit. Full TypeScript et build web stable réussis. Pas de validation native ou publication.
 
+## Troisième lot : styles, écriture native et composants
+
+- Épaisseur et couleur des connecteurs liées à une cellule (validation 1–16 et couleur hexadécimale), avec modifications canoniques et protections de suppression/annulation. Les deux moteurs web ont validé les parcours d'interface. Les autres propriétés de diagramme restent à adapter.
+- Textes, listes, cases à cocher et tableaux natifs : édition bidirectionnelle des valeurs existantes avec contrôles après chaque autorisation, conservation de la mise en forme et de l'identité des lignes, traitement des conflits. L'autorité exclusive n'est pas exposée pour le texte riche et les tableaux simples.
+- Bases natives : choix de la source de vérité sur propriétés scalaires dans les espaces **locaux**, transfert entre placements, récupération depuis la base même après suppression d'une représentation, protection de la suppression de la source. Les espaces synchronisés gardent le comportement précédent tant qu'une garantie compatible serveur/clients n'est pas définie.
+- Composants : instances natives de référence (formes et connecteurs internes d'un groupe borné), géométrie propre à l'instance, projection locale autorisée, libellés simples modifiables depuis l'instance. Deux instances validées à travers Chromium et WebKit ; retrait de la source efface les projections. Aucun instantané de données privées dans les instances. Les liaisons de niveau inférieur utilisent le style/libellé statique dans cet aperçu et les propriétés avancées, groupes non pris en charge et autorité exclusive de groupe restent à développer.
+- MCP : propriété de connecteur typée, inspection et placement de groupes référencés, aperçu de mutation et révisions. Les exports portables n'incluent pas les valeurs privées projetées. [Détails des groupes](dynamic-group-instances.md), [textes synchronisés](dynamic-synced-text.md).
+- Build et TypeScript réussis. Deux régressions de saisie/tri résolues dans Chromium et WebKit ; une confirmation visible de sauvegarde locale a été ajoutée, puis la persistance du titre sur iPad simulé a été vérifiée dans Chromium (2 fois) et WebKit. Le comportement natif, réseau distant et compilation de release ne sont pas validés par les tests web.
+
 ## Étapes
 
 1. Contrat commun des sources et champs typés, identifiants stables, graphe acyclique et projections autorisées. Réutiliser les mécanismes existants ; éviter un deuxième moteur de formules. Aucune fuite des données dans les pages partagées.

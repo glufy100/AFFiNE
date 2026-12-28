@@ -1,8 +1,12 @@
-import { EdgelessCRUDIdentifier } from '@blocksuite/affine-block-surface';
+import {
+  EdgelessCRUDIdentifier,
+  SurfaceBlockModel,
+} from '@blocksuite/affine-block-surface';
 import {
   type GroupElementModel,
   MindmapElementModel,
 } from '@blocksuite/affine-model';
+import { NotificationProvider } from '@blocksuite/affine-shared/services';
 import type { Command } from '@blocksuite/std';
 import {
   batchAddChildren,
@@ -172,6 +176,20 @@ export const ungroupCommand: Command<{ group: GroupElementModel }, {}> = (
   measureOperation('edgeless:ungroup', () => {
     const { std, group } = ctx;
     const gfx = std.get(GfxControllerIdentifier);
+    // Ungroup keeps children, but removes the group identity itself.
+    if (gfx.surface instanceof SurfaceBlockModel) {
+      const reason = std.store.checkMutation({
+        kind: 'canvas-delete',
+        elementIds: [
+          group.id,
+          ...gfx.surface.getConnectors(group.id).map(connector => connector.id),
+        ],
+      });
+      if (reason) {
+        std.getOptional(NotificationProvider)?.toast(reason);
+        return;
+      }
+    }
     const { selection } = gfx;
     const parent = group.group;
     const elements = [...group.childElements];

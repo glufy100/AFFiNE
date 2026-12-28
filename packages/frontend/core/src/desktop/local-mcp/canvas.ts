@@ -1,4 +1,9 @@
-import { canvasLabelBindings } from '@affine/core/components/spreadsheet/live-values';
+import {
+  canvasLabelBindings,
+  connectorStyleBindingKey,
+  connectorStyleBindings,
+  type ConnectorStyleField,
+} from '@affine/core/components/spreadsheet/live-values';
 import {
   spreadsheetKey,
   spreadsheetMap,
@@ -10,6 +15,7 @@ import {
   ConnectorMode,
   findShapePreset,
   GroupElementModel,
+  hasCanvasBinding,
   NoteDisplayMode,
   ShapeElementModel,
 } from '@blocksuite/affine/model';
@@ -76,6 +82,34 @@ function requireUnboundLabel(store: Store, id: string) {
     );
 }
 
+function hasBoundProperty(
+  store: Store,
+  id: string,
+  field: ConnectorStyleField
+) {
+  return (
+    store.spaceDoc.share.has(spreadsheetKey) &&
+    spreadsheetMap(store.spaceDoc).has(connectorStyleBindingKey(id, field))
+  );
+}
+function requireUnboundProperties(
+  store: Store,
+  id: string,
+  props?: { width?: number; stroke?: string }
+) {
+  if (
+    ((!props || props.width !== undefined) &&
+      hasBoundProperty(store, id, 'strokeWidth')) ||
+    ((!props || props.stroke !== undefined) &&
+      hasBoundProperty(store, id, 'stroke'))
+  )
+    throw new McpError(
+      'Use change_cell_representation for bound connector styles; release authority and unlink before deletion.',
+      'IN_USE',
+      { elementId: id }
+    );
+}
+
 function canvasBlock(store: Store, id: string) {
   const block = requireBlock(store, id);
   if (
@@ -107,6 +141,9 @@ export function canvasTool(
   const surface = surfaceOf(store);
   if (call.name === 'list_canvas') {
     const bindings = labelBindings(store);
+    const styleBindings = store.spaceDoc.share.has(spreadsheetKey)
+      ? connectorStyleBindings(spreadsheetMap(store.spaceDoc))
+      : undefined;
     const elements = surface.elementModels.map(el => ({
       id: el.id,
       elementId: el.id,
@@ -136,6 +173,15 @@ export function canvasTool(
       icon: el.yMap.get('shapeIcon'),
       ...(el instanceof ConnectorElementModel
         ? {
+            styleBindings:
+              styleBindings &&
+              (['strokeWidth', 'stroke'] as const)
+                .map(field =>
+                  styleBindings.get(connectorStyleBindingKey(el.id, field))
+                )
+                .filter(Boolean),
+            displayStrokeWidth: el.displayStrokeWidth,
+            displayStroke: el.displayStroke,
             waypoints: el.waypoints,
             arrowSize: el.arrowSize,
             cornerRadius: el.cornerRadius ?? 0,
@@ -192,6 +238,7 @@ export function canvasTool(
       )
         throw new McpError('Choose an unlocked, attached connector.');
       if (call.args.label !== undefined) requireUnboundLabel(store, element.id);
+      requireUnboundProperties(store, element.id, call.args);
       surface.updateElement(
         element.id,
         connectorStyle(call.args, element.source.id, element.target.id, element)
@@ -335,6 +382,19 @@ export function canvasTool(
       const children = [...element.childElements];
       if (children.some(c => c.isLocked()))
         throw new McpError('Group contains a locked element.');
+      // Ungroup preserves descendants; only the disappearing container and
+      // its incident connectors require a binding preflight.
+      if (
+        hasCanvasBinding(store.spaceDoc, elementId) ||
+        surface
+          .getConnectors(elementId)
+          .some(connector => hasCanvasBinding(store.spaceDoc, connector.id))
+      )
+        throw new McpError(
+          'Release authority and unlink bound group endpoints before ungrouping.',
+          'IN_USE',
+          { elementId }
+        );
       // Surface observers update membership at transaction end. Deleting a
       // group in that same transaction would also delete its former children.
       element.removeChildren(children);
@@ -410,15 +470,24 @@ export function canvasTool(
     if (call.name === 'delete_canvas_element') {
       if (!element || !['shape', 'brush', 'connector'].includes(element.type))
         throw new McpError('Choose a shape, brush stroke or connector.');
-      requireUnboundLabel(store, elementId);
+      if (hasCanvasBinding(store.spaceDoc, elementId))
+        throw new McpError(
+          'Release authority and unlink bound canvas values before deletion.',
+          'IN_USE',
+          { elementId }
+        );
       if (element.type === 'shape')
         for (const connector of surface.elementModels)
           if (
             connector instanceof ConnectorElementModel &&
             (connector.source.id === elementId ||
               connector.target.id === elementId)
-          )
+          ) {
             requireUnboundLabel(store, connector.id);
+            requireUnboundProperties(store, connector.id);
+          }
+      const reason = surface.checkDeletion([elementId]);
+      if (reason) throw new McpError(reason, 'IN_USE', { elementId });
       surface.deleteElement(elementId);
       return { removed: elementId };
     }
@@ -788,7 +857,12 @@ export function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
             : 'connector'
       );
       if (op.kind === 'delete') {
-        requireUnboundLabel(store, op.elementId);
+        if (hasCanvasBinding(store.spaceDoc, op.elementId))
+          throw new McpError(
+            'Release authority and unlink bound canvas values before deletion.',
+            'IN_USE',
+            { elementId: op.elementId }
+          );
         removed.add(op.elementId);
         boxes.delete(op.elementId);
         continue;
@@ -798,6 +872,8 @@ export function batchCanvas(store: Store, args: Args<'batch_canvas'>) {
         (op.kind === 'update_connector' && op.label !== undefined)
       )
         requireUnboundLabel(store, op.elementId);
+      if (op.kind === 'update_connector')
+        requireUnboundProperties(store, op.elementId, op);
       if (Object.keys(op).length === 2)
         throw new McpError('Provide at least one change.', 'EMPTY_UPDATE', {
           elementId: op.elementId,

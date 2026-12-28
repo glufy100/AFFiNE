@@ -6,6 +6,7 @@ import { useLiveData } from '@toeverything/infra';
 import { useEffect, useState } from 'react';
 
 import type { DatabaseCellRendererProps } from '../../../types';
+import { useScalarAuthority } from './authority';
 import * as styles from './progress.css';
 
 const DesktopProgressCell = ({
@@ -14,6 +15,7 @@ const DesktopProgressCell = ({
   rowId,
   onChange,
 }: DatabaseCellRendererProps) => {
+  const authority = useScalarAuthority({ cell, rowId, dataSource, onChange });
   const value = useLiveData(cell.value$ as LiveData<number>);
   const [localValue, setLocalValue] = useState(value || 0);
 
@@ -21,6 +23,12 @@ const DesktopProgressCell = ({
     setLocalValue(value || 0);
   }, [value]);
 
+  if (authority.readonly)
+    return (
+      <PropertyValue hoverable={false}>
+        <Progress value={value || 0} />
+      </PropertyValue>
+    );
   return (
     <PropertyValue hoverable={false}>
       <Progress
@@ -29,7 +37,16 @@ const DesktopProgressCell = ({
           setLocalValue(v);
         }}
         onBlur={() => {
-          dataSource.cellValueChange(rowId, cell.id, localValue);
+          if (
+            !authority.canWrite() ||
+            !dataSource.cellValueChange(
+              rowId,
+              cell.id,
+              localValue,
+              authority.writer
+            )
+          )
+            return;
           onChange?.(localValue);
         }}
       />
@@ -43,6 +60,7 @@ const MobileProgressCell = ({
   rowId,
   onChange,
 }: DatabaseCellRendererProps) => {
+  const authority = useScalarAuthority({ cell, rowId, dataSource, onChange });
   const value = useLiveData(cell.value$ as LiveData<number>);
   const [localValue, setLocalValue] = useState(value || 0);
 
@@ -54,20 +72,31 @@ const MobileProgressCell = ({
   const name = useLiveData(cell.property.name$);
 
   const commitChange = () => {
-    dataSource.cellValueChange(rowId, cell.id, localValue);
+    if (
+      !authority.canWrite() ||
+      !dataSource.cellValueChange(rowId, cell.id, localValue, authority.writer)
+    ) {
+      setOpen(false);
+      return;
+    }
     onChange?.(localValue);
     setOpen(false);
   };
 
   return (
     <>
-      <PropertyValue hoverable={false} onClick={() => setOpen(true)}>
+      <PropertyValue
+        hoverable={false}
+        onClick={() => {
+          if (authority.canWrite()) setOpen(true);
+        }}
+      >
         <Progress value={value || 0} />
       </PropertyValue>
 
       <ConfigModal
         variant="popup"
-        open={open}
+        open={open && !authority.readonly}
         onOpenChange={setOpen}
         onDone={commitChange}
         title={

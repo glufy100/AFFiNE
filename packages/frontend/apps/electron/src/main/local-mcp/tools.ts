@@ -131,6 +131,7 @@ const cellRepresentation = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('connector'),
     elementId: id,
+    property: z.enum(['label', 'strokeWidth', 'stroke']).optional(),
   }),
 ]);
 const range = z
@@ -1118,7 +1119,7 @@ const tools = [
   tool(
     'inspect_cell_representation',
     'read',
-    'Resolve an existing spreadsheet (including a linked range or embedded grid) cell or bound shape/connector label to its permitted canonical value and source of truth state. Returns document and source revisions. Does not change anything.',
+    'Resolve an existing spreadsheet (including a linked range or embedded grid) cell or bound shape/connector label or typed connector property to its permitted canonical value and source of truth state. Returns document and source revisions. Does not change anything.',
     { ...doc, representation: cellRepresentation }
   ),
   tool(
@@ -1292,10 +1293,51 @@ const tools = [
     }
   ),
   tool(
+    'bind_connector_property',
+    'edit',
+    'Link strokeWidth (1–16) or stroke (#RRGGBB) to an existing readable spreadsheet cell. Preview by default. Apply requires expected destination and source revisions; on replacement also expectedPreviousSourceRevision. Unlink restores authored style and requires release of exclusive authority.',
+    {
+      ...doc,
+      elementId: id,
+      property: z.enum(['strokeWidth', 'stroke']),
+      action: z.enum(['link', 'unlink']),
+      sourceDocId: id.optional(),
+      cell: cell.optional(),
+      preview: z.boolean().optional(),
+      expectedSourceRevision: id.optional(),
+      expectedPreviousSourceRevision: id.optional(),
+    }
+  ),
+  tool(
     'list_canvas_presets',
     'read',
     'List native editable diagram presets; use preset in shape operations.',
     { query: z.string().max(120).optional() }
+  ),
+  tool(
+    'inspect_canvas_group',
+    'read',
+    'Inspect an authorized native group for synchronized component eligibility. Returns bounded geometry, counts and a revision, without copying its contents.',
+    { ...doc, groupId: id }
+  ),
+  tool(
+    'inspect_canvas_group_instance',
+    'read',
+    'Inspect the permitted canonical group behind an existing synchronized canvas instance. Returns source identity and revisions only after permission checks.',
+    { ...doc, blockId: id }
+  ),
+  tool(
+    'place_canvas_group_instance',
+    'create',
+    'Place a synchronized read-only native group reference with independent bounds. Preview by default; apply with expectedRevision and expectedSourceRevision. Requires create and edit grants on the destination, read access to source. No source values copied.',
+    {
+      ...doc,
+      sourceDocId: id,
+      groupId: id,
+      bounds: box,
+      preview: z.boolean().optional(),
+      expectedSourceRevision: id.optional(),
+    }
   ),
   tool(
     'export_canvas_component',
@@ -1558,6 +1600,23 @@ function domainFor(name: string): Domain {
 }
 const examples: Record<string, object> = {
   workspace_status: {},
+  inspect_canvas_group: { docId: 'S', groupId: 'G' },
+  place_canvas_group_instance: {
+    docId: 'D',
+    sourceDocId: 'S',
+    groupId: 'G',
+    bounds: { x: 20, y: 20, width: 480, height: 260 },
+    preview: true,
+  },
+  bind_connector_property: {
+    docId: 'D',
+    elementId: 'C',
+    property: 'strokeWidth',
+    action: 'link',
+    sourceDocId: 'S',
+    cell: 'A1',
+    preview: true,
+  },
   list_document_changes: {},
   create_report_template: {
     title: 'TP Réseaux',

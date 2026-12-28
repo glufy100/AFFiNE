@@ -6,6 +6,7 @@ import {
 import {
   canvasLabelBindings,
   chartReference,
+  connectorStyleBindings,
   links,
   projections,
 } from '@affine/core/components/spreadsheet/live-values';
@@ -71,7 +72,29 @@ export function auditDocument(store: Store) {
   const surface = getSurfaceBlock(store);
   if (map) {
     const bindings = canvasLabelBindings(map);
+    const styles = connectorStyleBindings(map);
     for (const [key] of map) {
+      if (key.startsWith('connector-style:')) {
+        const binding = styles.get(key);
+        if (!binding)
+          findings.push({
+            code: 'INVALID_STYLE_BINDING',
+            severity: 'error',
+            message: 'Malformed or excessive connector style binding.',
+            action: 'Review the connector property binding.',
+          });
+        else if (
+          surface?.getElementById(binding.elementId)?.type !== 'connector'
+        )
+          findings.push({
+            code: 'ORPHAN_STYLE_BINDING',
+            severity: 'warning',
+            elementId: binding.elementId,
+            message: 'Bound connector property has no matching connector.',
+            action: 'Review source authority before cleaning up.',
+          });
+        continue;
+      }
       const kind = key.startsWith('shape-label:')
         ? 'shape'
         : key.startsWith('connector-label:')

@@ -92,6 +92,13 @@ export const styles = css`
     overflow-wrap: anywhere;
   }
   .ld-panel p,
+  .ld-save-state {
+    font-size: 12px;
+    color: var(--affine-text-secondary-color);
+  }
+  .ld-save-state[data-title-save-state='error'] {
+    color: var(--affine-error-color);
+  }
   .ld-add {
     margin: 6px 12px;
     font-size: 13px;

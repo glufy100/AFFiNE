@@ -47,9 +47,11 @@ export function spreadsheetForDuplicate(
   const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(data)) {
     if (key.startsWith('authority:')) continue;
+    const style = /^connector-style:(.+):(strokeWidth|stroke)$/.exec(key);
+    if (key.startsWith('connector-style:') && !style) continue;
     const kind = key.startsWith('shape-label:')
       ? 'shape'
-      : key.startsWith('connector-label:')
+      : style || key.startsWith('connector-label:')
         ? 'connector'
         : undefined;
     if (!kind) {
@@ -92,11 +94,13 @@ export function spreadsheetForDuplicate(
       result[key] = value;
       continue;
     }
-    const original = key.slice((kind + '-label:').length);
+    const original = style ? style[1] : key.slice((kind + '-label:').length);
     const copied = copyElement(original, kind);
     if (!copied) continue;
-    const newKey =
-      kind + '-label:' + (typeof copied === 'string' ? copied : original);
+    const copiedId = typeof copied === 'string' ? copied : original;
+    const newKey = style
+      ? 'connector-style:' + copiedId + ':' + style[2]
+      : kind + '-label:' + copiedId;
     try {
       const binding: unknown = JSON.parse(value);
       if (

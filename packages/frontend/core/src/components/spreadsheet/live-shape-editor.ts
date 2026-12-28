@@ -24,7 +24,8 @@ export function openLiveCellEditor(
   readValue = () =>
     sourceDocId
       ? projections(map)?.sources.get(sourceDocId)?.(cell)
-      : projections(map)?.cells.get(cell)
+      : projections(map)?.cells.get(cell),
+  validate = (_value: string) => true
 ) {
   const authority = () => liveCellAuthority(map, cell, view, sourceDocId);
   const canOpen = () => stillCurrent() && authority().editable;
@@ -135,6 +136,10 @@ export function openLiveCellEditor(
   form.onsubmit = async event => {
     event.preventDefault();
     if (busy || !canEdit() || expected === undefined) return;
+    if (!validate(input.value)) {
+      status.textContent = I18n['com.affine.spreadsheet.linked-cell']();
+      return;
+    }
     busy = true;
     save.disabled = true;
     exclusive.disabled = true;

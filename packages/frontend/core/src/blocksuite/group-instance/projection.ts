@@ -1,0 +1,364 @@
+import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
+import {
+  canvasBindingStorageKey,
+  ColorScheme,
+  ConnectorElementModel,
+  GroupElementModel,
+  ShapeElementModel,
+  ShapeType,
+  StrokeStyle,
+} from '@blocksuite/affine/model';
+import type { Store } from '@blocksuite/affine/store';
+
+import type { ComponentBounds } from './model';
+
+const maxMembers = 100;
+const maxDepth = 12;
+const maxLabelLength = 512;
+const maxCoordinate = 1_000_000;
+const maxExtent = 10_000;
+
+type GroupMembers = {
+  group: GroupElementModel;
+  shapes: ShapeElementModel[];
+  connectors: { edge: ConnectorElementModel; points: Point[] }[];
+  memberCount: number;
+  bounds: ComponentBounds;
+};
+
+export type GroupInspection = {
+  bounds: ComponentBounds;
+  memberCount: number;
+  shapeCount: number;
+  connectorCount: number;
+};
+
+function safeCoordinate(n: number) {
+  return Number.isFinite(n) && Math.abs(n) <= maxCoordinate;
+}
+
+function shapeBounds(shape: ShapeElementModel) {
+  const { x, y, w, h, rotate } = shape;
+  if (
+    ![x, y, rotate].every(safeCoordinate) ||
+    ![w, h].every(n => Number.isFinite(n) && n >= 1 && n <= maxExtent) ||
+    !Object.values(ShapeType).includes(shape.shapeType) ||
+    (shape.text?.length ?? 0) > maxLabelLength
+  )
+    return undefined;
+  const r = (rotate * Math.PI) / 180;
+  const width = Math.abs(w * Math.cos(r)) + Math.abs(h * Math.sin(r));
+  const height = Math.abs(w * Math.sin(r)) + Math.abs(h * Math.cos(r));
+  return {
+    x: x + (w - width) / 2,
+    y: y + (h - height) / 2,
+    width,
+    height,
+  };
+}
+
+type Point = [number, number];
+function isPoint(point: unknown): point is Point {
+  return (
+    Array.isArray(point) &&
+    point.length === 2 &&
+    point.every(n => typeof n === 'number' && safeCoordinate(n))
+  );
+}
+
+function relativePoint(shape: ShapeElementModel, anchor: unknown): Point {
+  const [x, y] =
+    isPoint(anchor) && anchor.every(n => n >= 0 && n <= 1)
+      ? anchor
+      : [0.5, 0.5];
+  const dx = (x - 0.5) * shape.w;
+  const dy = (y - 0.5) * shape.h;
+  const a = (shape.rotate * Math.PI) / 180;
+  return [
+    shape.x + shape.w / 2 + dx * Math.cos(a) - dy * Math.sin(a),
+    shape.y + shape.h / 2 + dx * Math.sin(a) + dy * Math.cos(a),
+  ];
+}
+
+/** Compute a bounded deterministic route using only authored members/anchors.
+ * A source canvas need not be mounted. No layout scan or local live projection
+ * from another editor is read. Curved/automatic orthogonal paths are simplified
+ * to their authored endpoint/waypoint polyline in this first preview. */
+function edgePoints(
+  edge: ConnectorElementModel,
+  shapes: Map<string, ShapeElementModel>
+): Point[] | undefined {
+  const a = edge.source.id && shapes.get(edge.source.id);
+  const b = edge.target.id && shapes.get(edge.target.id);
+  const points = edge.waypoints ?? [];
+  if (
+    !a ||
+    !b ||
+    !Array.isArray(points) ||
+    points.length > 64 ||
+    !points.every(isPoint) ||
+    (edge.text?.length ?? 0) > maxLabelLength
+  )
+    return undefined;
+  return [
+    relativePoint(a, edge.source.position),
+    ...points,
+    relativePoint(b, edge.target.position),
+  ];
+}
+
+/** Do not use descendantElements: a malformed cycle or external child can
+ * recursively resolve arbitrary surface elements. This traversal is explicit,
+ * bounded, and permits only native groups/shapes/internal connectors. */
+function resolveGroup(store: Store, id: string): GroupMembers | undefined {
+  const surface = getSurfaceBlock(store);
+  const group = surface?.getElementById(id);
+  if (!surface || !(group instanceof GroupElementModel)) return;
+  const seen = new Set<string>([id]);
+  const shapes = new Map<string, ShapeElementModel>();
+  const connectors: ConnectorElementModel[] = [];
+  const bounds: ComponentBounds[] = [];
+  const visit = (parent: GroupElementModel, depth: number): boolean => {
+    if (depth > maxDepth || !parent.children) return false;
+    for (const childId of parent.children.keys()) {
+      if (seen.has(childId) || seen.size >= maxMembers + 1) return false;
+      seen.add(childId);
+      const child = surface.getElementById(childId);
+      if (child instanceof GroupElementModel) {
+        if (!visit(child, depth + 1)) return false;
+      } else if (child instanceof ShapeElementModel) {
+        const bound = shapeBounds(child);
+        if (!bound) return false;
+        shapes.set(childId, child);
+        bounds.push(bound);
+      } else if (child instanceof ConnectorElementModel) {
+        connectors.push(child);
+      } else {
+        // Unsupported block children/instances are not recursively loaded.
+        return false;
+      }
+    }
+    return true;
+  };
+  if (!visit(group, 1) || !shapes.size) return;
+  const routed: GroupMembers['connectors'] = [];
+  for (const edge of connectors) {
+    const points = edgePoints(edge, shapes);
+    if (!points) return;
+    routed.push({ edge, points });
+    for (const [x, y] of points) bounds.push({ x, y, width: 0, height: 0 });
+  }
+  const x = Math.min(...bounds.map(b => b.x)) - 8;
+  const y = Math.min(...bounds.map(b => b.y)) - 8;
+  const width = Math.max(...bounds.map(b => b.x + b.width)) + 8 - x;
+  const height = Math.max(...bounds.map(b => b.y + b.height)) + 8 - y;
+  if (
+    ![x, y].every(safeCoordinate) ||
+    ![width, height].every(n => Number.isFinite(n) && n >= 1 && n <= maxExtent)
+  )
+    return;
+  return {
+    group,
+    shapes: [...shapes.values()],
+    connectors: routed,
+    memberCount: seen.size - 1,
+    bounds: { x, y, width, height },
+  };
+}
+
+// Caller must hold freshly validated source read permission. No projected
+// labels, neighboring elements, titles, or model references escape this API.
+export function inspectGroup(
+  store: Store,
+  groupId: string
+): GroupInspection | null {
+  const resolved = resolveGroup(store, groupId);
+  if (!resolved) return null;
+  return {
+    bounds: resolved.bounds,
+    memberCount: resolved.memberCount,
+    shapeCount: resolved.shapes.length,
+    connectorCount: resolved.connectors.length,
+  };
+}
+
+function staticColor(value: unknown, fallback: string, theme: ColorScheme) {
+  if (typeof value === 'object' && value !== null) {
+    const themed = value as Record<string, unknown>;
+    value = themed[theme] ?? themed.normal;
+  }
+  if (typeof value === 'string' && /^--affine-[\w-]+$/.test(value))
+    value = `var(${value})`;
+
+  if (typeof value !== 'string') return fallback;
+  return /^(#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})|transparent|var\(--affine-[\w-]+\))$/i.test(
+    value
+  )
+    ? value
+    : fallback;
+}
+
+function bounded(n: number, min: number, max: number, fallback: number) {
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+}
+
+function hasLabelBinding(store: Store, elementId: string) {
+  if (!store.spaceDoc.share.has(canvasBindingStorageKey)) return false;
+  const map = store.spaceDoc.getMap(canvasBindingStorageKey);
+  // Malformed raw metadata must still suppress edit-through.
+  return map.has('shape-label:' + elementId);
+}
+
+function plainLabel(shape: ShapeElementModel) {
+  return (
+    !!shape.text &&
+    shape.text
+      .toDelta()
+      .every(
+        (delta: { insert?: unknown; attributes?: Record<string, unknown> }) =>
+          typeof delta.insert === 'string' &&
+          !Object.keys(delta.attributes ?? {}).length
+      )
+  );
+}
+
+export type ProjectedShape = {
+  id: string;
+  bounds: ComponentBounds;
+  shape: ShapeType;
+  rotate: number;
+  fill: string;
+  stroke: string;
+  width: number;
+  dash: boolean;
+  radius: number;
+  label: string;
+  fontSize: number;
+  color: string;
+  editable: boolean;
+};
+type ProjectedEdge = {
+  id: string;
+  points: Point[];
+  stroke: string;
+  width: number;
+  dash: boolean;
+  label: string;
+};
+
+export type GroupProjection = {
+  bounds: ComponentBounds;
+  shapes: ProjectedShape[];
+  connectors: ProjectedEdge[];
+};
+
+/** Ephemeral view data only. Deliberately use authored fallbacks for bound
+ * labels and styles: their separate third-party source permissions have not
+ * been acquired by this group observer. Never read displayLabel/displayStroke. */
+export function projectGroup(
+  store: Store,
+  groupId: string,
+  theme = ColorScheme.Light
+): GroupProjection | null {
+  const resolved = resolveGroup(store, groupId);
+  if (!resolved) return null;
+  return {
+    bounds: resolved.bounds,
+    shapes: resolved.shapes.map(shape => ({
+      id: shape.id,
+      bounds: { x: shape.x, y: shape.y, width: shape.w, height: shape.h },
+      shape: shape.shapeType,
+      rotate: shape.rotate,
+      fill: shape.filled
+        ? staticColor(shape.fillColor, '#a5c7f5', theme)
+        : 'none',
+      stroke:
+        shape.strokeStyle === StrokeStyle.None
+          ? 'none'
+          : staticColor(shape.strokeColor, 'currentColor', theme),
+      width: bounded(shape.strokeWidth, 0, 24, 1),
+      dash: shape.strokeStyle === StrokeStyle.Dash,
+      radius: bounded(shape.radius, 0, 0.5, 0) * Math.min(shape.w, shape.h),
+      label: shape.text?.toString() ?? '',
+      fontSize: bounded(shape.fontSize, 8, 144, 16),
+      color: staticColor(shape.color, 'currentColor', theme),
+      editable:
+        !shape.isLocked() &&
+        plainLabel(shape) &&
+        !hasLabelBinding(store, shape.id),
+    })),
+    connectors: resolved.connectors.map(({ edge, points }) => ({
+      id: edge.id,
+      points,
+      stroke:
+        edge.strokeStyle === StrokeStyle.None
+          ? 'none'
+          : staticColor(edge.stroke, 'currentColor', theme),
+      width: bounded(edge.strokeWidth, 0, 24, 1),
+      dash: edge.strokeStyle === StrokeStyle.Dash || !!edge.dotted,
+      label: edge.labelDisplay ? (edge.text?.toString() ?? '') : '',
+    })),
+  };
+}
+
+/** Capture the exact native text identity for an authorized delayed edit.
+ * Revalidate original group membership, source binding and expected string
+ * after the caller's asynchronous permission refresh. */
+export function captureGroupLabel(
+  store: Store,
+  groupId: string,
+  memberId: string
+) {
+  const shape = resolveGroup(store, groupId)?.shapes.find(
+    member => member.id === memberId
+  );
+  const text = shape?.text;
+  if (
+    !shape ||
+    !text ||
+    !plainLabel(shape) ||
+    shape.isLocked() ||
+    hasLabelBinding(store, memberId)
+  )
+    return undefined;
+  const expected = text.toString();
+  return {
+    expected,
+    write: (next: string) => {
+      const current = resolveGroup(store, groupId)?.shapes.find(
+        member => member.id === memberId
+      );
+      if (
+        store.readonly ||
+        current !== shape ||
+        current.text !== text ||
+        current.isLocked() ||
+        !plainLabel(current) ||
+        hasLabelBinding(store, memberId) ||
+        text.toString() !== expected ||
+        next.length > maxLabelLength
+      )
+        return false;
+      if (next === expected) return true;
+      // A single native Yjs edit group, preserving the original Y.Text object.
+      let prefix = 0;
+      while (prefix < next.length && next[prefix] === expected[prefix])
+        prefix++;
+      let suffix = 0;
+      while (
+        suffix < next.length - prefix &&
+        suffix < expected.length - prefix &&
+        next[next.length - 1 - suffix] ===
+          expected[expected.length - 1 - suffix]
+      )
+        suffix++;
+      store.captureSync();
+      store.transact(() => {
+        text.delete(prefix, expected.length - prefix - suffix);
+        text.insert(prefix, next.slice(prefix, next.length - suffix));
+      });
+      store.captureSync();
+      return text.toString() === next;
+    },
+  };
+}

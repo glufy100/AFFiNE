@@ -174,6 +174,26 @@ async function dispatch(access: Access, call: LocalMcpCall) {
   const { docs, guard, session } = access;
   access.check();
   switch (call.name) {
+    case 'inspect_canvas_group':
+      return (await import('./group-instance')).inspectCanvasGroup(
+        access,
+        call.args
+      );
+    case 'inspect_canvas_group_instance':
+      return (await import('./group-instance')).inspectCanvasGroupInstance(
+        access,
+        call.args
+      );
+    case 'place_canvas_group_instance':
+      return (await import('./group-instance')).placeCanvasGroupInstance(
+        access,
+        call.args
+      );
+    case 'bind_connector_property':
+      return (await import('./connector-style-binding')).bindConnectorProperty(
+        access,
+        call.args
+      );
     case 'bind_canvas_label':
       return (await import('./shape-binding')).bindCanvasLabel(
         access,

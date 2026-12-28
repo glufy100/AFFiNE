@@ -218,3 +218,101 @@ test('sorting a linked table never changes the identity of an edited row', async
   await waitForEditorLoad(page);
   await expect(page.locator('affine-database')).toContainText('Station 8');
 });
+
+test('database scalar authority transfers and recovers from the source without copying values', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await waitForEditorLoad(page);
+  const root = page.locator('affine-page-root');
+  const linked = root.locator('affine-linked-data');
+  const cost = linked
+    .getByRole('spinbutton', { name: 'Cost', exact: true })
+    .first();
+  const lock = linked
+    .getByRole('checkbox', { name: 'Source of truth · Cost', exact: true })
+    .first();
+  const native = root.locator('affine-database').first();
+  const nativeCost = native.locator('affine-database-number-cell').first();
+  await expect(cost).toHaveValue('12');
+  await expect(lock).not.toBeChecked();
+  await lock.check();
+  await expect(lock).toBeChecked();
+  await nativeCost.dblclick();
+  await expect(nativeCost.locator('input')).toHaveCount(0);
+  await cost.fill('23.75');
+  await cost.press('Tab');
+  await expect(root.locator('.dash-grid output')).toHaveText(['2', '31.75']);
+  await page.reload();
+  await waitForEditorLoad(page);
+  await expect(lock).toBeChecked();
+  await expect(cost).toHaveValue('23.75');
+  await native.hover();
+  await native.getByTestId('database-ops').click();
+  await page.getByText('Source of truth', { exact: true }).last().click();
+  const dialog = page.getByRole('dialog', { name: 'Source of truth' });
+  await expect(dialog).toBeVisible();
+  await dialog
+    .getByRole('combobox', { name: 'Property', exact: true })
+    .selectOption({ label: 'Cost' });
+  const owner = dialog.getByRole('combobox', {
+    name: 'Source of truth',
+    exact: true,
+  });
+  const firstView = await owner.locator('option').nth(1).getAttribute('value');
+  expect(firstView).toBeTruthy();
+  await owner.selectOption(firstView ?? '');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(cost).not.toBeEditable();
+  await expect(lock).not.toBeChecked();
+  await nativeCost.dblclick();
+  await expect(nativeCost.locator('input')).toBeVisible();
+  await nativeCost.locator('input').fill('24');
+  await nativeCost.locator('input').press('Enter');
+  await expect(cost).toHaveValue('24');
+  await expect(root.locator('.dash-grid output')).toHaveText(['2', '32']);
+  // The destination can explicitly take authority again, never silently.
+  await lock.check();
+  await expect(cost).toBeEditable();
+  await lock.uncheck();
+  await expect(lock).not.toBeChecked();
+  await expect(cost).toBeEditable();
+  await expect(cost).toHaveValue('24');
+  await lock.check();
+  await page.getByTestId('header-dropDownButton').click();
+  await page.getByTestId('editor-option-menu-delete').click();
+  const confirm = page.getByRole('dialog', { name: 'Delete doc?' });
+  await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(
+    page.getByText(
+      'Release database source-of-truth fields before deleting this page.',
+      { exact: true }
+    )
+  ).toBeVisible();
+  await expect(confirm).not.toBeVisible();
+  await expect(cost).toHaveValue('24');
+  // Removing the selected alias must not erase the canonical value or make
+  // the source unrecoverable.
+  const ownerPanel = linked
+    .filter({
+      has: page.getByRole('spinbutton', { name: 'Cost', exact: true }),
+    })
+    .first();
+  await ownerPanel.getByRole('button', { name: 'Remove link' }).click();
+  await page.reload();
+  await waitForEditorLoad(page);
+  await native.hover();
+  await native.getByTestId('database-ops').click();
+  await page.getByText('Source of truth', { exact: true }).last().click();
+  await expect(dialog).toBeVisible();
+  await dialog
+    .getByRole('combobox', { name: 'Property', exact: true })
+    .selectOption({ label: 'Cost' });
+  await dialog
+    .getByRole('combobox', { name: 'Source of truth', exact: true })
+    .selectOption('');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(root.locator('.dash-grid output')).toHaveText(['2', '32']);
+});

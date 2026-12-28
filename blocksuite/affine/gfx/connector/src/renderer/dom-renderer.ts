@@ -293,9 +293,13 @@ export const connectorBaseDomRenderer = (
     strokeStyle,
     frontEndpointStyle,
     rearEndpointStyle,
-    strokeWidth,
-    stroke,
   } = model;
+  const strokeWidth =
+    model instanceof ConnectorElementModel
+      ? model.displayStrokeWidth
+      : model.strokeWidth;
+  const stroke =
+    model instanceof ConnectorElementModel ? model.displayStroke : model.stroke;
 
   if (!points || points.length < 2) {
     clearRetainedConnectorDom(element);

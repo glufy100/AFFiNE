@@ -152,3 +152,37 @@ describe('document duplicate reference identity', () => {
     ).toBe('row-a, row-b');
   });
 });
+
+it('copies group instances as references: redirects local definitions and preserves external refs', () => {
+  const local = { workspaceId: 'w', docId: 'original', groupId: 'group' };
+  const external = { ...local, docId: 'remote' };
+  const own = block('instance', 'affine:component-instance', {
+    source: local,
+    xywh: '[1,2,3,4]',
+  });
+  const other = block('other', 'affine:component-instance', {
+    source: external,
+  });
+  const missing = block('missing', 'affine:component-instance', {
+    source: { ...local, groupId: 'gone' },
+  });
+  const surface = block(
+    'surface',
+    'affine:surface',
+    { elements: { group: { type: 'group', children: { json: {} } } } },
+    [own, other, missing]
+  );
+  let n = 0;
+  prepareDuplicateReferences(
+    { type: 'slice', pageId: 'original', workspaceId: 'w', content: [surface] },
+    'copy',
+    () => String(++n),
+    new Map()
+  );
+  expect(own.props).toEqual({
+    source: { ...local, docId: 'copy' },
+    xywh: '[1,2,3,4]',
+  });
+  expect(other.props.source).toEqual(external);
+  expect(missing.props.source).toBeNull();
+});

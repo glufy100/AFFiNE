@@ -590,7 +590,8 @@ export class SurfaceBlockModel extends BlockModel<SurfaceBlockProps> {
       if (
         isGroup(element) &&
         oldValues['childIds'] &&
-        element.childIds.length === 0
+        element.childIds.length === 0 &&
+        this.canRemoveEmptyGroup(id)
       ) {
         this.deleteElement(id);
       }
@@ -755,6 +756,10 @@ export class SurfaceBlockModel extends BlockModel<SurfaceBlockProps> {
 
   applyMiddlewares(middlewares: SurfaceMiddleware[]) {
     this._middlewares = middlewares;
+  }
+
+  canRemoveEmptyGroup(_id: string) {
+    return true;
   }
 
   deleteElement(id: string) {

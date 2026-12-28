@@ -1328,6 +1328,18 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.linked-data.ganttAuthority"](): string;
     /**
+      * `Saving title locally…`
+      */
+    ["com.affine.linked-data.titleSaving"](): string;
+    /**
+      * `Title saved locally`
+      */
+    ["com.affine.linked-data.titleSaved"](): string;
+    /**
+      * `Title save not confirmed`
+      */
+    ["com.affine.linked-data.titleSaveFailed"](): string;
+    /**
       * `The source changed or is no longer editable. Try again.`
       */
     ["com.affine.linked-data.ganttConflict"](): string;
@@ -1495,6 +1507,26 @@ export function useAFFiNEI18N(): {
       * `Source of truth`
       */
     ["com.affine.spreadsheet.source-exclusive"](): string;
+    /**
+      * `Row`
+      */
+    ["com.affine.spreadsheet.database-row"](): string;
+    /**
+      * `Property`
+      */
+    ["com.affine.spreadsheet.database-property"](): string;
+    /**
+      * `Shared editing`
+      */
+    ["com.affine.spreadsheet.database-shared"](): string;
+    /**
+      * `Row details`
+      */
+    ["com.affine.spreadsheet.database-detail"](): string;
+    /**
+      * `Release database source-of-truth fields before deleting this page.`
+      */
+    ["com.affine.spreadsheet.database-release-before-delete"](): string;
     /**
       * `Action`
       */
@@ -11260,6 +11292,86 @@ export function useAFFiNEI18N(): {
       * `Forecast vs target`
       */
     ["com.affine.workshop.compareTitle"](): string;
+    /**
+      * `Place linked component`
+      */
+    ["com.affine.component-instance.insert"](): string;
+    /**
+      * `Linked component`
+      */
+    ["com.affine.component-instance.heading"](): string;
+    /**
+      * `Choose source page`
+      */
+    ["com.affine.component-instance.choosePage"](): string;
+    /**
+      * `Choose source group`
+      */
+    ["com.affine.component-instance.chooseGroup"](): string;
+    /**
+      * `Loading source…`
+      */
+    ["com.affine.component-instance.loading"](): string;
+    /**
+      * `Source unavailable or group not supported.`
+      */
+    ["com.affine.component-instance.missing"](): string;
+    /**
+      * `No eligible group on this page.`
+      */
+    ["com.affine.component-instance.empty"](): string;
+    /**
+      * `Only bounded native shape groups with internal connectors are supported.`
+      */
+    ["com.affine.component-instance.unsupported"](): string;
+    /**
+      * `Open definition`
+      */
+    ["com.affine.component-instance.open"](): string;
+    /**
+      * `Change source`
+      */
+    ["com.affine.component-instance.change"](): string;
+    /**
+      * `Back`
+      */
+    ["com.affine.component-instance.back"](): string;
+    /**
+      * `Cancel`
+      */
+    ["com.affine.component-instance.cancel"](): string;
+    /**
+      * `More pages`
+      */
+    ["com.affine.component-instance.more"](): string;
+    /**
+      * `Select a page`
+      */
+    ["com.affine.component-instance.select"](): string;
+    /**
+      * `Read only`
+      */
+    ["com.affine.component-instance.readonly"](): string;
+    /**
+      * `Edit labels`
+      */
+    ["com.affine.component-instance.edit"](): string;
+    /**
+      * `Save`
+      */
+    ["com.affine.component-instance.save"](): string;
+    /**
+      * `Source changed or editing no longer allowed. Try again.`
+      */
+    ["com.affine.component-instance.error"](): string;
+    /**
+      * `Linked labels and styles use authored fallbacks in this preview.`
+      */
+    ["com.affine.component-instance.fallback"](): string;
+    /**
+      * `Group`
+      */
+    ["com.affine.component-instance.group"](): string;
     /**
       * `An internal error occurred.`
       */

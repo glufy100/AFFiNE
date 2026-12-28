@@ -9,10 +9,13 @@ import {
   normalizeTextBound,
 } from '@blocksuite/affine-gfx-text';
 import {
+  canvasBindingStorageKey,
   ConnectorElementModel,
   type ConnectorElementProps,
   type ConnectorLabelProps,
   ConnectorMode,
+  connectorStyleBindingKey,
+  type ConnectorStyleField,
   DEFAULT_FRONT_ENDPOINT_STYLE,
   DEFAULT_REAR_ENDPOINT_STYLE,
   DefaultTheme,
@@ -145,7 +148,12 @@ function activateRouteControl(event: KeyboardEvent) {
 export const connectorDataBinding = ConfigExtensionFactory<{
   label(): string;
   valueLabel(): string;
-  open(std: BlockStdScope, connector: ConnectorElementModel): void;
+  open(
+    std: BlockStdScope,
+    connector: ConnectorElementModel,
+    field?: ConnectorStyleField
+  ): void;
+  styleLabel(field: ConnectorStyleField, edit: boolean): string;
 }>('connector-data-binding');
 
 export const connectorToolbarConfig = {
@@ -155,6 +163,19 @@ export const connectorToolbarConfig = {
       content(ctx) {
         const models = ctx.getSurfaceModelsByType(ConnectorElementModel);
         if (!models.length) return null;
+        // The combined color/width popup must not provide an alternate
+        // static write path when either value is linked.
+        const map = ctx.store.spaceDoc.share.has(canvasBindingStorageKey)
+          ? ctx.store.spaceDoc.getMap(canvasBindingStorageKey)
+          : undefined;
+        if (
+          models.some(
+            model =>
+              map?.has(connectorStyleBindingKey(model.id, 'stroke')) ||
+              map?.has(connectorStyleBindingKey(model.id, 'strokeWidth'))
+          )
+        )
+          return null;
 
         const enableCustomColor = ctx.features.getFlag('enable_color_picker');
         const theme = ctx.theme.edgeless$.value;
@@ -500,6 +521,65 @@ export const connectorToolbarConfig = {
         </edgeless-tool-icon-button>`;
       },
     },
+    ...(['strokeWidth', 'stroke'] as const).flatMap(field => [
+      {
+        id: 'g.link-style-' + field,
+        when(ctx: ToolbarContext) {
+          const models = ctx.getSurfaceModelsByType(ConnectorElementModel);
+          return (
+            !ctx.store.readonly &&
+            !!ctx.std.getOptional(connectorDataBinding.identifier) &&
+            models.length === 1 &&
+            !models[0].isLocked()
+          );
+        },
+        content(ctx: ToolbarContext) {
+          const binding = ctx.std.getOptional(connectorDataBinding.identifier);
+          const model = ctx.getCurrentModelByType(ConnectorElementModel);
+          if (!binding || !model) return null;
+          const label = binding.styleLabel(field, false);
+          return html`<edgeless-tool-icon-button
+            .tooltip=${label}
+            aria-label=${label}
+            tabindex="0"
+            @keydown=${activateRouteControl}
+            @click=${() => binding.open(ctx.std, model, field)}
+          >
+            ${LinkIcon()}
+          </edgeless-tool-icon-button>`;
+        },
+      },
+      {
+        id: 'g.edit-style-' + field,
+        when(ctx: ToolbarContext) {
+          const models = ctx.getSurfaceModelsByType(ConnectorElementModel);
+          return (
+            !ctx.store.readonly &&
+            !!ctx.std.getOptional(connectorDataBinding.identifier) &&
+            models.length === 1 &&
+            !models[0].isLocked() &&
+            !!(field === 'strokeWidth'
+              ? models[0].editLiveStrokeWidth
+              : models[0].editLiveStroke)
+          );
+        },
+        content(ctx: ToolbarContext) {
+          const binding = ctx.std.getOptional(connectorDataBinding.identifier);
+          const model = ctx.getCurrentModelByType(ConnectorElementModel);
+          if (!binding || !model) return null;
+          const label = binding.styleLabel(field, true);
+          return html`<edgeless-tool-icon-button
+            .tooltip=${label}
+            aria-label=${label}
+            tabindex="0"
+            @keydown=${activateRouteControl}
+            @click=${() => (field === 'strokeWidth' ? model.editLiveStrokeWidth : model.editLiveStroke)?.()}
+          >
+            ${EditIcon()}
+          </edgeless-tool-icon-button>`;
+        },
+      },
+    ]),
     // id: `g.text`
     ...createTextActions(
       ConnectorElementModel,

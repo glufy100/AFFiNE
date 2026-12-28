@@ -108,6 +108,14 @@ export class DocsService extends Service {
     super();
   }
 
+  waitForLocalDocumentWrite(id: string) {
+    return this.store.waitForLocalDocumentWrite(id);
+  }
+
+  get localDatabaseAuthorityEnabled() {
+    return this.store.localDatabaseAuthorityEnabled;
+  }
+
   loaded(docId: string) {
     const exists = this.pool.get(docId);
     if (exists) {

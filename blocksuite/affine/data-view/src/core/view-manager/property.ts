@@ -257,7 +257,14 @@ export abstract class PropertyBase<
   }
 
   valueSetFromString(rowId: string, value: string): void {
-    if (this.dataSource.cellReadonlyGet(rowId, this.id)) return;
+    if (
+      this.dataSource.cellReadonlyGet(
+        rowId,
+        this.id,
+        this.dataSource.cellWriterForView(this.view.id)
+      )
+    )
+      return;
     const data = this.parseValueFromString(value);
     if (!data) {
       return;

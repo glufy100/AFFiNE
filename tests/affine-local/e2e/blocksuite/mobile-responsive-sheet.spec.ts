@@ -128,6 +128,11 @@ test.describe('tablet touch linked database', () => {
     await title.fill('Crêpes');
     await title.press('Tab');
     await expect(root.locator('affine-database')).toContainText('Crêpes');
+    // The canonical model updates before its asynchronous worker save.
+    // Wait for actual local durability, not an arbitrary timeout.
+    await expect(
+      linked.locator('[data-title-save-state]').first()
+    ).toHaveAttribute('data-title-save-state', 'saved');
     await page.reload();
     await waitForEditorLoad(page);
     await expect(title).toHaveValue('Crêpes');

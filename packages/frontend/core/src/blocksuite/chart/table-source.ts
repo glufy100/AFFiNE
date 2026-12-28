@@ -27,6 +27,7 @@ import type {
   ChartDataView,
 } from '../../components/spreadsheet/chart-view';
 import {
+  captureDatabaseAuthority,
   captureDatabaseProperty,
   captureDatabaseTitle,
 } from '../linked-data/database-write';
@@ -230,7 +231,13 @@ export function defaultTableChart(
 
 export function tableChartData(
   store: Store,
-  options: TableChartOptions
+  options: TableChartOptions,
+  placement?: {
+    writer: string;
+    authorityEnabled?: boolean;
+    current: () => boolean;
+    authorize: () => Promise<boolean>;
+  }
 ): ChartDataView | undefined {
   const source = chartSource(store, options.sourceId, options.header);
   const model = store.getModelById(options.sourceId);
@@ -238,7 +245,9 @@ export function tableChartData(
   const { columns, read, choices: choicesByColumn } = source;
   const modelId = model.id;
   const current = () =>
-    !store.readonly && store.getModelById(model.id) === model;
+    !store.readonly &&
+    store.getModelById(model.id) === model &&
+    (placement?.current() ?? true);
   if (model.flavour === 'affine:table') {
     const table = model as TableBlockModel;
     const cell = (row: string, column: string): ChartDataCell => {
@@ -308,17 +317,39 @@ export function tableChartData(
       row,
       columnId,
       isCurrent,
-      'chart-database',
+      placement?.writer ?? 'chart-database',
       data
     );
-    if (!edit.writable()) return { value };
-    const update = (next: unknown) => edit.write(next);
+    const capture = placement?.authorityEnabled
+      ? captureDatabaseAuthority(
+          database,
+          row,
+          columnId,
+          placement.writer,
+          isCurrent
+        )
+      : undefined;
+    const authority =
+      placement && capture?.writable()
+        ? {
+            selected: capture.selected,
+            toggle: async () =>
+              (await placement.authorize()) && capture.toggle(),
+          }
+        : undefined;
+    if (!edit.writable()) return { value, authority };
+    const update = placement
+      ? async (next: unknown) =>
+          (await placement.authorize()) && edit.write(next)
+      : (next: unknown) => edit.write(next);
     switch (kind) {
       case 'number':
+      case 'progress':
         return {
           value,
+          authority,
           write: next => {
-            if (!next.trim()) return update(null);
+            if (!next.trim()) return update(kind === 'progress' ? 0 : null);
             const numeric = chartNumber(next);
             return numeric !== undefined && update(numeric);
           },
@@ -326,12 +357,14 @@ export function tableChartData(
       case 'checkbox':
         return {
           value: String(value === I18n['com.affine.spreadsheet.yes']()),
+          authority,
           type: 'checkbox',
           write: next => update(next === 'true'),
         };
       case 'date':
         return {
           value,
+          authority,
           type: 'date',
           write: next => {
             if (!next) return update(null);

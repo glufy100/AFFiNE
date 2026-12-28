@@ -48,8 +48,11 @@ export const connector: ElementRenderer<
     strokeStyle,
     frontEndpointStyle,
     rearEndpointStyle,
-    strokeWidth,
   } = model;
+  const strokeWidth =
+    model instanceof ConnectorElementModel
+      ? model.displayStrokeWidth
+      : model.strokeWidth;
 
   // points might not be build yet in some senarios
   // eg. undo/redo, copy/paste
@@ -82,7 +85,7 @@ export const connector: ElementRenderer<
   }
 
   const strokeColor = renderer.getColorValue(
-    model.stroke,
+    model instanceof ConnectorElementModel ? model.displayStroke : model.stroke,
     DefaultTheme.connectorColor,
     true
   );
@@ -141,7 +144,11 @@ function renderPoints(
   curve: boolean,
   stroke: string
 ) {
-  const { seed, strokeWidth, roughness, rough } = model;
+  const { seed, roughness, rough } = model;
+  const strokeWidth =
+    model instanceof ConnectorElementModel
+      ? model.displayStrokeWidth
+      : model.strokeWidth;
   const radius =
     model.mode === ConnectorMode.Orthogonal ? (model.cornerRadius ?? 0) : 0;
   const rounded =

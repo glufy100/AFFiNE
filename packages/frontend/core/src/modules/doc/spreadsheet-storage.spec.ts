@@ -82,6 +82,9 @@ it('uses remapped primitive and database IDs while preserving external bindings 
     B2: '=A2',
     'shape-label:old-shape': own('original'),
     'connector-label:old-wire': own('external'),
+    'connector-style:old-wire:strokeWidth': own('original'),
+    'connector-style:old-wire:stroke': own('external'),
+    'connector-style:missing:strokeWidth': own('original'),
     'authority:A2': 'sheet',
     'link:B1:B2': JSON.stringify({
       range: 'B1:B2',
@@ -122,10 +125,14 @@ it('uses remapped primitive and database IDs while preserving external bindings 
     B2: '=A2',
     'shape-label:new-shape': own('copy'),
     'connector-label:new-wire': own('external'),
+    'connector-style:new-wire:strokeWidth': own('copy'),
+    'connector-style:new-wire:stroke': own('external'),
     'link:C1:C2': input['link:C1:C2'],
     'chart:ref': input['chart:ref'],
   });
   expect(result?.['authority:A2']).toBeUndefined();
+  expect(result?.['connector-style:old-wire:strokeWidth']).toBeUndefined();
+  expect(result?.['connector-style:missing:strokeWidth']).toBeUndefined();
   expect(result?.['shape-label:old-shape']).toBeUndefined();
   expect(JSON.parse(result?.['link:B1:B2'] ?? '{}')).toMatchObject({
     sourceDocId: 'copy',

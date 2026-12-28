@@ -1,7 +1,10 @@
 import { DatabaseBlockDataSource } from '@blocksuite/affine/blocks/database';
 import {
+  assignDatabaseAuthority,
   type DatabaseBlockModel,
+  databaseCellAuthority,
   databaseCellWritable,
+  supportsDatabaseAuthority,
 } from '@blocksuite/affine/model';
 import { Text } from '@blocksuite/affine/store';
 
@@ -157,5 +160,31 @@ export function captureDatabaseTitle(
       db.store.captureSync();
       return text.toString() === next;
     },
+  };
+}
+
+/** Metadata compare-and-set, independent of cell value writes. Call only
+ * after revalidating source and destination permissions. */
+export function captureDatabaseAuthority(
+  db: DatabaseBlockModel,
+  rowId: string,
+  columnId: string,
+  writer: string,
+  canWrite: () => boolean
+) {
+  if (!supportsDatabaseAuthority(db, rowId, columnId)) return;
+  const before = databaseCellAuthority(db, rowId, columnId);
+  const selected = before === writer;
+  const writable = () =>
+    canWrite() &&
+    !db.store.readonly &&
+    supportsDatabaseAuthority(db, rowId, columnId) &&
+    databaseCellAuthority(db, rowId, columnId) === before;
+  return {
+    selected,
+    writable,
+    toggle: () =>
+      writable() &&
+      assignDatabaseAuthority(db, rowId, columnId, selected ? null : writer),
   };
 }

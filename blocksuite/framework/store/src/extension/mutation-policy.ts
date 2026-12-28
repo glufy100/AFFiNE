@@ -12,6 +12,7 @@ export type StoreMutation =
     }
   | { kind: 'delete'; blockId: string }
   | { kind: 'move'; blocks: readonly string[]; parentId: string }
+  | { kind: 'canvas-delete'; elementIds: readonly string[] }
   | { kind: 'history' }
   | { kind: 'restore' };
 

@@ -20,6 +20,7 @@ import {
   changeCellRepresentation,
   inspectCellRepresentation,
 } from './cell-representation';
+import { bindConnectorProperty } from './connector-style-binding';
 import { SessionLog } from './session';
 import { bindCanvasLabel } from './shape-binding';
 import { sheetTool } from './sheets';
@@ -589,5 +590,156 @@ it('binds a native connector with no static displayed label, edits through its d
   connector.liveLabel = undefined;
   expect(renderVector().svg.textContent).not.toContain('private-live');
   expect(connector.labelDisplay).toBe(false);
+  f.session.close();
+});
+
+it('validates connector style writes, transfers real property authority and preserves authored component styles', async () => {
+  const ws = new TestWorkspace({ id: 'w' });
+  ws.meta.initialize();
+  const extensions = getStoreManager().config.init().value.get('store');
+  const destination = ws.createDoc('alias').getStore({ extensions });
+  initDocFromProps(destination);
+  const surface = getSurfaceBlock(destination)!;
+  const a = surface.addElement({
+    type: 'shape',
+    shapeType: 'rect',
+    xywh: '[1000,0,100,50]',
+  });
+  const b = surface.addElement({
+    type: 'shape',
+    shapeType: 'rect',
+    xywh: '[1300,0,100,50]',
+  });
+  const elementId = surface.addElement({
+    type: 'connector',
+    source: { id: a, position: [1, 0.5] },
+    target: { id: b, position: [0, 0.5] },
+    stroke: '#123456',
+    strokeWidth: 2,
+  });
+  const connector = surface.getElementById(elementId);
+  if (!(connector instanceof ConnectorElementModel))
+    throw new Error('Expected connector');
+  const f = fixture(undefined, destination);
+  const binding = {
+    docId: 'alias',
+    elementId,
+    property: 'strokeWidth' as const,
+    action: 'link' as const,
+    sourceDocId: 'source',
+    cell: 'a1',
+  };
+  const draft = await bindConnectorProperty(f.access, binding);
+  expect(draft.preview).toBe(true);
+  expect(f.destMap.has('connector-style:' + elementId + ':strokeWidth')).toBe(
+    false
+  );
+  const apply = (
+    preview: typeof draft,
+    args: Args<'bind_connector_property'> = binding
+  ) =>
+    bindConnectorProperty(f.access, {
+      ...args,
+      preview: false,
+      expectedRevision: preview.revision,
+      expectedSourceRevision: preview.sourceRevision,
+      expectedPreviousSourceRevision: preview.previousSourceRevision,
+    });
+  f.sourceMap.set('A1', '9');
+  await expect(apply(draft)).rejects.toMatchObject({
+    code: 'REVISION_CONFLICT',
+  });
+  await apply(await bindConnectorProperty(f.access, binding));
+  const representation = {
+    kind: 'connector' as const,
+    elementId,
+    property: 'strokeWidth' as const,
+  };
+  await f.apply({ action: 'select_authority', representation });
+  expect(f.sourceMap.get('authority:A1')).toBe(
+    JSON.stringify(['alias', 'connector:' + elementId + ':strokeWidth', 'A1'])
+  );
+  for (const value of [-1, 17, 'red', '=2+2', true])
+    await expect(
+      f.run({ action: 'write', representation, value })
+    ).rejects.toMatchObject({ code: 'CELL_VALIDATION' });
+  const previousRevision = (
+    await inspectCellRepresentation(f.access, {
+      docId: 'alias',
+      representation,
+    })
+  ).revision;
+  await f.apply({ action: 'write', representation, value: 12 });
+  expect(f.sourceMap.get('A1')).toBe('12');
+  expect(
+    (
+      await inspectCellRepresentation(f.access, {
+        docId: 'alias',
+        representation,
+      })
+    ).revision
+  ).toBe(previousRevision);
+  connector.liveStrokeWidth = 12;
+  const list = canvasTool(destination, {
+    name: 'list_canvas',
+    args: { docId: 'alias' },
+  });
+  expect(list).toMatchObject({
+    results: expect.arrayContaining([
+      expect.objectContaining({
+        elementId,
+        displayStrokeWidth: 12,
+        strokeWidth: 2,
+      }),
+    ]),
+  });
+  const portable = exportCanvasComponent(destination, {
+    docId: 'alias',
+    elementIds: [a, b],
+  });
+  expect(portable.operations).toContainEqual(
+    expect.objectContaining({ kind: 'connector', width: 2, stroke: '#123456' })
+  );
+  expect(portable.warnings).toContain(
+    'Live connector styles were reduced to authored styles; references and projected values were omitted.'
+  );
+  const context = vi
+    .spyOn(HTMLCanvasElement.prototype, 'getContext')
+    .mockReturnValue(null);
+  try {
+    expect(
+      vectorDiagram(destination, undefined, new Map()).svg.querySelector(
+        '[stroke-width="12"]'
+      )
+    ).not.toBeNull();
+  } finally {
+    context.mockRestore();
+  }
+  const unlink = {
+    docId: 'alias',
+    elementId,
+    property: 'strokeWidth' as const,
+    action: 'unlink' as const,
+  };
+  await expect(bindConnectorProperty(f.access, unlink)).rejects.toMatchObject({
+    code: 'CELL_LOCKED',
+  });
+  expect(() =>
+    canvasTool(destination, {
+      name: 'update_connector',
+      args: { docId: 'alias', elementId, width: 4 },
+    })
+  ).toThrow('change_cell_representation');
+  await f.apply({ action: 'release_authority', representation });
+  f.denied.add('Doc_Read:source');
+  await expect(bindConnectorProperty(f.access, unlink)).rejects.toMatchObject({
+    code: 'DOCUMENT_UNAVAILABLE',
+  });
+  f.denied.clear();
+  await apply(await bindConnectorProperty(f.access, unlink), unlink);
+  expect(f.destMap.has('connector-style:' + elementId + ':strokeWidth')).toBe(
+    false
+  );
+  expect(connector.strokeWidth).toBe(2);
   f.session.close();
 });

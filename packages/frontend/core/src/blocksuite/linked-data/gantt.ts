@@ -95,7 +95,13 @@ export function renderSchedule(
           ? ''
           : String(normalized)
         : value;
-    const identity = JSON.stringify([sourceKey, rowKey, field, kind]);
+    const identity = JSON.stringify([
+      sourceKey,
+      rowKey,
+      field,
+      kind,
+      source.fieldIdentity?.(rowKey, field),
+    ]);
     const authority = source.authority?.(rowKey, field);
     return html`<input
         aria-label=${label(labels[kind]) + ' · ' + (keyFor.get(rowKey)?.title ?? rowKey)}
@@ -131,7 +137,8 @@ export function renderSchedule(
               if (!input.isConnected) return;
               input.setCustomValidity(label('ganttConflict'));
               input.reportValidity();
-            }
+            },
+            !!source.fieldIdentity
           ).catch(() => {});
         }}
         @blur=${(event: Event) => blurScheduleInput(event.currentTarget as HTMLInputElement)}

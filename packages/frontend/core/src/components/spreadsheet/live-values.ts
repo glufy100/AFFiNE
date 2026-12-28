@@ -1,3 +1,9 @@
+import type { ConnectorStyleField } from '@blocksuite/affine/model';
+export {
+  connectorStyleBindingKey,
+  type ConnectorStyleField,
+  parseConnectorStyleValue,
+} from '@blocksuite/affine/model';
 import type { SheetChart } from './chart-model';
 import type { SheetMap } from './model';
 export type LinkSpec = {
@@ -285,4 +291,41 @@ export function canvasLabelBindings(map: SheetMap) {
     if (!bindings.has(id)) bindings.set(id, { ...binding, kind: 'connector' });
   }
   return bindings;
+}
+
+// Typed properties have independent writer identities and never serialize
+// their derived style or source value into the connector's native props.
+export type ConnectorStyleBinding = {
+  elementId: string;
+  field: ConnectorStyleField;
+  sourceDocId: string;
+  cell: string;
+};
+
+export function connectorStyleBindings(map: SheetMap) {
+  const values = new Map<string, ConnectorStyleBinding>();
+  for (const [key, raw] of map) {
+    const match = /^connector-style:(.+):(strokeWidth|stroke)$/.exec(key);
+    if (!match) continue;
+    try {
+      const value = JSON.parse(raw);
+      if (
+        typeof value?.sourceDocId !== 'string' ||
+        !value.sourceDocId ||
+        typeof value.cell !== 'string' ||
+        !/^[A-Z]{1,3}[1-9][0-9]{0,5}$/.test(value.cell)
+      )
+        continue;
+      values.set(key, {
+        elementId: match[1],
+        field: match[2] as ConnectorStyleField,
+        sourceDocId: value.sourceDocId,
+        cell: value.cell,
+      });
+    } catch {
+      // Malformed references are never executed.
+    }
+    if (values.size >= 100) break;
+  }
+  return values;
 }

@@ -122,6 +122,53 @@ describe('local MCP', () => {
         edit
       )?.permission
     ).toBe('edit');
+    const typed = {
+      docId: 'D',
+      elementId: 'edge',
+      property: 'strokeWidth',
+      action: 'link',
+      sourceDocId: 'S',
+      cell: 'A1',
+    };
+    expect(parseCall('bind_connector_property', typed, read)).toBeUndefined();
+    expect(parseCall('bind_connector_property', typed, edit)?.permission).toBe(
+      'edit'
+    );
+    expect(
+      parseCall(
+        'bind_connector_property',
+        { ...typed, property: 'rotate' },
+        edit
+      )
+    ).toBeUndefined();
+    expect(
+      parseCall(
+        'change_cell_representation',
+        {
+          ...write,
+          representation: {
+            kind: 'connector',
+            elementId: 'edge',
+            property: 'stroke',
+          },
+        },
+        edit
+      )?.permission
+    ).toBe('edit');
+    expect(
+      parseCall(
+        'change_cell_representation',
+        {
+          ...write,
+          representation: {
+            kind: 'shape',
+            elementId: 'edge',
+            property: 'stroke',
+          },
+        },
+        edit
+      )
+    ).toBeUndefined();
     expect(
       parseCall(
         'change_cell_representation',
@@ -137,6 +184,40 @@ describe('local MCP', () => {
           representation: { ...write.representation, writer: 'sheet' },
         },
         edit
+      )
+    ).toBeUndefined();
+  });
+
+  it('exposes synchronized group inspection to read grants and placement to creation grants', () => {
+    const args = {
+      docId: 'D',
+      sourceDocId: 'S',
+      groupId: 'G',
+      bounds: { x: 0, y: 0, width: 300, height: 200 },
+    };
+    expect(
+      parseCall('inspect_canvas_group', { docId: 'S', groupId: 'G' }, read)
+        ?.permission
+    ).toBe('read');
+    expect(
+      parseCall(
+        'inspect_canvas_group_instance',
+        { docId: 'D', blockId: 'I' },
+        read
+      )?.permission
+    ).toBe('read');
+    expect(
+      parseCall('place_canvas_group_instance', args, read)
+    ).toBeUndefined();
+    expect(
+      parseCall('place_canvas_group_instance', args, { ...read, create: true })
+        ?.permission
+    ).toBe('create');
+    expect(
+      parseCall(
+        'place_canvas_group_instance',
+        { ...args, sourceWorkspaceId: 'foreign' },
+        { ...read, create: true, edit: true }
       )
     ).toBeUndefined();
   });

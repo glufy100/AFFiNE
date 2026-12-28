@@ -21,6 +21,7 @@ export function prepareDuplicateReferences(
 ) {
   const blocks: BlockSnapshot[] = [];
   const primitives = new Map<string, Primitive>();
+  const groups = new Set<string>();
   const collect = (block: BlockSnapshot) => {
     if (preparedIds.has(block.id))
       throw new Error('Duplicate snapshot block ID');
@@ -31,6 +32,7 @@ export function prepareDuplicateReferences(
         record(block.props.elements) ?? {}
       )) {
         const element = record(raw);
+        if (element?.type === 'group') groups.add(id);
         if (
           !element ||
           (element.type !== 'shape' && element.type !== 'connector')
@@ -64,6 +66,16 @@ export function prepareDuplicateReferences(
           ? { ...source, docId: targetDocId, blockId: '' }
           : id
             ? { ...source, docId: targetDocId, blockId: id }
+            : null;
+    } else if (block.flavour === 'affine:component-instance') {
+      const source = record(block.props.source);
+      if (
+        source?.docId === snapshot.pageId &&
+        source.workspaceId === snapshot.workspaceId
+      )
+        block.props.source =
+          typeof source.groupId === 'string' && groups.has(source.groupId)
+            ? { ...source, docId: targetDocId }
             : null;
     } else if (block.flavour === 'affine:chart') {
       const chart = record(block.props.linkedChart);

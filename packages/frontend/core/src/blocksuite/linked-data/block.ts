@@ -13,7 +13,12 @@ import { html, nothing } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import type { Subscription } from 'rxjs';
 
-import { renderDatabase, renderSync } from './content';
+import {
+  renderDatabase,
+  renderSync,
+  type TitleDraft,
+  type TitleSaveStatus,
+} from './content';
 import { renderDashboard } from './dashboard';
 import type { Tile } from './dashboard-data';
 import { dashboardSheet, databaseData, tableData } from './dashboard-source';
@@ -53,6 +58,8 @@ const stop = (event: Event) => event.stopPropagation();
 export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
   static override styles = [styles, dashboardStyles, ganttStyles];
   private sourceSub?: Subscription;
+  private readonly titleDrafts = new Map<string, TitleDraft>();
+  private titleSave: TitleSaveStatus = { attempted: false, failed: false };
   private observedPage?: string;
   private access: Access = { status: 'loading' };
   private unwatch?: () => void;
@@ -77,6 +84,8 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
   }
 
   private stopWatching() {
+    this.titleDrafts.clear();
+    this.titleSave = { attempted: false, failed: false };
     this.sourceSub?.unsubscribe();
     this.sourceSub = undefined;
     this.unwatch?.();
@@ -91,6 +100,15 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     if (!id || !services) return;
     this.observedPage = id;
     const setAccess = (access: Access) => {
+      if (
+        access.status !== 'ready' ||
+        (this.access.status === 'ready' &&
+          access.store !== this.access.store) ||
+        !access.editable
+      ) {
+        this.titleDrafts.clear();
+        this.titleSave = { attempted: false, failed: false };
+      }
       this.unwatch?.();
       this.unwatch = undefined;
       this.access = access;
@@ -125,6 +143,14 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
 
   private updateView(changes: Partial<LinkedProps>) {
     if (!this.editable()) return;
+    if (
+      changes.source &&
+      (changes.source.docId !== this.model.props.source?.docId ||
+        changes.source.blockId !== this.model.props.source?.blockId)
+    ) {
+      this.titleDrafts.clear();
+      this.titleSave = { attempted: false, failed: false };
+    }
     this.store.captureSync();
     this.store.updateBlock(this.model, changes);
     this.store.captureSync();
@@ -368,6 +394,9 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
   }
 
   private linked(source: Source) {
+    const services = this.std.getOptional(linkedConfig.identifier);
+    const authorityEnabled =
+      services?.docs.localDatabaseAuthorityEnabled === true;
     const { access } = this;
     if (access.status !== 'ready') return this.message();
     if (this.schedule) {
@@ -396,7 +425,8 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
           ? scheduleDatabase(
               block as DatabaseBlockModel,
               writable,
-              databaseViewWriter(this.store.id, this.model.id)
+              databaseViewWriter(this.store.id, this.model.id),
+              authorityEnabled
             )
           : block?.flavour === 'affine:table'
             ? scheduleTable(block as TableBlockModel, writable)
@@ -497,8 +527,10 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
     // an old selection after changing the source or losing access.
     const writable = () =>
       this.editable() &&
-      this.access === access &&
-      access.editable &&
+      this.access.status === 'ready' &&
+      this.access.store === access.store &&
+      this.access.editable &&
+      this.store.getModelById(this.model.id) === this.model &&
       !access.store.readonly &&
       access.store.getModelById(block.id) === block &&
       this.model.props.source?.docId === access.store.id &&
@@ -524,7 +556,27 @@ export class LinkedDataBlock extends BlockComponent<LinkedDataModel> {
         ${!writable() ? html`<span>${label('readonly')}</span>` : nothing}
       </div>
       ${db && !this.store.readonly ? this.viewTools() : nothing}
-      ${db ? renderDatabase(block as DatabaseBlockModel, this.model.props, writable, authorize, databaseViewWriter(this.store.id, this.model.id)) : renderSync(block, writable)}`;
+      ${
+        db
+          ? renderDatabase(
+              block as DatabaseBlockModel,
+              this.model.props,
+              writable,
+              authorize,
+              databaseViewWriter(this.store.id, this.model.id),
+              this.titleDrafts,
+              this.titleSave,
+              () =>
+                services
+                  ? services.docs.waitForLocalDocumentWrite(
+                      access.store.spaceDoc.guid
+                    )
+                  : Promise.reject(new Error('Source unavailable')),
+              () => this.requestUpdate(),
+              authorityEnabled
+            )
+          : renderSync(block, writable, authorize)
+      }`;
   }
 
   override renderBlock() {

@@ -360,7 +360,7 @@ export class ConnectorElementModel extends GfxPrimitiveElementModel<ConnectorEle
       return true;
     }
 
-    const { mode, strokeWidth, absolutePath: path } = this;
+    const { mode, displayStrokeWidth: strokeWidth, absolutePath: path } = this;
 
     if (path.length === 0) {
       return false;
@@ -597,6 +597,29 @@ export class ConnectorElementModel extends GfxPrimitiveElementModel<ConnectorEle
   // Authorized local projection, never persisted in the document or geometry.
   @local()
   accessor liveLabel: string | undefined = undefined;
+
+  @local()
+  accessor liveStrokeWidth: number | undefined = undefined;
+
+  @local()
+  accessor liveStroke: string | undefined = undefined;
+
+  @local()
+  accessor strokeWidthBound = false;
+
+  @local()
+  accessor strokeBound = false;
+
+  editLiveStrokeWidth?: () => void;
+  editLiveStroke?: () => void;
+
+  get displayStrokeWidth() {
+    return this.liveStrokeWidth ?? this.strokeWidth;
+  }
+
+  get displayStroke() {
+    return this.liveStroke ?? this.stroke;
+  }
 
   editLiveLabel?: () => void;
 

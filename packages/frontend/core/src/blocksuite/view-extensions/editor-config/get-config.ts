@@ -38,8 +38,20 @@ export function getEditorConfigExtension(
           connectorDataBinding({
             label: () => I18n['com.affine.spreadsheet.link.action'](),
             valueLabel: () => I18n['com.affine.spreadsheet.link.edit-value'](),
-            open: (std, connector) =>
-              openShapeBindingDialog(std.store, connector, docs, guard),
+            open: (std, connector, field) =>
+              openShapeBindingDialog(std.store, connector, docs, guard, field),
+            styleLabel: (field, edit) =>
+              I18n[
+                edit
+                  ? 'com.affine.spreadsheet.link.edit-value'
+                  : 'com.affine.spreadsheet.link.action'
+              ]() +
+              ' · ' +
+              I18n[
+                field === 'strokeWidth'
+                  ? 'com.affine.settings.editorSettings.edgeless.connecter.border-thickness'
+                  : 'com.affine.settings.editorSettings.edgeless.connecter.color'
+              ](),
           }),
         ]
       : []),

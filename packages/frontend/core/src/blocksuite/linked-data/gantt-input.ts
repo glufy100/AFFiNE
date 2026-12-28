@@ -67,7 +67,8 @@ export async function commitScheduleInput(
   identity: string,
   allowed: boolean,
   write: (before: string, value: string) => unknown | Promise<unknown>,
-  conflict: () => void
+  conflict: () => void,
+  clearOnRejected = false
 ) {
   const draft = drafts.get(input);
   if (!draft || draft.identity !== identity || draft.pending) return false;
@@ -75,6 +76,10 @@ export async function commitScheduleInput(
   if (!draft.dirty) markScheduleInput(input);
   if (!allowed || draft.raw !== draft.before) {
     cancelScheduleInput(input);
+    if (!allowed && clearOnRejected) {
+      drafts.delete(input);
+      input.value = '';
+    }
     conflict();
     return false;
   }
@@ -94,7 +99,12 @@ export async function commitScheduleInput(
       // must never be overwritten by the earlier operation's completion.
       if (draft.version === version) {
         draft.dirty = false;
-        if (!success || draft.raw !== before) input.value = draft.shown;
+        if (!success && clearOnRejected) {
+          // Authorization may have been revoked while committing. Do not
+          // restore stale source text, even if the input is still mounted.
+          drafts.delete(input);
+          input.value = '';
+        } else if (!success || draft.raw !== before) input.value = draft.shown;
         if (!success) conflict();
       }
     }

@@ -4,7 +4,11 @@ import {
   canonicalCellWritable,
   canvasLabelBindings,
   cellAuthority,
+  connectorStyleBindingKey,
+  connectorStyleBindings,
+  type ConnectorStyleField,
   links,
+  parseConnectorStyleValue,
   setSourceExclusive,
 } from '@affine/core/components/spreadsheet/live-values';
 import {
@@ -51,6 +55,7 @@ type Target = {
   writer: string;
   canonical: boolean;
   locked?: boolean;
+  styleField?: ConnectorStyleField;
 };
 
 function fail(message: string, code = 'INVALID_SOURCE'): never {
@@ -88,6 +93,31 @@ export function resolveRepresentation(
     const element = getSurfaceBlock(store)?.getElementById(
       representation.elementId
     );
+    if (
+      representation.kind === 'connector' &&
+      representation.property &&
+      representation.property !== 'label'
+    ) {
+      const field = representation.property;
+      const binding = connectorStyleBindings(map).get(
+        connectorStyleBindingKey(representation.elementId, field)
+      );
+      if (!(element instanceof ConnectorElementModel) || !binding)
+        fail('Choose an existing bound connector property.', 'INVALID_TARGET');
+      const cell = normalizedCell(binding.cell);
+      return {
+        sourceDocId: binding.sourceDocId,
+        cell,
+        writer: JSON.stringify([
+          store.id,
+          'connector:' + element.id + ':' + field,
+          cell,
+        ]),
+        canonical: false,
+        locked: element.isLocked(),
+        styleField: field,
+      };
+    }
     const binding = canvasLabelBindings(map).get(representation.elementId);
     const kind = representation.kind;
     if (
@@ -354,6 +384,15 @@ export async function changeCellRepresentation(
           'CELL_LOCKED'
         );
       const value = args.value === undefined ? undefined : String(args.value);
+      if (
+        value !== undefined &&
+        target.styleField &&
+        parseConnectorStyleValue(target.styleField, value) === undefined
+      )
+        fail(
+          'The literal is not a valid connector property value.',
+          'CELL_VALIDATION'
+        );
       if (value !== undefined && !canonicalCellWritable(map, cell, writer))
         fail('Another representation owns this cell.', 'CELL_LOCKED');
       if (

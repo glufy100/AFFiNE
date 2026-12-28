@@ -1,3 +1,8 @@
+import {
+  ComponentInstanceModel,
+  validComponentSource,
+} from '@affine/core/blocksuite/group-instance/model';
+import { inspectGroup } from '@affine/core/blocksuite/group-instance/projection';
 import { accepts } from '@affine/core/blocksuite/linked-data/data';
 import type {
   LinkedDataModel,
@@ -24,6 +29,8 @@ type Reference = {
   target?: string;
   blocks?: string[];
   view?: LinkedProps;
+  component?: boolean;
+  componentGroupId?: string;
 };
 
 function references(store: Store) {
@@ -67,6 +74,15 @@ function references(store: Store) {
         target:
           source?.workspaceId === store.workspace.id ? source.docId : undefined,
       });
+    } else if (block instanceof ComponentInstanceModel) {
+      const source = block.props.source;
+      const valid = validComponentSource(source, store.workspace.id);
+      refs.push({
+        blockId: block.id,
+        component: true,
+        target: valid ? source.docId : undefined,
+        componentGroupId: valid ? source.groupId : undefined,
+      });
     } else if (block.flavour === 'affine:database') {
       const { cells } = (block as DatabaseBlockModel).props;
       for (const [rowId, row] of Object.entries(cells)) {
@@ -81,6 +97,10 @@ function references(store: Store) {
 }
 
 function resolves(store: Store, ref: Reference) {
+  if (ref.component)
+    return (
+      !!ref.componentGroupId && !!inspectGroup(store, ref.componentGroupId)
+    );
   const view = ref.view;
   if (!view)
     return (
@@ -100,7 +120,11 @@ function resolves(store: Store, ref: Reference) {
   );
 }
 
-export async function checkReferences(access: Access, refs: Reference[]) {
+export async function checkReferences(
+  access: Access,
+  refs: Reference[],
+  componentSources?: Set<string>
+) {
   const byPage = new Map<string, Reference[]>();
   for (const ref of refs) {
     const key = typeof ref.target === 'string' ? ref.target : '';
@@ -115,10 +139,12 @@ export async function checkReferences(access: Access, refs: Reference[]) {
     let missing = group;
     let inaccessible = false;
     try {
-      if (id)
+      if (id) {
         missing = await withPage(access, id, store =>
           group.filter(ref => !resolves(store, ref))
         );
+        if (group.some(ref => ref.component)) componentSources?.add(id);
+      }
     } catch (error) {
       if (!(error instanceof McpError) || error.code !== 'DOCUMENT_UNAVAILABLE')
         throw error;
@@ -130,7 +156,7 @@ export async function checkReferences(access: Access, refs: Reference[]) {
       );
       access.check();
     }
-    for (const { blockId, rowId, columnId, view } of missing) {
+    for (const { blockId, rowId, columnId, view, component } of missing) {
       if (inaccessible || (!id && view?.source)) {
         findings.push({ ...inaccessibleSource(), blockId, rowId, columnId });
         continue;
@@ -139,12 +165,20 @@ export async function checkReferences(access: Access, refs: Reference[]) {
         blockId,
         rowId,
         columnId,
-        code: view ? 'BROKEN_VIEW' : 'BROKEN_REFERENCE',
+        code: component
+          ? 'BROKEN_COMPONENT'
+          : view
+            ? 'BROKEN_VIEW'
+            : 'BROKEN_REFERENCE',
         severity: 'warning',
-        message: view
-          ? 'Linked source unavailable.'
-          : 'Referenced page or block unavailable.',
-        evidence: { origin: view?.kind ?? 'mention' },
+        message: component
+          ? 'Linked group missing or unsupported.'
+          : view
+            ? 'Linked source unavailable.'
+            : 'Referenced page or block unavailable.',
+        evidence: {
+          origin: component ? 'component' : (view?.kind ?? 'mention'),
+        },
         action: 'Check the original link and access before replacing it.',
       });
     }
@@ -190,6 +224,7 @@ export async function auditScope(access: Access, args: Args<'audit_document'>) {
         'AUDIT_LIMIT'
       );
   }
+  const componentSources = new Set<string>();
   for (const docId of ids) {
     checkBudget();
     try {
@@ -205,7 +240,7 @@ export async function auditScope(access: Access, args: Args<'audit_document'>) {
           findings: [...local.findings, ...rules.inspect(store, map)],
         };
       });
-      const broken = await checkReferences(access, data.refs);
+      const broken = await checkReferences(access, data.refs, componentSources);
       pages.set(docId, { title: data.title, revision: data.revision });
       for (const finding of [...data.findings, ...broken])
         entries.push({ docId, finding });
@@ -232,7 +267,7 @@ export async function auditScope(access: Access, args: Args<'audit_document'>) {
     });
   }
   checkBudget();
-  await verifyRead(access, pages.keys());
+  await verifyRead(access, new Set([...pages.keys(), ...componentSources]));
   const { offset = 0, limit = 200 } = args;
   const findings = entries
     .slice(offset, offset + limit)

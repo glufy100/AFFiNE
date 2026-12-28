@@ -31,17 +31,7 @@ export class TableClipboardController implements ReactiveController {
     const jsonResult: JsonAreaData = area.map(row =>
       row.cells.map(cell => cell.stringValue$.value ?? '')
     );
-    if (
-      isCut &&
-      area.some(row =>
-        row.cells.some(cell =>
-          cell.view.manager.dataSource.cellReadonlyGet(
-            cell.rowId,
-            cell.propertyId
-          )
-        )
-      )
-    )
+    if (isCut && area.some(row => row.cells.some(cell => cell.readonly$.value)))
       return;
     if (isCut) {
       const deleteRows: string[] = [];
@@ -318,14 +308,7 @@ function pasteToCells(
         targetRange.column.start + j
       );
       const cell = target?.cell$.value;
-      if (
-        cell &&
-        cell.view.manager.dataSource.cellReadonlyGet(
-          cell.rowId,
-          cell.propertyId
-        )
-      )
-        return;
+      if (cell && cell.readonly$.value) return;
     }
   }
 

@@ -49,6 +49,9 @@ function check(store: Store, mutation: StoreMutation): string | undefined {
   };
 
   switch (mutation.kind) {
+    case 'canvas-delete':
+      // Actual database block deletions still run their own tree preflight.
+      return undefined;
     case 'delete':
       return protects(mutation.blockId) ? reason : undefined;
     case 'move':

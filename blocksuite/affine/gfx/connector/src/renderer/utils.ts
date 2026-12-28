@@ -1,6 +1,6 @@
 import type { RoughCanvas } from '@blocksuite/affine-block-surface';
 import {
-  type ConnectorElementModel,
+  ConnectorElementModel,
   ConnectorMode,
   type LocalConnectorElementModel,
 } from '@blocksuite/affine-model';
@@ -122,7 +122,11 @@ export function getArrowOptions(
   model: ConnectorElementModel | LocalConnectorElementModel,
   strokeColor: string
 ) {
-  const { seed, mode, rough, roughness, strokeWidth, path } = model;
+  const { seed, mode, rough, roughness, path } = model;
+  const strokeWidth =
+    model instanceof ConnectorElementModel
+      ? model.displayStrokeWidth
+      : model.strokeWidth;
 
   return {
     end,

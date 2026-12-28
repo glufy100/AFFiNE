@@ -23,6 +23,18 @@ export function databaseViewWriter(docId: string, blockId: string) {
   return JSON.stringify([docId, blockId]);
 }
 
+export function nativeDatabaseViewWriter(
+  docId: string,
+  blockId: string,
+  viewId: string
+) {
+  return JSON.stringify([docId, blockId, 'native-view', viewId]);
+}
+
+export function databaseDetailWriter(docId: string, blockId: string) {
+  return JSON.stringify([docId, blockId, 'native-detail']);
+}
+
 function documentMap(doc: Doc) {
   if (!doc?.share.has(databaseAuthorityMapKey)) return;
   return doc.getMap<string>(databaseAuthorityMapKey);
@@ -100,7 +112,11 @@ export function assignDatabaseAuthority(
 ) {
   if (model.store.readonly || model.store.getModelById(model.id) !== model)
     return false;
-  if (writer !== null && !supportsDatabaseAuthority(model, rowId, columnId))
+  if (
+    writer !== null &&
+    (!supportsDatabaseAuthority(model, rowId, columnId) ||
+      !writerCurrent(model, writer))
+  )
     return false;
   const key = databaseCellKey(model.id, rowId, columnId);
   const doc = model.store.spaceDoc;
@@ -119,6 +135,20 @@ export function databaseCellAuthority(
   return authorityMap(model)?.get(databaseCellKey(model.id, rowId, columnId));
 }
 
+function writerCurrent(model: DatabaseBlockModel, writer: string) {
+  try {
+    const value: unknown = JSON.parse(writer);
+    if (!Array.isArray(value) || value[2] !== 'native-view') return true;
+    return (
+      value[0] === model.store.id &&
+      value[1] === model.id &&
+      model.props.views.some(view => view.id === value[3])
+    );
+  } catch {
+    return true;
+  }
+}
+
 export function databaseCellWritable(
   model: DatabaseBlockModel,
   rowId: string,
@@ -126,7 +156,10 @@ export function databaseCellWritable(
   writer = 'database'
 ) {
   const authority = databaseCellAuthority(model, rowId, columnId);
-  return authority === undefined || authority === writer;
+  return (
+    writerCurrent(model, writer) &&
+    (authority === undefined || authority === writer)
+  );
 }
 
 export function hasDatabaseAuthority(

@@ -8,6 +8,8 @@ import { I18n } from '@affine/i18n';
 import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
   ConnectorElementModel,
+  connectorStyleBindingKey,
+  type ConnectorStyleField,
   type ShapeElementModel,
 } from '@blocksuite/affine/model';
 import type { Store } from '@blocksuite/affine/store';
@@ -17,6 +19,7 @@ import {
   canvasLabelBindingKey,
   canvasLabelBindings,
   cellAuthority,
+  connectorStyleBindings,
 } from './live-values';
 import { coordinates } from './model';
 import { editSheet } from './sheet-history';
@@ -25,7 +28,8 @@ export function openShapeBindingDialog(
   store: Store,
   shape: ShapeElementModel | ConnectorElementModel,
   docs: DocsService,
-  guard: GuardService
+  guard: GuardService,
+  fieldKind?: ConnectorStyleField
 ) {
   const currentShape = () =>
     !store.readonly &&
@@ -37,15 +41,26 @@ export function openShapeBindingDialog(
       ? spreadsheetMap(store.spaceDoc)
       : undefined;
   const kind = shape instanceof ConnectorElementModel ? 'connector' : 'shape';
-  const key = canvasLabelBindingKey(kind, shape.id);
+  const key = fieldKind
+    ? connectorStyleBindingKey(shape.id, fieldKind)
+    : canvasLabelBindingKey(kind, shape.id);
+  const view = kind + ':' + shape.id + (fieldKind ? ':' + fieldKind : '');
   const initialMap = existingMap();
   const before = initialMap?.get(key);
-  const binding = initialMap
-    ? canvasLabelBindings(initialMap).get(shape.id)
-    : undefined;
+  const labelBinding =
+    !fieldKind && initialMap
+      ? canvasLabelBindings(initialMap).get(shape.id)
+      : undefined;
+  const binding =
+    fieldKind && initialMap
+      ? connectorStyleBindings(initialMap).get(key)
+      : labelBinding || undefined;
   // Ambiguous or malformed imported metadata should be reported by audit,
   // never silently rebound over another representation's identity.
-  if ((binding && binding.kind !== kind) || (before !== undefined && !binding))
+  if (
+    (labelBinding && labelBinding.kind !== kind) ||
+    (before !== undefined && !binding)
+  )
     return;
   const dialog = document.createElement('dialog');
   dialog.className = 'spreadsheet-chart-dialog';
@@ -84,13 +99,15 @@ export function openShapeBindingDialog(
     I18n['com.affine.spreadsheet.link.prefix'](),
     document.createElement('input')
   );
-  prefix.value = binding?.prefix ?? '';
+  prefix.value = labelBinding ? (labelBinding.prefix ?? '') : '';
+  if (fieldKind) prefix.closest('label')?.setAttribute('hidden', '');
   prefix.maxLength = 200;
   const suffix = field(
     I18n['com.affine.spreadsheet.link.suffix'](),
     document.createElement('input')
   );
-  suffix.value = binding?.suffix ?? '';
+  suffix.value = labelBinding ? (labelBinding.suffix ?? '') : '';
+  if (fieldKind) suffix.closest('label')?.setAttribute('hidden', '');
   suffix.maxLength = 200;
   const status = document.createElement('p');
   status.className = 'spreadsheet-chart-status';
@@ -216,8 +233,7 @@ export function openShapeBindingDialog(
     const next = {
       sourceDocId: sourceId,
       cell: cellId,
-      prefix: prefix.value,
-      suffix: suffix.value,
+      ...(!fieldKind ? { prefix: prefix.value, suffix: suffix.value } : {}),
     };
     busy = true;
     apply.disabled = true;
@@ -274,7 +290,7 @@ export function openShapeBindingDialog(
           if (
             canonical.spaceDoc.share.has(spreadsheetKey) &&
             cellAuthority(spreadsheetMap(canonical.spaceDoc), binding.cell) ===
-              JSON.stringify([store.id, kind + ':' + shape.id, binding.cell])
+              JSON.stringify([store.id, view, binding.cell])
           ) {
             status.textContent =
               I18n['com.affine.spreadsheet.link.release-authority']();
@@ -285,7 +301,13 @@ export function openShapeBindingDialog(
         }
       }
       const map = spreadsheetMap(store.spaceDoc);
-      if (!remove && !before && canvasLabelBindings(map).size >= 100)
+      if (
+        !remove &&
+        !before &&
+        (fieldKind
+          ? connectorStyleBindings(map).size
+          : canvasLabelBindings(map).size) >= 100
+      )
         throw new Error('Too many linked labels');
       const change = () => {
         if (remove) map.delete(key);

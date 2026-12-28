@@ -1,6 +1,7 @@
 import { notify } from '@affine/component';
 import { chartBlockFlavour } from '@affine/core/blocksuite/chart/model';
 import { defaultTableChart } from '@affine/core/blocksuite/chart/table-source';
+import { openDatabaseAuthorityDialog } from '@affine/core/blocksuite/linked-data/database-authority-dialog';
 import { label } from '@affine/core/blocksuite/linked-data/labels';
 import { linkDatabase } from '@affine/core/blocksuite/linked-data/model';
 import {
@@ -8,7 +9,9 @@ import {
   type UseSharingUrl,
 } from '@affine/core/components/hooks/affine/use-share-url';
 import { ServerService } from '@affine/core/modules/cloud';
+import { DocsService } from '@affine/core/modules/doc';
 import { EditorService } from '@affine/core/modules/editor';
+import { GuardService } from '@affine/core/modules/permissions';
 import { copyLinkToBlockStdScopeClipboard } from '@affine/core/utils/clipboard';
 import { I18n } from '@affine/i18n';
 import { track } from '@affine/track';
@@ -47,6 +50,18 @@ export function createDatabaseOptionsConfig(framework: FrameworkProvider) {
             select: () => linkDatabase(model, layout),
           })
         ),
+        menu.action({
+          name: I18n['com.affine.spreadsheet.source-exclusive'](),
+          hide: () =>
+            model.store.readonly ||
+            !framework.get(DocsService).localDatabaseAuthorityEnabled,
+          select: () => {
+            void openDatabaseAuthorityDialog(model, {
+              docs: framework.get(DocsService),
+              guard: framework.get(GuardService),
+            }).catch(error => notify.error({ title: String(error) }));
+          },
+        }),
         createCopyLinkToBlockMenuItem(framework, model),
         menu.action({
           name: I18n['com.affine.spreadsheet.chart.create'](),

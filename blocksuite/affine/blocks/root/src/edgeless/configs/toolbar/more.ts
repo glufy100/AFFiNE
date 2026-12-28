@@ -319,6 +319,7 @@ export const moreActions = [
             if (title === null) return;
 
             const clonedModels = getSortedCloneElements(models);
+            if (!edgeless.service.crud.canDeleteElements(clonedModels)) return;
             const linkedDoc = createLinkedDocFromEdgelessElements(
               ctx.host,
               clonedModels,
@@ -386,7 +387,7 @@ export const moreActions = [
 
       ctx.store.captureSync();
 
-      deleteElements(edgeless, models);
+      if (!deleteElements(edgeless, models)) return;
 
       // Clears
       ctx.select('surface');

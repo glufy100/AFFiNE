@@ -1,10 +1,15 @@
-import type {
-  ConnectorElementModel,
-  SurfaceElementModelMap,
+import {
+  canvasBindingStorageKey,
+  type ConnectorElementModel,
+  connectorStyleBindingKey,
+  type SurfaceElementModelMap,
 } from '@blocksuite/affine-model';
 import { DisposableGroup } from '@blocksuite/global/disposable';
 import type { SurfaceBlockProps } from '@blocksuite/std/gfx';
-import { SurfaceBlockModel as BaseSurfaceModel } from '@blocksuite/std/gfx';
+import {
+  isGfxGroupCompatibleModel,
+  SurfaceBlockModel as BaseSurfaceModel,
+} from '@blocksuite/std/gfx';
 import { BlockSchemaExtension, defineBlockSchema } from '@blocksuite/store';
 import * as Y from 'yjs';
 
@@ -26,6 +31,7 @@ export const SurfaceBlockSchema = defineBlockSchema({
       'affine:image',
       'affine:bookmark',
       'affine:chart',
+      'affine:component-instance',
       'affine:attachment',
       'affine:embed-*',
       'affine:edgeless-text',
@@ -214,6 +220,70 @@ export class SurfaceBlockModel extends BaseSurfaceModel {
     });
 
     return connectors;
+  }
+
+  deletionClosure(ids: readonly string[]) {
+    const closure = new Set<string>();
+    const stack = [...ids];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (closure.has(id)) continue;
+      closure.add(id);
+      const model = this.getElementById(id) ?? this.store.getModelById(id);
+      if (model && isGfxGroupCompatibleModel(model)) {
+        stack.push(...model.childIds);
+      }
+      stack.push(...this.getConnectors(id).map(connector => connector.id));
+    }
+    return [...closure];
+  }
+
+  checkDeletion(ids: readonly string[]) {
+    const elementIds = this.deletionClosure(ids);
+    const reason = this.store.checkMutation({
+      kind: 'canvas-delete',
+      elementIds,
+    });
+    if (reason) return reason;
+    for (const blockId of elementIds) {
+      if (!this.store.hasBlock(blockId)) continue;
+      const blocked = this.store.checkMutation({ kind: 'delete', blockId });
+      if (blocked) return blocked;
+    }
+    return undefined;
+  }
+
+  override updateElement<T extends object = Record<string, unknown>>(
+    id: string,
+    props: Partial<T>
+  ) {
+    if (
+      this.store.spaceDoc.share.has(canvasBindingStorageKey) &&
+      this.getElementById(id)?.type === 'connector'
+    ) {
+      const map = this.store.spaceDoc.getMap(canvasBindingStorageKey);
+      if (
+        ['strokeWidth', 'stroke'].some(
+          field =>
+            field in props &&
+            map.has(
+              connectorStyleBindingKey(id, field as 'strokeWidth' | 'stroke')
+            )
+        )
+      )
+        throw new Error('Edit the linked connector style at its source.');
+    }
+    super.updateElement(id, props);
+  }
+
+  override canRemoveEmptyGroup(id: string) {
+    return !this.checkDeletion([id]);
+  }
+
+  override deleteElement(id: string) {
+    const reason = this.checkDeletion([id]);
+    if (reason) throw new Error(reason);
+    super.deleteElement(id);
   }
 
   override getElementsByType<K extends keyof SurfaceElementModelMap>(

@@ -1,18 +1,20 @@
-import type { SurfaceElementModelMap } from '@blocksuite/affine-model';
-import { EditPropsStore } from '@blocksuite/affine-shared/services';
+import {
+  canvasBindingStorageKey,
+  connectorStyleBindingKey,
+  type SurfaceElementModelMap,
+} from '@blocksuite/affine-model';
+import {
+  EditPropsStore,
+  NotificationProvider,
+} from '@blocksuite/affine-shared/services';
 import { type Container, createIdentifier } from '@blocksuite/global/di';
 import { type BlockStdScope, StdIdentifier } from '@blocksuite/std';
-import {
-  GfxBlockElementModel,
-  GfxControllerIdentifier,
-  type GfxModel,
-  isGfxGroupCompatibleModel,
-} from '@blocksuite/std/gfx';
+import { GfxControllerIdentifier, type GfxModel } from '@blocksuite/std/gfx';
 import { type BlockModel, Extension } from '@blocksuite/store';
 
 import type { SurfaceBlockModel } from '../surface-model';
 import { getLastPropsKey } from '../utils/get-last-props-key';
-import { isConnectable, isNoteBlock } from './query';
+import { isNoteBlock } from './query';
 
 export const EdgelessCRUDIdentifier = createIdentifier<EdgelessCRUDExtension>(
   'AffineEdgelessCrudService'
@@ -36,32 +38,38 @@ export class EdgelessCRUDExtension extends Extension {
     return this._gfx.surface as SurfaceBlockModel | null;
   }
 
+  canDeleteElements(elements: GfxModel[]) {
+    const surface = this._surface;
+    if (!surface) return false;
+    const reason = surface.checkDeletion(elements.map(element => element.id));
+    if (reason) {
+      this.std.getOptional(NotificationProvider)?.toast(reason);
+      return false;
+    }
+    return true;
+  }
+
+  // Batch preflight before any write, including nested group descendants
+  // and connectors incident on any selected or nested element.
   deleteElements = (elements: GfxModel[]) => {
     const surface = this._surface;
-    if (!surface) {
-      console.error('surface is not initialized');
-      return;
-    }
-
-    const gfx = this.std.get(GfxControllerIdentifier);
-    const set = new Set(elements);
-    elements.forEach(element => {
-      if (isConnectable(element)) {
-        const connectors = surface.getConnectors(element.id);
-        connectors.forEach(connector => set.add(connector));
-      }
-    });
-
-    set.forEach(element => {
-      if (isNoteBlock(element)) {
-        const children = gfx.doc.root?.children ?? [];
-        if (children.length > 1) {
-          gfx.doc.deleteBlock(element);
+    if (!surface) return false;
+    const ids = surface.deletionClosure(elements.map(element => element.id));
+    if (!this.canDeleteElements(elements)) return false;
+    const gfx = this._gfx;
+    this.std.store.transact(() => {
+      for (const id of ids) {
+        const element = this.getElementById(id);
+        if (!element) continue;
+        if (isNoteBlock(element)) {
+          const children = gfx.doc.root?.children ?? [];
+          if (children.length > 1) gfx.doc.deleteBlock(element);
+        } else {
+          gfx.deleteElement(id);
         }
-      } else {
-        gfx.deleteElement(element.id);
       }
     });
+    return true;
   };
 
   addBlock = (
@@ -120,6 +128,17 @@ export class EdgelessCRUDExtension extends Extension {
 
     const element = this._surface.getElementById(id);
     if (element) {
+      if (this.std.store.spaceDoc.share.has(canvasBindingStorageKey)) {
+        const map = this.std.store.spaceDoc.getMap(canvasBindingStorageKey);
+        if (
+          element.type === 'connector' &&
+          (['strokeWidth', 'stroke'] as const).some(
+            field =>
+              field in props && map.has(connectorStyleBindingKey(id, field))
+          )
+        )
+          return;
+      }
       const key = getLastPropsKey(element.type, {
         ...element.yMap.toJSON(),
         ...props,
@@ -159,23 +178,7 @@ export class EdgelessCRUDExtension extends Extension {
   }
 
   removeElement(id: string | GfxModel) {
-    id = typeof id === 'string' ? id : id.id;
-
-    const el = this.getElementById(id);
-    if (isGfxGroupCompatibleModel(el)) {
-      el.childIds.forEach(childId => {
-        this.removeElement(childId);
-      });
-    }
-
-    if (el instanceof GfxBlockElementModel) {
-      this.std.store.deleteBlock(el);
-      return;
-    }
-
-    if (this._surface?.hasElementById(id)) {
-      this._surface.deleteElement(id);
-      return;
-    }
+    const element = typeof id === 'string' ? this.getElementById(id) : id;
+    return element ? this.deleteElements([element]) : false;
   }
 }

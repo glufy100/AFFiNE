@@ -8,8 +8,9 @@ import type {
 } from '@blocksuite/affine/model';
 import { type Store, Text } from '@blocksuite/affine/store';
 
-import { displayValue, patchText } from './data';
+import { displayValue } from './data';
 import {
+  captureDatabaseAuthority,
   captureDatabaseProperty,
   captureDatabaseTitle,
 } from './database-write';
@@ -21,11 +22,13 @@ import {
 } from './gantt-data';
 import { label } from './labels';
 import type { LinkedDataModel } from './model';
+import { captureSyncCell } from './sync-write';
 
 export function scheduleDatabase(
   db: DatabaseBlockModel,
   canWrite: () => boolean,
-  writer = 'database'
+  writer = 'database',
+  enableAuthority = false
 ): ScheduleSource {
   const data = new DatabaseBlockDataSource(db);
   const columns = db.props.columns.filter(
@@ -53,6 +56,10 @@ export function scheduleDatabase(
           writer,
           data
         ).writable();
+  const authorityCaptures = new Map<
+    string,
+    NonNullable<ReturnType<typeof captureDatabaseAuthority>>
+  >();
   const fields = [
     { id: 'title', name: label('title') },
     ...columns.map(c => ({ id: c.id, name: c.name })),
@@ -64,6 +71,26 @@ export function scheduleDatabase(
       values: new Map(fields.map(f => [f.id, get(row.id, f.id)])),
     })),
     canWrite: writable,
+    authority(row, field) {
+      if (
+        !enableAuthority ||
+        !columns.some(
+          column =>
+            column.id === field &&
+            ['number', 'date', 'progress'].includes(column.type)
+        )
+      )
+        return;
+      const edit = captureDatabaseAuthority(db, row, field, writer, canWrite);
+      if (!edit) return;
+      authorityCaptures.set(JSON.stringify([row, field]), edit);
+      return { selected: edit.selected, editable: edit.writable() };
+    },
+    toggleAuthority(row, field) {
+      return (
+        authorityCaptures.get(JSON.stringify([row, field]))?.toggle() ?? false
+      );
+    },
     add: canWrite()
       ? fields => {
           if (!canWrite() || db.store.readonly) return;
@@ -141,28 +168,40 @@ export function scheduleTable(
       id: c.columnId,
       name: get(header?.rowId ?? '', c.columnId) || c.columnId,
     }));
-  const writable = (row: string, field: string) =>
-    canWrite() &&
-    row !== header?.rowId &&
-    !!table.props.rows[row] &&
-    !!table.props.columns[field];
+  // Capture stable native cell identities at rendering time, before a
+  // deferred authorization request or a reactive update can replace them.
+  const edits = new Map(
+    body.map(r => [
+      r.rowId,
+      new Map(
+        fields.map(f => [
+          f.id,
+          captureSyncCell(
+            table,
+            r.rowId,
+            f.id,
+            () => canWrite() && rowIsBody(r.rowId)
+          ),
+        ])
+      ),
+    ])
+  );
+  function rowIsBody(row: string) {
+    return Object.values(table.props.rows).sort(order)[0]?.rowId !== row;
+  }
+  const edit = (row: string, field: string) => edits.get(row)?.get(field);
   return {
     fields,
     rows: body.map(r => ({
       key: r.rowId,
-      values: new Map(fields.map(f => [f.id, get(r.rowId, f.id)])),
+      values: new Map(
+        fields.map(f => [f.id, edit(r.rowId, f.id)?.value ?? ''])
+      ),
     })),
-    canWrite: writable,
-    write(row, field, before, value) {
-      if (!writable(row, field) || get(row, field) !== before) return false;
-      const key = row + ':' + field;
-      table.store.captureSync();
-      const text = table.props.cells[key]?.text;
-      if (text) patchText(text, before, value);
-      else table.props.cells[key] = { text: new Text(value) };
-      table.store.captureSync();
-      return true;
-    },
+    canWrite: (row, field) => edit(row, field)?.writable() ?? false,
+    fieldIdentity: (row, field) => edit(row, field)?.identity,
+    write: (row, field, before, value) =>
+      edit(row, field)?.write(before, value) ?? false,
   };
 }
 

@@ -251,6 +251,29 @@ export function vectorDiagram(
     box: Box
   ): number {
     const { x, y, width, height } = box;
+    if (block.flavour === 'affine:component-instance') {
+      // Detached export does not acquire the canonical group. This
+      // deliberately never rasterizes a cached private source projection.
+      append(parent, 'rect', {
+        ...box,
+        fill: '#f8fafc',
+        stroke: '#94a3b8',
+        rx: 5,
+      });
+      append(
+        parent,
+        'text',
+        {
+          x: x + 12,
+          y: y + Math.min(height - 2, 24),
+          fill: ink,
+          'font-size': 12,
+        },
+        'Linked component (reference)'
+      );
+      warnings.push({ elementId: block.id, code: 'COMPONENT_REFERENCE_ONLY' });
+      return height;
+    }
     if (block.flavour === linkedDataFlavour) {
       const view = block as LinkedDataModel;
       const { source } = view.props;
@@ -653,12 +676,17 @@ export function vectorDiagram(
       el.mode === ConnectorMode.Curve ? getBezierParameters(path) : null;
     const points = (curve ?? path).map(p => [p[0], p[1]]);
     const last = points.length - 1;
-    const len = el.arrowSize ?? el.strokeWidth * 7.5;
+    const len = el.arrowSize ?? el.displayStrokeWidth * 7.5;
     for (const [x, y] of points) include(x, y);
     if (crop) {
       // A viewBox clips pixels only. Drop unrelated paths and their text from
       // the file itself, including on very wide diagrams.
-      const pad = Math.max(2 * len, el.strokeWidth, labelWidth, labelHeight);
+      const pad = Math.max(
+        2 * len,
+        el.displayStrokeWidth,
+        labelWidth,
+        labelHeight
+      );
       if (
         points.every(([x]) => x + pad < crop.x) ||
         points.every(([x]) => x - pad > crop.x + crop.width) ||
@@ -667,12 +695,12 @@ export function vectorDiagram(
       )
         continue;
     }
-    const stroke = color(el.stroke, '#475569');
+    const stroke = color(el.displayStroke, '#475569');
     const group = append(edges, 'g', { 'data-element-id': el.id });
     const style = {
       stroke,
       fill: 'none',
-      'stroke-width': el.strokeWidth,
+      'stroke-width': el.displayStrokeWidth,
       'stroke-linejoin': 'round',
     };
     append(group, 'path', {
@@ -690,7 +718,7 @@ export function vectorDiagram(
             points.slice(1).join(' '),
       ...style,
       'stroke-dasharray': el.dotted
-        ? `1 ${Math.max(4, el.strokeWidth * 2)}`
+        ? `1 ${Math.max(4, el.displayStrokeWidth * 2)}`
         : el.strokeStyle === 'dash'
           ? '12 12'
           : 'none',
