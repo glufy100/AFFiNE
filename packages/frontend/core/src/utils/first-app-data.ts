@@ -65,10 +65,13 @@ export async function buildShowcaseWorkspace(
         const { installWorkshop, introduceWorkshop, prepareWorkshop } =
           await import('./editor-workshop');
         await prepareWorkshop();
+        const { prepareWorkshopCover } = await import('./workshop-cover');
+        const coverId = await prepareWorkshopCover(workspace);
         const id = installWorkshop(
           docsService,
           firstFolderNode,
-          workspace.scope.get(WorkspaceLocalState)
+          workspace.scope.get(WorkspaceLocalState),
+          coverId
         );
         defaultDocId = id;
         await introduceWorkshop(docsService, defaultDoc.id, id, 'welcome');

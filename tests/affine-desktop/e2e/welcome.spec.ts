@@ -15,7 +15,7 @@ test('a fresh desktop profile opens a hands-on guide with three connected modes'
     note.locator('affine-columns').first().locator('affine-column')
   ).toHaveCount(3);
   await expect(note.locator('affine-database')).toContainText(/Snacks|Goûter/);
-  await expect(note.locator('affine-linked-data')).toHaveCount(3);
+  await expect(note.locator('affine-linked-data')).toHaveCount(5);
   await expect(note.locator('affine-action-button')).toHaveCount(2);
   await page.screenshot({
     path: info.outputPath('welcome-note.png'),
@@ -48,7 +48,7 @@ test('a fresh desktop profile opens a hands-on guide with three connected modes'
   await expect(canvas.getByRole('group', { name: chartName })).toContainText(
     '24'
   );
-  await expect(canvas.locator('affine-linked-data')).toContainText(
+  await expect(canvas.locator('affine-linked-data').first()).toContainText(
     /Budget|budget/
   );
   // Real editable models, not decorative screenshots.
@@ -60,14 +60,16 @@ test('a fresh desktop profile opens a hands-on guide with three connected modes'
   expect(
     shapes.filter((type: string) => type === 'shape').length
   ).toBeGreaterThanOrEqual(10);
-  expect(shapes.filter((type: string) => type === 'connector')).toHaveLength(2);
+  expect(shapes.filter((type: string) => type === 'connector')).toHaveLength(7);
+  expect(shapes).toContain('group');
+  await expect(canvas.locator('.spreadsheet-canvas-card')).toBeVisible();
   expect(shapes.filter((type: string) => type === 'brush')).toHaveLength(4);
   // The initial camera must fit the whole board, not the hidden page note.
   await expect
     .poll(async () =>
       canvas.evaluate(el => {
         const b = (el as any).gfx.viewport.viewportBounds;
-        return b.x <= 0 && b.y <= 0 && b.x + b.w >= 1200 && b.y + b.h >= 870;
+        return b.x <= 0 && b.y <= 0 && b.x + b.w >= 1200 && b.y + b.h >= 1232;
       })
     )
     .toBe(true);

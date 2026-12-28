@@ -8952,7 +8952,7 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workbench.tab.page-menu-open"](): string;
     /**
-      * `Edit a budget row here: the original database and its dashboard in Note update immediately.`
+      * `Same records, new view`
       */
     ["com.affine.workshop.canvasBudgetHint"](): string;
     /**
@@ -8960,7 +8960,7 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.canvasData"](): string;
     /**
-      * `01  ·  Plan the event`
+      * `01  ·  From idea to launch`
       */
     ["com.affine.workshop.canvasFlow"](): string;
     /**
@@ -8972,11 +8972,11 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.canvasIdea"](): string;
     /**
-      * `04  ·  Draw freely`
+      * `04  ·  Ink studio`
       */
     ["com.affine.workshop.canvasInk"](): string;
     /**
-      * `03  ·  Sales forecast`
+      * `03  ·  Live forecast`
       */
     ["com.affine.workshop.canvasMetrics"](): string;
     /**
@@ -8992,7 +8992,7 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.canvasSection"](): string;
     /**
-      * `PROJECT BOARD  /  The event`
+      * `THE IDEA FESTIVAL  ·  PLAYGROUND`
       */
     ["com.affine.workshop.canvasTitle"](): string;
     /**
@@ -9000,7 +9000,7 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.canvasTools"](): string;
     /**
-      * `You are ready!`
+      * `Make it yours ✨`
       */
     ["com.affine.workshop.finish"](): string;
     /**
@@ -9016,7 +9016,7 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.hero"](): string;
     /**
-      * `01 · Build your note`
+      * `🎪 The festival project`
       */
     ["com.affine.workshop.journey"](): string;
     /**
@@ -9032,27 +9032,27 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.menu"](): string;
     /**
-      * `02 · Edgeless`
+      * `Edgeless`
       */
     ["com.affine.workshop.modeCanvas"](): string;
     /**
-      * `Draw, connect and move editable ideas.`
+      * `A living whiteboard`
       */
     ["com.affine.workshop.modeCanvasText"](): string;
     /**
-      * `01 · Note`
+      * `Note`
       */
     ["com.affine.workshop.modeNote"](): string;
     /**
-      * `Write notes, plan tasks and link databases.`
+      * `Ideas & plans`
       */
     ["com.affine.workshop.modeNoteText"](): string;
     /**
-      * `03 · Spreadsheet`
+      * `Spreadsheet`
       */
     ["com.affine.workshop.modeSheet"](): string;
     /**
-      * `Edit B3 to update the chart in all three modes.`
+      * `Numbers & charts`
       */
     ["com.affine.workshop.modeSheetText"](): string;
     /**
@@ -9080,7 +9080,7 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.sheetTotal"](): string;
     /**
-      * `Make repeated tasks easier`
+      * `✨ A little magic`
       */
     ["com.affine.workshop.actions"](): string;
     /**
@@ -9106,7 +9106,7 @@ export function useAFFiNEI18N(): {
     ["com.affine.workshop.csv"](): string;
     ["com.affine.workshop.dashboard"](): string;
     /**
-      * `Live data, without duplication`
+      * `💰 The event budget`
       */
     ["com.affine.workshop.data"](): string;
     /**
@@ -9122,7 +9122,7 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.flowers"](): string;
     /**
-      * `The welcome guide in this folder lets you experiment with all three modes. Drag its link in the sidebar.`
+      * `The welcome guide is your playground.`
       */
     ["com.affine.workshop.folder"](): string;
     /**
@@ -9130,15 +9130,15 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.food"](): string;
     /**
-      * `Formula example: =SUM(B2:B4).`
+      * `=SUM(B2:B4)`
       */
     ["com.affine.workshop.formula"](): string;
     /**
-      * `**One document, three ways to create.** Explore this interactive sample: plan a small event, draw the plan and work with real data. Everything here is fictional and editable. Switch modes using the buttons at the top.`
+      * `**A little festival, a lot of ideas.** This is your playground. Everything is yours to change.`
       */
     ["com.affine.workshop.intro"](): string;
     /**
-      * `A place for each idea`
+      * `This Saturday`
       */
     ["com.affine.workshop.layout"](): string;
     ["com.affine.workshop.layoutCommands"](): string;
@@ -9146,6 +9146,9 @@ export function useAFFiNEI18N(): {
       * `**Place**`
       */
     ["com.affine.workshop.left"](): string;
+    /**
+      * `A different view of the same budget`
+      */
     ["com.affine.workshop.linked"](): string;
     /**
       * `Music`
@@ -9160,7 +9163,7 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.project"](): string;
     /**
-      * `Open this checklist with the arrow`
+      * `🎁 Surprise for the guests`
       */
     ["com.affine.workshop.reveal"](): string;
     /**
@@ -9177,10 +9180,13 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.sheet"](): string;
     /**
-      * `03 · Calculate, then visualize`
+      * `📊 How is it going?`
       */
     ["com.affine.workshop.sheets"](): string;
     ["com.affine.workshop.style"](): string;
+    /**
+      * `📍 Live venue`
+      */
     ["com.affine.workshop.sync"](): string;
     /**
       * `Confirm the venue`
@@ -9199,7 +9205,7 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.workshop.title"](): string;
     /**
-      * `**Try it yourself.** Open Welcome to AFFiNE to explore one document in Note, Edgeless and Spreadsheet.`
+      * `**Make it yours.** Welcome to AFFiNE is our interactive playground.`
       */
     ["com.affine.workshop.welcome"](): string;
     /**
@@ -10902,6 +10908,54 @@ export function useAFFiNEI18N(): {
       * `The server did not respond in time. AFFiNE will keep trying to reconnect.`
       */
     ["com.affine.realtime.connection-error.timeout"](): string;
+    /**
+      * `Pick the playlist`
+      */
+    ["com.affine.workshop.checkPlaylist"](): string;
+    /**
+      * `Send the invitations`
+      */
+    ["com.affine.workshop.checkInvites"](): string;
+    /**
+      * `Goal`
+      */
+    ["com.affine.workshop.sheetGoal"](): string;
+    /**
+      * `Remaining`
+      */
+    ["com.affine.workshop.sheetGap"](): string;
+    /**
+      * `Festival vibes`
+      */
+    ["com.affine.workshop.moodTitle"](): string;
+    /**
+      * `Formula & code`
+      */
+    ["com.affine.workshop.numbersTitle"](): string;
+    /**
+      * `Launch plan`
+      */
+    ["com.affine.workshop.planGroup"](): string;
+    /**
+      * `05  ·  The festival network`
+      */
+    ["com.affine.workshop.techTitle"](): string;
+    /**
+      * `06  ·  Live spreadsheet`
+      */
+    ["com.affine.workshop.sheetPanel"](): string;
+    /**
+      * `Crossing links · custom endpoints`
+      */
+    ["com.affine.workshop.bridgeLegend"](): string;
+    /**
+      * `Programme`
+      */
+    ["com.affine.workshop.activityTitle"](): string;
+    /**
+      * `Forecast vs target`
+      */
+    ["com.affine.workshop.compareTitle"](): string;
     /**
       * `An internal error occurred.`
       */

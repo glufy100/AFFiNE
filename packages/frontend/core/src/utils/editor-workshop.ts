@@ -4,6 +4,7 @@ import { getSurfaceBlock } from '@blocksuite/affine/blocks/surface';
 import {
   ConnectorMode,
   type DatabaseBlockModel,
+  findShapePreset,
   type NoteBlockModel,
   NoteDisplayMode,
   PointStyle,
@@ -80,7 +81,15 @@ function reference(store: Store, blockId: string) {
   return { blockId, workspaceId: store.workspace.id, docId: store.id };
 }
 
-function hero(store: Store, note: string) {
+function hero(store: Store, note: string, coverId?: string) {
+  if (coverId) {
+    store.addBlock(
+      'affine:image',
+      { sourceId: coverId, width: 900, height: 270 },
+      note,
+      0
+    );
+  }
   line(store, note, 'hero', 'h1');
   const columns = store.addBlock('affine:columns', {}, note);
   for (const [heading, text, unicode, backgroundColorName] of [
@@ -113,8 +122,29 @@ function layout(store: Store, note: string) {
   const right = store.addBlock('affine:column', {}, columns);
   line(store, right, 'right');
   line(store, right, 'time');
-  line(store, note, 'columns');
-  line(store, note, 'layoutCommands');
+  const checklist = store.addBlock(
+    'affine:callout',
+    {
+      icon: { type: 'emoji', unicode: '🎟️' },
+      backgroundColorName: 'yellow',
+    },
+    note
+  );
+  for (const [key, checked] of [
+    ['checkPlaylist', true],
+    ['checkInvites', true],
+    ['task', false],
+  ] as const) {
+    store.addBlock(
+      'affine:list',
+      {
+        type: 'todo',
+        checked,
+        text: new Text(copy(key)),
+      },
+      checklist
+    );
+  }
   const toggle = store.addBlock(
     'affine:paragraph',
     { foldable: true, collapsed: true, text: new Text(copy('reveal')) },
@@ -125,7 +155,33 @@ function layout(store: Store, note: string) {
     { type: 'todo', checked: false, text: new Text(copy('task')) },
     toggle
   );
-  line(store, note, 'sync');
+  // A native, editable timetable (the original welcome also showcased tables).
+  const activities = [
+    [copy('right').replaceAll('**', ''), copy('activityTitle')],
+    ['14:00', copy('food')],
+    ['15:00', copy('music')],
+    ['16:00', copy('flowers')],
+  ];
+  const rows = Object.fromEntries(
+    activities.map((_, i) => [
+      `r${i}`,
+      {
+        rowId: `r${i}`,
+        order: `a${i}`,
+        ...(i === 0 ? { backgroundColor: '#E0E7FF' } : {}),
+      },
+    ])
+  );
+  const tableColumns = Object.fromEntries(
+    [0, 1].map(i => [`c${i}`, { columnId: `c${i}`, order: `a${i}` }])
+  );
+  const cells = Object.fromEntries(
+    activities.flatMap((row, i) =>
+      row.map((value, j) => [`r${i}:c${j}`, { text: new Text(value) }])
+    )
+  );
+  store.addBlock('affine:table', { rows, columns: tableColumns, cells }, note);
+  line(store, note, 'sync', 'h4');
   store.addBlock(
     linkedDataFlavour,
     { kind: 'sync', source: reference(store, place) },
@@ -137,7 +193,6 @@ function layout(store: Store, note: string) {
 // a live dashboard and run the very same actions they can add with /button.
 function budget(store: Store, note: string, actionsNote: string) {
   line(store, note, 'data', 'h3');
-  line(store, note, 'db');
   const database = store.addBlock(
     'affine:database',
     { title: new Text(copy('project')) },
@@ -184,13 +239,29 @@ function budget(store: Store, note: string, actionsNote: string) {
     },
     note
   );
-  line(store, note, 'dashboard');
-  line(store, note, 'linked');
+  line(store, note, 'linked', 'h4');
+  store.addBlock(
+    linkedDataFlavour,
+    {
+      kind: 'database',
+      layout: 'gallery',
+      source: reference(store, database),
+    },
+    note
+  );
+  store.addBlock(
+    linkedDataFlavour,
+    {
+      kind: 'database',
+      layout: 'list',
+      source: reference(store, database),
+    },
+    note
+  );
 
   const button = (config: ButtonConfig) =>
     store.addBlock(buttonFlavour, { config }, actionsNote);
   line(store, actionsNote, 'actions', 'h3');
-  line(store, actionsNote, 'run');
   button({
     name: copy('add'),
     color: 'teal',
@@ -205,13 +276,6 @@ function budget(store: Store, note: string, actionsNote: string) {
       },
     ],
   });
-  line(store, actionsNote, 'setup');
-  line(store, actionsNote, 'template');
-  store.addBlock(
-    'affine:paragraph',
-    { text: new Text('{{date}}  ·  {{time}}  ·  {{page}}') },
-    actionsNote
-  );
   button({
     name: translate('com.affine.linked-data.meeting'),
     color: 'blue',
@@ -250,6 +314,27 @@ function spreadsheet(store: Store, note: string) {
     setCellStyle(map, cell, 'bold', '1');
   }
   setCellStyle(map, 'B3', 'background', '#FDE68A');
+  map.set('D1', copy('sheetGoal'));
+  map.set('E1', copy('sheetGap'));
+  for (const [row, goal] of [
+    [2, 15],
+    [3, 20],
+    [4, 25],
+  ] as const) {
+    map.set(`D${row}`, String(goal));
+    map.set(`E${row}`, `=D${row}-B${row}`);
+    setCellStyle(map, `E${row}`, 'background', '#FEF3C7');
+  }
+  map.set('D5', '=SUM(D2:D4)');
+  map.set('E5', '=SUM(E2:E4)');
+  for (const cell of ['D1', 'E1']) {
+    setCellStyle(map, cell, 'background', '#EDE9FE');
+    setCellStyle(map, cell, 'bold', '1');
+  }
+  for (const cell of ['D5', 'E5']) {
+    setCellStyle(map, cell, 'background', '#DCFCE7');
+    setCellStyle(map, cell, 'bold', '1');
+  }
   const sheetChart = createSheetChart(map);
   map.set(
     sheetChart,
@@ -265,20 +350,85 @@ function spreadsheet(store: Store, note: string) {
     } satisfies SheetChart)
   );
   placeChart(map, sheetChart, 'sheet', [265, 360], 420, 270);
+  const independent = createSheetChart(map);
+  map.set(
+    independent,
+    JSON.stringify({
+      kind: 'snapshot',
+      snapshot: {
+        title: copy('moodTitle'),
+        type: 'donut',
+        points: [
+          { label: copy('food'), value: 35 },
+          { label: copy('music'), value: 45 },
+          { label: copy('flowers'), value: 20 },
+        ],
+        style: { palette: 'colorful', labels: 'percent', legend: true },
+      },
+    } satisfies SheetChart)
+  );
+  placeChart(map, independent, 'sheet', [755, 360], 380, 270);
+  const comparison = createSheetChart(map);
+  map.set(
+    comparison,
+    JSON.stringify({
+      kind: 'range',
+      options: {
+        title: copy('compareTitle'),
+        type: 'line',
+        labels: 'A2:A4',
+        values: 'B2:B4',
+        rangeSeries: [
+          { name: copy('sheetTitle'), y: 'B2:B4' },
+          { name: copy('sheetGoal'), y: 'D2:D4' },
+        ],
+        style: {
+          palette: 'colorful',
+          legend: true,
+          smooth: true,
+          gradient: true,
+        },
+      },
+    } satisfies SheetChart)
+  );
+  placeChart(map, comparison, 'sheet', [1200, 360], 400, 270);
   line(store, note, 'sheets', 'h2');
-  line(store, note, 'sheet');
   store.addBlock(chartBlockFlavour, { sheetChart }, note);
-  for (const key of [
-    'sheetHint',
-    'formula',
-    'chart',
-    'style',
-    'csv',
-    'canvas',
-  ] as const)
-    line(store, note, key);
+  const charts = store.addBlock('affine:columns', {}, note);
+  const left = store.addBlock('affine:column', {}, charts);
+  line(store, left, 'moodTitle', 'h4');
+  store.addBlock(
+    chartBlockFlavour,
+    {
+      sourceMode: 'own',
+      ownChart: {
+        title: copy('moodTitle'),
+        type: 'donut',
+        rows: [
+          { x: copy('food'), y: '35' },
+          { x: copy('music'), y: '45' },
+          { x: copy('flowers'), y: '20' },
+        ],
+        style: { palette: 'colorful', labels: 'percent', legend: true },
+      },
+    },
+    left
+  );
+  const right = store.addBlock('affine:column', {}, charts);
+  line(store, right, 'numbersTitle', 'h4');
+  line(store, right, 'formula');
+  store.addBlock('affine:latex', { latex: '\\sum_{i=1}^{3} x_i = 45' }, right);
+  store.addBlock(
+    'affine:code',
+    {
+      language: 'python',
+      text: new Text('sales = [12, 18, 15]\nprint(sum(sales))  # 45'),
+      wrap: true,
+    },
+    right
+  );
+  store.addBlock(chartBlockFlavour, { sheetChart: comparison }, note);
   line(store, note, 'finish', 'h2');
-  line(store, note, 'finishText');
   store.addBlock('affine:paragraph', {}, note);
   return { map, sheetChart };
 }
@@ -313,10 +463,11 @@ function canvasBoard(
       strokeColor,
       strokeWidth: 2,
       fontSize,
+      color: '#253047',
       radius: shapeType === ShapeType.Rect ? 0.1 : 0,
     });
   const title = copy('canvasTitle');
-  shape(title, 0, 0, 1200, 80, '#E0E7FF', '#4338CA', 30);
+  shape(title, 0, 0, 1200, 80, '#E0E7FF', '#4338CA', 34);
   shape(copy('canvasFlow'), 20, 110, 660, 45, '#DBEAFE', '#2563EB', 20);
   shape(copy('canvasMetrics'), 720, 110, 460, 45, '#DBEAFE', '#2563EB', 20);
   const idea = shape(
@@ -364,8 +515,15 @@ function canvasBoard(
       rearEndpointStyle: PointStyle.Arrow,
       frontEndpointStyle: PointStyle.None,
     });
-  connect(idea, plan);
-  connect(plan, ready, true);
+  const firstConnector = connect(idea, plan);
+  const secondConnector = connect(plan, ready, true);
+  surface.addElement({
+    type: 'group',
+    title: copy('planGroup'),
+    children: Object.fromEntries(
+      [idea, plan, ready, firstConnector, secondConnector].map(id => [id, true])
+    ),
+  });
   store.addBlock(
     chartBlockFlavour,
     {
@@ -411,8 +569,7 @@ function canvasBoard(
     },
     budgetNote
   );
-  line(store, budgetNote, 'canvasBudgetHint');
-  line(store, budgetNote, 'canvasTools');
+  line(store, budgetNote, 'canvasBudgetHint', 'h4');
   shape(copy('canvasInk'), 720, 565, 460, 45, '#F3E8FF', '#7E22CE', 20);
   const pens = [
     ['pen', '#2563EB', 5],
@@ -435,9 +592,73 @@ function canvasBoard(
       ]),
     });
   });
+  shape(copy('techTitle'), 20, 875, 660, 45, '#FCE7F3', '#BE185D', 20);
+  shape(copy('sheetPanel'), 720, 875, 460, 45, '#CCFBF1', '#0F766E', 20);
+  const preset = (id: string, x: number, y: number) => {
+    const item = findShapePreset(id);
+    if (!item) throw new Error('Missing workshop shape preset');
+    return surface.addElement({
+      type: 'shape',
+      shapeType: item.shape,
+      xywh: JSON.stringify([x, y, 132, 76]),
+      text: new YText(`${item.glyph} ${item.label}`.trim()),
+      filled: true,
+      fillColor: item.fill,
+      strokeColor: item.stroke,
+      strokeWidth: 2,
+      fontSize: 17,
+      radius: item.radius,
+    });
+  };
+  const router = preset('router', 34, 965);
+  const sw = preset('switch', 190, 965);
+  const server = preset('server', 360, 965);
+  const disk = preset('storage', 530, 965);
+  connect(router, sw);
+  connect(sw, server, true);
+  connect(server, disk);
+  const crossing = (
+    source: [number, number],
+    target: [number, number],
+    color: string
+  ) =>
+    surface.addElement({
+      type: 'connector',
+      source: { position: source },
+      target: { position: target },
+      mode: ConnectorMode.Straight,
+      stroke: color,
+      strokeWidth: 4,
+      jumpRadius: 12,
+      frontEndpointStyle: PointStyle.Circle,
+      rearEndpointStyle: PointStyle.Diamond,
+    });
+  crossing([80, 1100], [610, 1100], '#2563EB');
+  crossing([340, 1055], [340, 1160], '#BE185D');
+  shape(copy('bridgeLegend'), 20, 1170, 660, 45, '#F1F5F9', '#CBD5E1', 18);
+  // A true live sheet, not a screenshot. The placement shares this page's map.
+  map.set(
+    'canvasPlacement',
+    JSON.stringify({
+      x: 720,
+      y: 940,
+      width: 460,
+      height: 275,
+    })
+  );
+  // Visible bounds include the floating sheet so fit-to-screen includes it.
+  store.addBlock(
+    'affine:frame',
+    {
+      title: new Text(''),
+      background: 'transparent',
+      xywh: '[704,932,492,300]',
+    },
+    surface.id
+  );
 }
 
-export function workshopOptions(): DocCreateOptions {
+export function workshopOptions(coverId?: string): DocCreateOptions {
   return {
     title: copy('title'),
     primaryMode: 'page',
@@ -460,12 +681,9 @@ export function workshopOptions(): DocCreateOptions {
         const data = next('a1');
         const actions = next('a2');
         const guide = next('a3');
-        hero(store, noteId);
+        hero(store, noteId, coverId);
         layout(store, noteId);
         const database = budget(store, data, actions);
-        line(store, guide, 'canvasSection', 'h2');
-        line(store, guide, 'canvasGuide');
-        line(store, guide, 'canvasTools');
         const { map, sheetChart } = spreadsheet(store, guide);
         canvasBoard(store, database, map, sheetChart);
       },
@@ -474,16 +692,17 @@ export function workshopOptions(): DocCreateOptions {
 }
 
 export const workshopKey = 'editor-workshop-doc-v1';
-export const welcomeGuideKey = 'editor-workshop-doc-v2';
+export const welcomeGuideKey = 'editor-workshop-doc-v3';
 
 export function installWorkshop(
   docs: DocsService,
   folder: FolderNode,
-  state: WorkspaceLocalState
+  state: WorkspaceLocalState,
+  coverId?: string
 ) {
   const saved = state.get<string>(workshopKey);
   if (saved) return saved;
-  const guide = docs.createDoc(workshopOptions());
+  const guide = docs.createDoc(workshopOptions(coverId));
   state.set(workshopKey, guide.id);
   state.set(welcomeGuideKey, guide.id);
   folder.createLink('doc', guide.id, folder.indexAt('after'));

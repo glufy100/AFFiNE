@@ -14,7 +14,10 @@ test('first launch opens the interactive welcome guide with a live budget and a 
   const folder = sidebar.getByText('First Folder', { exact: true });
   if (!(await link.isVisible())) await folder.click();
   await expect(link).toHaveCount(1);
-  await expect(root.locator('affine-columns affine-column')).toHaveCount(5);
+  await expect(root.locator('affine-columns affine-column')).toHaveCount(7);
+  await expect(root.locator('affine-table')).toHaveCount(1);
+  await expect(root.locator('affine-image')).toHaveCount(1);
+  await expect(root.locator('affine-chart-block')).toHaveCount(3);
   const synced = root
     .locator('affine-linked-data')
     .first()
@@ -39,7 +42,9 @@ test('first launch opens the interactive welcome guide with a live budget and a 
   await value.press('Enter');
   await page.getByTestId('switch-page-mode-button').click();
   await expect(
-    root.getByRole('button', { name: 'February · 24' })
+    root
+      .getByRole('group', { name: 'Sales forecast' })
+      .getByRole('button', { name: 'February · 24' })
   ).toBeVisible();
   await page.reload();
   await waitForEditorLoad(page);
@@ -71,7 +76,9 @@ test.describe('French onboarding', () => {
       root.getByRole('button', { name: 'Réserver les fleurs' })
     ).toBeVisible();
     await expect(
-      root.getByRole('button', { name: 'Février · 18' })
+      root
+        .getByRole('group', { name: 'Prévision des ventes' })
+        .getByRole('button', { name: 'Février · 18' })
     ).toBeVisible();
     await expect(root).toContainText('=SOMME(B2:B4)');
   });
